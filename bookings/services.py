@@ -340,6 +340,28 @@ def cancel_booking(user_id, reference):
 
 
 @transaction.atomic
+def anonymize_booking_guest(user_id, reference):
+    _, booking = lock_managed_booking(user_id, reference)
+    owner = Membership.objects.select_for_update(of=("self",)).filter(
+        user_id=user_id, user__is_active=True,
+        organization_id=booking.cottage.organization_id, role=Membership.Role.OWNER,
+    ).first()
+    if owner is None:
+        raise Booking.DoesNotExist
+    if booking.guest_anonymized_at:
+        return
+    if not booking.can_anonymize_guest:
+        raise BookingRejected("Сначала закройте бронь и завершите открытые операции по ней.")
+    booking.guest_name = "Гость (контакты удалены)"
+    booking.guest_phone = ""
+    booking.guest_anonymized_at = timezone.now()
+    booking.guest_anonymized_by_id = user_id
+    booking.save(update_fields=[
+        "guest_name", "guest_phone", "guest_anonymized_at", "guest_anonymized_by",
+    ])
+
+
+@transaction.atomic
 def record_checkout(user_id, reference):
     cottage, booking = lock_managed_booking(user_id, reference)
     if booking.status == Booking.Status.COMPLETED:

@@ -1,5 +1,6 @@
+import csv
 from datetime import timedelta
-from io import BytesIO
+from io import BytesIO, StringIO
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
@@ -12,7 +13,7 @@ from django.utils import timezone
 from PIL import Image
 
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
-from .models import Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, Membership, Organization, ProductEvent, TelegramInvite, TelegramNotice
+from .models import Booking, BookingPayment, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, Organization, ProductEvent, TelegramInvite, TelegramNotice
 from .notifications import MAX_ATTEMPTS, acknowledge_notice, claim_notice, issue_invite, link_chat, retry_notice
 from .services import finish_cleaning_in_telegram, reserve
 from .telegram import complete_task, report_incident, send_notice
@@ -106,6 +107,91 @@ class OwnerWorkflowTests(TestCase):
         self.client.logout()
         self.assertEqual(self.client.get(storefront).status_code, 404)
         self.assertNotContains(self.client.get(receipt_url), "Вернуться к домику")
+
+    def test_csv_exports_are_scoped_and_count_late_transfer_once(self):
+        booking = self.booking(status=Booking.Status.COMPLETED)
+        booking.guest_name = "=1+1"
+        booking.prepayment_amount = 1000
+        booking.prepaid_at = timezone.now()
+        booking.save(update_fields=["guest_name", "prepayment_amount", "prepaid_at"])
+        BookingPayment.objects.create(
+            booking=booking, amount=300, method=BookingPayment.Method.CASH,
+            request_key=uuid4(), recorded_by=self.owner,
+        )
+        original = self.booking(expires=timezone.now() - timedelta(minutes=1))
+        replacement = self.booking(status=Booking.Status.CONFIRMED)
+        replacement.prepayment_amount = 700
+        replacement.prepaid_at = timezone.now()
+        replacement.save(update_fields=["prepayment_amount", "prepaid_at"])
+        LateTransfer.objects.create(
+            booking=original, replacement=replacement, amount=700, reason="Поздно",
+            recorded_by=self.owner, resolved_at=timezone.now(),
+        )
+        refunded = self.booking(expires=timezone.now() - timedelta(minutes=1))
+        LateTransfer.objects.create(
+            booking=refunded, amount=400, reason="Поздно", recorded_by=self.owner,
+            resolved_at=timezone.now(),
+        )
+
+        organization_id = self.cottage.organization_id
+        bookings_url = reverse("owner_download_export", args=[organization_id, "bookings"])
+        payments_url = reverse("owner_download_export", args=[organization_id, "payments"])
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(bookings_url).status_code, 404)
+        self.assertEqual(self.client.get(payments_url).status_code, 404)
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get(reverse("owner_exports")), bookings_url)
+        response = self.client.get(bookings_url)
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertIn("attachment;", response["Content-Disposition"])
+        rows = list(csv.DictReader(StringIO(b"".join(response.streaming_content).decode("utf-8-sig"))))
+        row = next(row for row in rows if row["Бронь"] == str(booking.reference))
+        self.assertEqual(row["Гость"], "'=1+1")
+        self.assertEqual(row["Телефон"], "'+0000000000")
+        self.assertEqual(row["Получено, сом"], "1300")
+        response = self.client.get(payments_url)
+        rows = list(csv.DictReader(StringIO(b"".join(response.streaming_content).decode("utf-8-sig"))))
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(sum(int(row["Сумма, сом"]) for row in rows), 2000)
+        self.assertEqual([row["Зачтено в бронь"] for row in rows if row["Бронь"] == str(original.reference)],
+                         [str(replacement.reference)])
+
+    def test_owner_removes_closed_booking_contact_after_confirmation(self):
+        booking = self.booking(status=Booking.Status.COMPLETED)
+        booking.prepayment_amount = 1500
+        booking.save(update_fields=["prepayment_amount"])
+        task = CleaningTask.objects.create(booking=booking, cleaner=self.cleaner)
+        original_name = booking.guest_name
+        manager = get_user_model().objects.create_user(username="privacy-manager")
+        Membership.objects.create(
+            user=manager, organization=self.cottage.organization, role=Membership.Role.MANAGER,
+        )
+        url = reverse("owner_anonymize_guest", args=[booking.reference])
+        self.client.force_login(manager)
+        self.assertEqual(self.client.post(url, {"confirmed": "yes"}).status_code, 404)
+        self.assertEqual(self.client.get(reverse("owner_exports")).status_code, 404)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(url, {"confirmed": "yes"}).status_code, 409)
+        task.done_at = timezone.now()
+        task.save(update_fields=["done_at"])
+        self.assertEqual(self.client.post(url).status_code, 400)
+        booking.refresh_from_db()
+        self.assertEqual(booking.guest_name, original_name)
+
+        detail = reverse("owner_booking", args=[booking.reference])
+        self.assertRedirects(self.client.post(url, {"confirmed": "yes"}), detail)
+        booking.refresh_from_db()
+        timestamp = booking.guest_anonymized_at
+        self.assertIsNotNone(timestamp)
+        self.assertEqual(booking.guest_anonymized_by, self.owner)
+        self.assertEqual(booking.guest_phone, "")
+        self.assertEqual(booking.prepayment_amount, 1500)
+        self.assertNotContains(self.client.get(detail), original_name)
+        self.assertRedirects(self.client.post(url, {"confirmed": "yes"}), detail)
+        booking.refresh_from_db()
+        self.assertEqual(booking.guest_anonymized_at, timestamp)
 
     def test_only_owners_can_change_rates_or_publish_their_organization(self):
         settings_url = reverse("owner_cottage_settings", args=[self.cottage.pk])

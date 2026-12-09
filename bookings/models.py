@@ -77,6 +77,10 @@ class Booking(models.Model):
     source = models.CharField(max_length=12, choices=Source.choices, blank=True, default=Source.UNKNOWN)
     guest_name = models.CharField(max_length=100)
     guest_phone = models.CharField(max_length=25)
+    guest_anonymized_at = models.DateTimeField(null=True, blank=True)
+    guest_anonymized_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
     check_in = models.DateField()
     check_out = models.DateField()
     total_price = models.PositiveBigIntegerField()
@@ -106,6 +110,16 @@ class Booking(models.Model):
     @property
     def hold_expired(self):
         return self.status == self.Status.HOLD and self.hold_expires_at <= timezone.now()
+
+    @property
+    def can_anonymize_guest(self):
+        if self.guest_anonymized_at or self.status not in (self.Status.CANCELLED, self.Status.COMPLETED):
+            return False
+        cleaning = getattr(self, "cleaning_task", None)
+        transfer = getattr(self, "late_transfer", None)
+        return (cleaning is None or cleaning.done_at is not None) and (
+            transfer is None or transfer.resolved_at is not None
+        )
 
     @property
     def amount_paid(self):

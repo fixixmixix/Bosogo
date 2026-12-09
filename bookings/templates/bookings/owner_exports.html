@@ -1,0 +1,18 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Экспорт · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <h1>Экспорт</h1>
+  <p class="intro">Скачайте историю броней и операций кассы в CSV. Даты операций указаны в UTC.</p>
+  <ul class="booking-list">
+    {% for organization in organizations %}
+      <li class="member-row">
+        <strong>{{ organization.name }}</strong>
+        <a class="nav-link" href="{% url 'owner_download_export' organization.pk 'bookings' %}">Скачать брони</a>
+        <a class="nav-link" href="{% url 'owner_download_export' organization.pk 'payments' %}">Скачать кассу</a>
+      </li>
+    {% endfor %}
+  </ul>
+</main>
+{% endblock %}

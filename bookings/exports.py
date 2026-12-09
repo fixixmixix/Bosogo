@@ -1,0 +1,93 @@
+import csv
+from heapq import merge
+
+from django.db.models import Sum
+from django.http import StreamingHttpResponse
+
+from .models import BookingPayment, LateTransfer
+
+
+BOOKING_COLUMNS = (
+    "Бронь", "Объект", "Статус", "Источник", "Дата создания UTC", "Заезд", "Выезд",
+    "Гость", "Телефон", "Стоимость, сом", "Получено, сом", "Остаток, сом",
+)
+PAYMENT_COLUMNS = (
+    "Дата UTC", "Бронь", "Зачтено в бронь", "Объект", "Операция", "Способ", "Сумма, сом",
+)
+
+
+class CsvBuffer:
+    def write(self, value):
+        return value
+
+
+def spreadsheet_cell(value):
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def csv_response(filename, columns, rows):
+    writer = csv.writer(CsvBuffer())
+
+    def content():
+        yield "\ufeff"
+        yield writer.writerow(columns)
+        for row in rows:
+            yield writer.writerow(spreadsheet_cell(value) for value in row)
+
+    response = StreamingHttpResponse(content(), content_type="text/csv; charset=utf-8")
+    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+def booking_rows(bookings):
+    bookings = bookings.select_related("cottage").order_by("created_at", "pk").annotate(
+        supplements=Sum("payments__amount", default=0),
+    )
+    for booking in bookings.iterator():
+        paid = (booking.prepayment_amount or 0) + booking.supplements
+        status = "Резерв истёк" if booking.hold_expired else booking.get_status_display()
+        yield (
+            str(booking.reference), booking.cottage.name, status, booking.get_source_display(),
+            booking.created_at.isoformat(), booking.check_in.isoformat(), booking.check_out.isoformat(),
+            booking.guest_name, booking.guest_phone, booking.total_price, paid, booking.total_price - paid,
+        )
+
+
+def payment_rows(bookings):
+    prepayments = bookings.filter(
+        prepaid_at__isnull=False, prepayment_amount__gt=0, applied_late_transfer__isnull=True,
+    ).select_related("cottage").order_by("prepaid_at", "pk")
+    supplements = BookingPayment.objects.filter(booking__in=bookings).select_related(
+        "booking__cottage",
+    ).order_by("recorded_at", "pk")
+    late_transfers = LateTransfer.objects.filter(booking__in=bookings).select_related(
+        "booking__cottage", "replacement",
+    )
+    refunds = late_transfers.filter(resolved_at__isnull=False, replacement__isnull=True)
+    return merge(
+        (
+            (booking.prepaid_at.isoformat(), str(booking.reference), "", booking.cottage.name,
+             "Предоплата", "", booking.prepayment_amount)
+            for booking in prepayments.iterator()
+        ),
+        (
+            (payment.recorded_at.isoformat(), str(payment.booking.reference), "", payment.booking.cottage.name,
+             "Доплата", payment.get_method_display(), payment.amount)
+            for payment in supplements.iterator()
+        ),
+        (
+            (transfer.recorded_at.isoformat(), str(transfer.booking.reference),
+             str(transfer.replacement.reference) if transfer.replacement_id else "",
+             transfer.booking.cottage.name, "Поздний перевод", "Перевод", transfer.amount)
+            for transfer in late_transfers.order_by("recorded_at", "pk").iterator()
+        ),
+        (
+            (transfer.resolved_at.isoformat(), str(transfer.booking.reference), "",
+             transfer.booking.cottage.name, "Возврат позднего перевода", "", -transfer.amount)
+            for transfer in refunds.order_by("resolved_at", "pk").iterator()
+        ),
+        key=lambda row: row[0],
+    )

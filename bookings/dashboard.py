@@ -16,17 +16,19 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
+from .exports import BOOKING_COLUMNS, PAYMENT_COLUMNS, booking_rows, csv_response, payment_rows
 from .forms import (
     BookingPaymentForm, CottageBlockForm, CottageSettingsForm, DateChangeForm, LateTransferForm,
     ManualBookingForm, StorefrontBookingForm,
 )
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
-from .models import Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, TelegramInvite, TelegramNotice
+from .models import Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, Organization, TelegramInvite, TelegramNotice
 from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
 from .reporting import pilot_report
 from .services import (
     BookingRejected,
     active_blocks,
+    anonymize_booking_guest,
     block_dates,
     blocking_bookings,
     cancel_booking,
@@ -52,7 +54,7 @@ class PrepaymentForm(forms.Form):
 
 
 def owner_memberships(user):
-    return Membership.objects.filter(user=user, role=Membership.Role.OWNER)
+    return Membership.objects.filter(user=user, user__is_active=True, role=Membership.Role.OWNER)
 
 
 @never_cache
@@ -79,6 +81,33 @@ def owned_cottages(user):
     return Cottage.objects.filter(
         organization_id__in=owner_memberships(user).values("organization_id"),
     )
+
+
+@never_cache
+@login_required
+@require_safe
+def owner_exports(request):
+    organizations = Organization.objects.filter(
+        pk__in=owner_memberships(request.user).values("organization_id"),
+    ).order_by("name", "pk")
+    if not organizations.exists():
+        raise Http404
+    return render(request, "bookings/owner_exports.html", {"organizations": organizations})
+
+
+@never_cache
+@login_required
+@require_safe
+def download_owner_export(request, organization_id, report):
+    if not 0 < organization_id <= 2**63 - 1:
+        raise Http404
+    organization = get_object_or_404(owner_memberships(request.user), organization_id=organization_id)
+    bookings = Booking.objects.filter(cottage__organization_id=organization.organization_id)
+    if report == "bookings":
+        return csv_response(f"bosogo-{organization_id}-bookings.csv", BOOKING_COLUMNS, booking_rows(bookings))
+    if report == "payments":
+        return csv_response(f"bosogo-{organization_id}-payments.csv", PAYMENT_COLUMNS, payment_rows(bookings))
+    raise Http404
 
 
 @never_cache
@@ -301,6 +330,9 @@ def booking_detail(request, reference):
         {
             "booking": booking,
             "form": form,
+            "show_anonymization": booking.can_anonymize_guest and owner_memberships(request.user).filter(
+                organization_id=booking.cottage.organization_id,
+            ).exists(),
             "cleaning": cleaning,
             "incident_history": [
                 (incident, signing.dumps([incident.pk, request.user.pk], salt=PHOTO_LINK_SALT))
@@ -319,6 +351,35 @@ def booking_detail(request, reference):
         },
         status=status,
     )
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def anonymize_guest(request, reference):
+    booking = get_object_or_404(
+        Booking.objects.filter(cottage__in=owned_cottages(request.user)), reference=reference,
+    )
+    status = 200
+    error_message = ""
+    if request.method == "POST":
+        if request.POST.get("confirmed") != "yes":
+            error_message = "Подтвердите удаление контактов."
+            status = 400
+        else:
+            try:
+                anonymize_booking_guest(request.user.pk, reference)
+            except Booking.DoesNotExist as error:
+                raise Http404 from error
+            except BookingRejected as error:
+                error_message = str(error)
+                status = 409
+            else:
+                messages.success(request, "Имя и телефон удалены из брони.")
+                return redirect("owner_booking", reference=reference)
+    return render(request, "bookings/owner_anonymize_guest.html", {
+        "booking": booking, "error_message": error_message,
+    }, status=status)
 
 
 @never_cache

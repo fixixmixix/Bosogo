@@ -15,6 +15,9 @@ urlpatterns = [
     path("reservation/<uuid:reference>/", views.reservation, name="reservation"),
     path("owner/", dashboard.home, name="owner_home"),
     path("owner/setup/", dashboard.owner_setup, name="owner_setup"),
+    path("owner/exports/", dashboard.owner_exports, name="owner_exports"),
+    path("owner/exports/<int:organization_id>/<slug:report>/", dashboard.download_owner_export,
+         name="owner_download_export"),
     path("owner/cottages/<int:cottage_id>/settings/", dashboard.cottage_settings, name="owner_cottage_settings"),
     path("owner/calendar/", dashboard.calendar, name="owner_calendar"),
     path("owner/calendar/blocks/", dashboard.calendar_blocks, name="owner_calendar_blocks"),
@@ -36,6 +39,7 @@ urlpatterns = [
     path("owner/bookings/<uuid:reference>/late-transfer/", dashboard.late_transfer,
          name="owner_late_transfer"),
     path("owner/bookings/<uuid:reference>/dates/", dashboard.change_dates, name="owner_change_dates"),
+    path("owner/bookings/<uuid:reference>/anonymize/", dashboard.anonymize_guest, name="owner_anonymize_guest"),
     path("owner/bookings/<uuid:reference>/<slug:action>/", dashboard.booking_action,
          name="owner_booking_action"),
 ]

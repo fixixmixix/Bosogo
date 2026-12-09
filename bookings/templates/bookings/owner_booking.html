@@ -14,7 +14,11 @@
       <h2>Бронь</h2>
       <dl class="receipt-details">
         <div><dt>Статус</dt><dd>{% if booking.hold_expired %}Резерв истёк{% else %}{{ booking.get_status_display }}{% endif %}</dd></div>
-        <div><dt>Телефон</dt><dd><a href="tel:{{ booking.guest_phone }}">{{ booking.guest_phone }}</a></dd></div>
+        {% if booking.guest_phone %}
+          <div><dt>Телефон</dt><dd><a href="tel:{{ booking.guest_phone }}">{{ booking.guest_phone }}</a></dd></div>
+        {% elif booking.guest_anonymized_at %}
+          <div><dt>Контакты удалены</dt><dd>{{ booking.guest_anonymized_at|date:"j E Y, H:i" }}</dd></div>
+        {% endif %}
         <div><dt>Источник</dt><dd>{{ booking.get_source_display }}</dd></div>
         <div><dt>Стоимость</dt><dd>{{ booking.total_price }} сом</dd></div>
         <div><dt>Предоплата</dt><dd>{% if booking.prepayment_amount is None %}—{% else %}{{ booking.prepayment_amount }} сом{% endif %}</dd></div>
@@ -26,6 +30,9 @@
       {% endif %}
       {% if booking.applied_late_transfer %}
         <a class="nav-link" href="{% url 'owner_late_transfer' booking.applied_late_transfer.booking.reference %}">Источник предоплаты</a>
+      {% endif %}
+      {% if show_anonymization %}
+        <a class="nav-link" href="{% url 'owner_anonymize_guest' booking.reference %}">Удалить имя и телефон</a>
       {% endif %}
       {% if booking.cottage.is_demo %}<p class="hint">Демо-бронь. Суммы используются для проверки сценария.</p>{% endif %}
     </section>
