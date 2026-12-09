@@ -60,27 +60,38 @@ def overlap(slot, now, booking_id=None):
     return conflicts.exists()
 
 
+def working_windows(hours, start, end):
+    if hours is None:
+        yield start, end
+        return
+    day = start.astimezone(LOCAL).date() - timedelta(days=1)
+    final_day = end.astimezone(LOCAL).date()
+    window = None
+    while day <= final_day:
+        interval = hours.get(str(day.weekday()))
+        if interval:
+            opens, closes = map(time.fromisoformat, interval)
+            close_day = day if closes > opens else day + timedelta(days=1)
+            opens_at = max(start, datetime.combine(day, opens, tzinfo=LOCAL))
+            closes_at = min(end, datetime.combine(close_day, closes, tzinfo=LOCAL))
+            if opens_at < closes_at:
+                if window and opens_at <= window[1]:
+                    window = (window[0], max(closes_at, window[1]))
+                else:
+                    if window:
+                        yield window
+                    window = (opens_at, closes_at)
+        day += timedelta(days=1)
+    if window:
+        yield window
+
+
 def within_weekly_hours(hours, start, end):
     if hours is None:
         return True
     if end <= start or end - start >= timedelta(days=7):
         return False
-    day = start.astimezone(LOCAL).date() - timedelta(days=1)
-    final_day = end.astimezone(LOCAL).date()
-    covered_until = start
-    while day <= final_day:
-        interval = hours.get(str(day.weekday()))
-        if interval:
-            opens, closes = map(time.fromisoformat, interval)
-            opens_at = datetime.combine(day, opens, tzinfo=LOCAL)
-            close_day = day if closes > opens else day + timedelta(days=1)
-            closes_at = datetime.combine(close_day, closes, tzinfo=LOCAL)
-            if opens_at <= covered_until < closes_at:
-                covered_until = closes_at
-                if covered_until >= end:
-                    return True
-        day += timedelta(days=1)
-    return False
+    return any(window == (start, end) for window in working_windows(hours, start, end))
 
 
 def readiness(resource, check_in, cleaning_start=None):

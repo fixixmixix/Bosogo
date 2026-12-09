@@ -2,7 +2,7 @@ from django import forms
 from django.core.validators import RegexValidator
 from django.utils import timezone
 
-from .models import Booking, BookingDepositMovement, BookingPayment, Cottage, CottageBlock, Organization, Resource
+from .models import Booking, BookingDepositMovement, BookingPayment, Cottage, CottageBlock, Membership, Organization, Resource
 from .promises import Slot
 
 class BookingForm(forms.Form):
@@ -147,7 +147,7 @@ class ManualBookingForm(ResourceBookingForm):
 class ResourceSettingsForm(forms.ModelForm):
     class Meta:
         model = Resource
-        fields = ["name", "guest_capacity", "is_active", "cleaning_minutes", "inspection_minutes"]
+        fields = ["name", "guest_capacity", "is_active", "cleaning_minutes", "inspection_minutes", "staff_member"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -156,6 +156,13 @@ class ResourceSettingsForm(forms.ModelForm):
         self.fields["is_active"].label = "Доступен"
         self.fields["cleaning_minutes"].label = "Уборка, минут"
         self.fields["inspection_minutes"].label = "Проверка, минут"
+        if self.instance.kind == Resource.Kind.STAFF:
+            self.fields["staff_member"].label = "Смотритель"
+            self.fields["staff_member"].queryset = Membership.objects.filter(
+                organization_id=self.instance.organization_id, role=Membership.Role.CLEANER, user__is_active=True,
+            ).select_related("user").order_by("user__username", "pk")
+        else:
+            self.fields.pop("staff_member")
         if self.instance.kind != Resource.Kind.COTTAGE:
             self.fields.pop("cleaning_minutes")
             self.fields.pop("inspection_minutes")

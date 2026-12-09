@@ -22,6 +22,7 @@ from .models import CleaningTask, Membership, TelegramNotice
 from .notifications import (
     acknowledge_notice, claim_notice, claimed_notice, current_notices, link_chat, retry_notice,
 )
+from .promises import LOCAL
 from .operations import cleaning_plan, cleaning_tasks_for_chat, upcoming_cleaning_tasks
 from .services import finish_cleaning_in_telegram, start_cleaning_in_telegram
 
@@ -81,13 +82,18 @@ async def list_tasks(message: Message, command: CommandObject):
     lines = ["Мои задачи · время по Бишкеку"]
     keyboard = []
     for task in tasks[:TASKS_PER_PAGE]:
-        plan = cleaning_plan(task)
+        plan = await sync_to_async(cleaning_plan)(task)
         deadline = (
             f"закончить к {plan.deadline_at:%d.%m %H:%M}" if plan.deadline_at else "следующий заезд не подтверждён"
         )
-        lines.append(
+        line = (
             f"#{task.pk} {task.booking.cottage.name} · {task.status.label}\n{deadline} · {plan.estimated_minutes} мин"
         )
+        if plan.shift_start:
+            line += f"\nНачало по графику: {plan.shift_start.astimezone(LOCAL):%d.%m %H:%M}."
+        elif plan.shift_issue:
+            line += f"\n{plan.shift_issue}"
+        lines.append(line)
         keyboard.append(cleaning_buttons(task, show_number=True))
     if len(tasks) > TASKS_PER_PAGE:
         lines.append(f"Следующая страница: /tasks {number + 1}")

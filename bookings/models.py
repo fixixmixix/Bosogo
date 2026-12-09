@@ -259,6 +259,9 @@ class Resource(models.Model):
 
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     cottage = models.OneToOneField(Cottage, null=True, blank=True, on_delete=models.PROTECT)
+    staff_member = models.OneToOneField(
+        Membership, null=True, blank=True, on_delete=models.SET_NULL, related_name="staff_resource",
+    )
     name = models.CharField(max_length=120)
     kind = models.CharField(max_length=12, choices=Kind.choices)
     guest_capacity = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -279,6 +282,9 @@ class Resource(models.Model):
             models.CheckConstraint(
                 condition=Q(guest_capacity__isnull=True) | Q(guest_capacity__gt=0),
                 name="resource_positive_guest_capacity",
+            ),
+            models.CheckConstraint(
+                condition=Q(staff_member__isnull=True) | Q(kind="staff"), name="resource_staff_link_kind",
             ),
         ]
 

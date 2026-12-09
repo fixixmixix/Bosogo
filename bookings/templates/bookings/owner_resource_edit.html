@@ -27,12 +27,14 @@
   {% endif %}
   {% if maintenance_form %}
     <section class="booking-panel owner-form">
-      <h2>Обслуживание ресурса</h2>
+      <h2>{% if resource.kind == "staff" %}Отсутствие смотрителя{% else %}Обслуживание ресурса{% endif %}</h2>
       <form class="owner-form" method="post">
         {% csrf_token %}
         {% if maintenance_form.non_field_errors %}<div class="form-notice" role="alert">{{ maintenance_form.non_field_errors }}</div>{% endif %}
         {% for field in maintenance_form %}<div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
-        <button class="button" name="action" value="maintenance" type="submit">Закрыть на обслуживание</button>
+        <button class="button" name="action" value="maintenance" type="submit">
+          {% if resource.kind == "staff" %}Добавить период отсутствия{% else %}Закрыть на обслуживание{% endif %}
+        </button>
       </form>
     </section>
   {% endif %}

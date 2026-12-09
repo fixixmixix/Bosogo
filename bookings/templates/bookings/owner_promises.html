@@ -18,6 +18,8 @@
         {% else %}
           <p>По графику. Запас {{ preparation.slack_minutes }} мин.</p>
         {% endif %}
+      {% elif preparation.shift_issue %}
+        <p>{{ preparation.shift_issue }}</p>
       {% else %}
         <p>Недостаточно данных для прогноза подготовки.</p>
       {% endif %}

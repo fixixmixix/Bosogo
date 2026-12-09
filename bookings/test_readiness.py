@@ -1,8 +1,9 @@
 from datetime import timedelta
 from io import BytesIO, StringIO
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
+from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
@@ -12,9 +13,12 @@ from django.utils import timezone
 from PIL import Image
 
 from .incidents import record_incident
-from .models import Booking, CleaningTask, Cottage, Evidence, Membership, Organization, Promise, Resource
+from .models import (
+    Booking, CleaningTask, Cottage, Evidence, Membership, Organization, Promise, Resource, ResourceReservation,
+)
 from .promises import local_time
 from .readiness import EVIDENCE_TTL, PHOTO_RETENTION
+from .telegram import list_tasks
 
 
 class ReadinessTests(TestCase):
@@ -168,3 +172,52 @@ class ReadinessTests(TestCase):
         self.assertContains(graph, "Условия проверки изменились")
         self.assertContains(self.submit(), "Условия изменились", status_code=409)
         self.assertEqual(Evidence.objects.get().promise_version, self.promise.version)
+
+    def test_cleaner_shift_and_time_off_change_queue_and_readiness(self):
+        staff = Resource.objects.create(
+            name="Смена", kind=Resource.Kind.STAFF, organization=self.cottage.organization,
+            staff_member=self.cleaner, weekly_hours={str(self.today.weekday()): ["13:00", "17:00"]},
+        )
+        departure = Booking.objects.create(
+            cottage=self.cottage, check_in=self.today - timedelta(days=1), check_out=self.today,
+            guest_name="Гость", guest_phone="+0000000000", status=Booking.Status.COMPLETED,
+            total_price=5000, hold_expires_at=self.now, request_key=uuid4(),
+        )
+        task = CleaningTask.objects.create(booking=departure, cleaner=self.cleaner)
+        ResourceReservation.objects.create(
+            resource=staff, start_at=self.now, end_at=local_time(self.today, 14),
+            source=ResourceReservation.Source.MAINTENANCE, status=ResourceReservation.Status.CONFIRMED,
+        )
+        graph = self.client.get(self.graph)
+        self.assertEqual(graph.context["preparation"].predicted_at, local_time(self.today, 15) + timedelta(minutes=35))
+        self.assertContains(graph, "Запас -95 мин")
+        queue = self.client.get(reverse("owner_tasks"))
+        self.assertEqual(queue.context["rows"][0][1].shift_start, local_time(self.today, 14))
+        message = Mock(chat=Mock(id=self.cleaner.telegram_chat_id), answer=AsyncMock())
+        async_to_sync(list_tasks)(message, Mock(args=None))
+        self.assertIn(f"Начало по графику: {self.today:%d.%m} 14:00", message.answer.await_args.args[0])
+        self.assertIsNone(CleaningTask.objects.get(pk=task.pk).started_at)
+
+        staff.weekly_hours = {}
+        staff.save(update_fields=["weekly_hours"])
+        self.assertContains(self.client.get(self.graph), "нет подходящего рабочего окна")
+        task.started_at = self.now
+        task.save(update_fields=["started_at"])
+        self.assertEqual(self.client.get(self.graph).context["preparation"].predicted_at,
+                         local_time(self.today, 14) + timedelta(minutes=35))
+
+    def test_owner_can_bind_only_own_active_cleaner_to_staff_resource(self):
+        staff = Resource.objects.create(name="Смена", kind=Resource.Kind.STAFF, organization=self.cottage.organization)
+        url = reverse("owner_resource_edit", args=[staff.pk])
+        foreign_organization = Organization.objects.get(slug="other")
+        other_cleaner = Membership.objects.create(
+            organization=foreign_organization, role=Membership.Role.CLEANER,
+            user=get_user_model().objects.create_user(username="foreign-cleaner"),
+        )
+        fields = {"name": "Смена", "is_active": "on"}
+        self.assertEqual(self.client.post(url, {**fields, "staff_member": other_cleaner.pk}).status_code, 400)
+        staff.refresh_from_db()
+        self.assertIsNone(staff.staff_member_id)
+        self.assertRedirects(self.client.post(url, {**fields, "staff_member": self.cleaner.pk}), reverse("owner_resources"))
+        staff.refresh_from_db()
+        self.assertEqual(staff.staff_member, self.cleaner)

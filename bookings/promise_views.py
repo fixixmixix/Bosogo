@@ -152,8 +152,17 @@ def edit_resource(request, resource_id=None, cottage_id=None):
             resource.save(update_fields=["weekly_hours", "updated_at"])
             return redirect("owner_resource_edit", resource_id=resource.pk)
     elif action == "settings" and form.is_valid():
-        form.save()
-        return redirect("owner_resources")
+        staff = form.cleaned_data.get("staff_member")
+        if staff is not None:
+            still_eligible = form.fields["staff_member"].queryset.select_for_update(of=("self",)).filter(
+                pk=staff.pk,
+            ).exists()
+            if not still_eligible or Resource.objects.filter(staff_member=staff).exclude(pk=resource.pk).exists():
+                form.add_error("staff_member", "Смотритель недоступен или уже привязан к другому ресурсу.")
+        if not form.errors:
+            form.save()
+            return redirect("owner_resources")
+        status = 409
     elif request.method == "POST":
         status = 400
     return render(request, "bookings/owner_resource_edit.html", {

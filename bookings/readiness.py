@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from .incidents import normalize_photo
 from .models import Booking, CleaningIncident, CleaningTask, Evidence, Membership, Promise, Resource
+from .operations import SHIFT_UNAVAILABLE, cleaner_resource, next_cleaning_start
 from .promises import local_time
 from .services import BookingRejected, lock_managed_booking, management_memberships
 
@@ -24,13 +25,14 @@ class Preparation:
     predicted_at: datetime | None
     slack_minutes: int | None
     task: CleaningTask | None
+    shift_issue: str = ""
 
 
 def preparation(booking, now):
     deadline = local_time(booking.check_in, 14)
     task = CleaningTask.objects.filter(
         booking__cottage_id=booking.cottage_id, booking__check_out=booking.check_in,
-    ).order_by("-created_at", "-pk").first()
+    ).select_related("cleaner__user", "cleaner__staff_resource").order_by("-created_at", "-pk").first()
     room = getattr(booking.cottage, "resource", None)
     if room is None or (task is None and booking.planned_cleaning_start is None):
         return Preparation(deadline, None, None, task)
@@ -42,8 +44,13 @@ def preparation(booking, now):
     elif task and task.started_at:
         predicted = max(now, task.started_at + duration) + inspection
     else:
-        start = booking.planned_cleaning_start or (task.created_at if task else now)
-        predicted = max(now, start) + duration + inspection
+        start = max(now, booking.planned_cleaning_start or (task.created_at if task else now))
+        staff = cleaner_resource(task.cleaner if task else booking.cottage.cleaner, booking.cottage)
+        if staff:
+            start = next_cleaning_start(staff, start, duration, now)
+            if start is None:
+                return Preparation(deadline, None, None, task, SHIFT_UNAVAILABLE)
+        predicted = start + duration + inspection
     return Preparation(deadline, predicted, int((deadline - predicted) // timedelta(minutes=1)), task)
 
 
@@ -95,6 +102,8 @@ def assess(promise, prep, incident_at, now):
             return "Готово", "", evidence
     elif evidence:
         issue = "Условия проверки изменились. Нужна новая проверка."
+    if promise.kind == Promise.Kind.CLEANLINESS and prep.shift_issue:
+        return "Под риском", prep.shift_issue, evidence
     if now >= promise.due_at or (
         promise.kind == Promise.Kind.CLEANLINESS and prep.slack_minutes is not None and prep.slack_minutes < 0
     ):
