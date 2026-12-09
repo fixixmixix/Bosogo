@@ -1,5 +1,7 @@
 import os
+import re
 from pathlib import Path
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -10,6 +12,26 @@ ALLOWED_HOSTS = [
     for host in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
     if host.strip()
 ]
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+if os.getenv("RAILWAY_PUBLIC_DOMAIN"):
+    ALLOWED_HOSTS.extend((os.environ["RAILWAY_PUBLIC_DOMAIN"], "healthcheck.railway.app"))
+if os.getenv("BOSOGO_BEHIND_HTTPS_PROXY") == "1":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE = True
+    SECURE_SSL_REDIRECT = True
+    SECURE_REDIRECT_EXEMPT = [r"^healthz$"]
+    SECURE_HSTS_SECONDS = 3600
+
+LOGIN_URL = "owner_login"
+LOGIN_REDIRECT_URL = "owner_home"
+LOGOUT_REDIRECT_URL = "owner_login"
+TELEGRAM_BOT_USERNAME = os.getenv("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@")
+if TELEGRAM_BOT_USERNAME and not re.fullmatch(r"[a-zA-Z0-9_]{5,32}", TELEGRAM_BOT_USERNAME):
+    raise ValueError("TELEGRAM_BOT_USERNAME must contain 5–32 letters, digits or underscores.")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -57,6 +79,18 @@ DATABASES = {
         "OPTIONS": {"connect_timeout": 3},
     },
 }
+if os.getenv("DATABASE_URL"):
+    database = urlsplit(os.environ["DATABASE_URL"])
+    if database.scheme not in ("postgres", "postgresql"):
+        raise ValueError("DATABASE_URL must use PostgreSQL.")
+    DATABASES["default"].update(
+        HOST=database.hostname or "localhost",
+        PORT=database.port or 5432,
+        NAME=unquote(database.path.lstrip("/")),
+        USER=unquote(database.username or ""),
+        PASSWORD=unquote(database.password or ""),
+        OPTIONS={"connect_timeout": 3, **dict(parse_qsl(database.query))},
+    )
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},

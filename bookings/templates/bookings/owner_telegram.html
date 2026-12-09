@@ -1,0 +1,35 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Telegram · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <h1>Telegram</h1>
+  {% if bot_ready %}
+    <p class="intro">Выдайте одноразовую ссылку владельцу или смотрителю. Ссылка действует 20 минут.</p>
+  {% else %}
+    <p class="intro">Добавьте имя бота в настройку <code>TELEGRAM_BOT_USERNAME</code>, чтобы выдавать ссылки.</p>
+  {% endif %}
+  {% if token_link %}
+    <section class="booking-panel invite-link">
+      <h2>Ссылка для подключения</h2>
+      <p class="intro">Передайте ссылку нужному человеку или откройте её в своём Telegram.</p>
+      <a class="nav-link" href="{{ token_link }}" rel="noreferrer">{{ token_link }}</a>
+    </section>
+  {% endif %}
+  <ul class="booking-list">
+    {% for member in members %}
+      <li class="member-row">
+        <span><strong>{{ member.get_role_display }} · {{ member.user.get_username }}</strong><small>{{ member.organization.name }}</small></span>
+        <span>{% if member.telegram_chat_id %}Подключён{% else %}Ожидает подключения{% endif %}</span>
+        {% if bot_ready %}
+          <form method="post" action="{% url 'owner_telegram' %}">
+            {% csrf_token %}
+            <input type="hidden" name="membership" value="{{ member.pk|slugify }}">
+            <button class="nav-link owner-logout" type="submit">Создать ссылку</button>
+          </form>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</main>
+{% endblock %}

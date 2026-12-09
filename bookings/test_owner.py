@@ -1,0 +1,259 @@
+from datetime import timedelta
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
+
+from asgiref.sync import async_to_sync
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import Booking, CleaningTask, Cottage, Membership, Organization, ProductEvent, TelegramInvite, TelegramNotice
+from .notifications import acknowledge_notice, claim_notice, issue_invite, link_chat, retry_notice
+from .services import reserve
+from .telegram import complete_task, send_notice
+
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class OwnerWorkflowTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model()
+        cls.owner = users.objects.create_user(username="owner", password="demo-test-password")
+        cls.other = users.objects.create_user(username="other")
+        cleaner = users.objects.create_user(username="cleaner")
+        org = Organization.objects.create(name="Demo", slug="demo")
+        elsewhere = Organization.objects.create(name="Other", slug="other")
+        cls.owner_member = Membership.objects.create(
+            organization=org, user=cls.owner, role=Membership.Role.OWNER,
+        )
+        Membership.objects.create(organization=elsewhere, user=cls.other, role=Membership.Role.OWNER)
+        cls.cleaner = Membership.objects.create(
+            organization=org, user=cleaner, role=Membership.Role.CLEANER,
+        )
+        cls.cottage = Cottage.objects.create(
+            organization=org, cleaner=cls.cleaner, name="Домик", slug="test-cottage",
+            location="Чон-Кемин", weekday_price=6500, weekend_price=8500, is_published=True,
+        )
+
+    def booking(self, *, status=Booking.Status.HOLD, expires=None, arrival=None):
+        check_in = arrival or timezone.localdate()
+        return Booking.objects.create(
+            cottage=self.cottage, request_key=uuid4(), guest_name="Демо гость",
+            guest_phone="+0000000000", check_in=check_in, check_out=check_in + timedelta(days=1),
+            total_price=6500, status=status,
+            hold_expires_at=expires or timezone.now() + timedelta(minutes=25),
+        )
+
+    def action(self, booking, name):
+        return reverse("owner_booking_action", args=[booking.reference, name])
+
+    def test_login_and_scope_exclude_other_organizations(self):
+        booking = self.booking()
+        detail = reverse("owner_booking", args=[booking.reference])
+        self.assertEqual(self.client.get(detail).status_code, 302)
+        self.client.force_login(self.other)
+        self.assertNotContains(self.client.get(reverse("owner_home")), booking.guest_name)
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.assertEqual(self.client.post(detail, {"amount": 2000}).status_code, 404)
+        self.assertEqual(self.client.post(self.action(booking, "cancel")).status_code, 404)
+        self.client.force_login(self.cleaner.user)
+        self.assertEqual(self.client.get(reverse("owner_home")).status_code, 404)
+
+    def test_prepayment_updates_status_and_balance_once(self):
+        booking = self.booking()
+        self.client.force_login(self.owner)
+        detail = reverse("owner_booking", args=[booking.reference])
+        self.assertEqual(self.client.post(detail, {"amount": 7000}).status_code, 409)
+        self.assertEqual(self.client.post(detail, {"amount": 2000}).status_code, 302)
+        booking.refresh_from_db()
+        paid_at = booking.prepaid_at
+        self.assertEqual(booking.status, Booking.Status.CONFIRMED)
+        self.assertEqual(booking.amount_due, 4500)
+        self.assertEqual(self.client.post(detail, {"amount": 2000}).status_code, 302)
+        booking.refresh_from_db()
+        self.assertEqual(booking.prepaid_at, paid_at)
+        self.assertEqual(self.client.post(detail, {"amount": 3000}).status_code, 409)
+
+    def manual_data(self):
+        tomorrow = timezone.localdate() + timedelta(days=1)
+        return {
+            "cottage": self.cottage.pk,
+            "source": Booking.Source.PHONE,
+            "check_in": tomorrow,
+            "check_out": tomorrow + timedelta(days=1),
+            "guest_name": "Ручная бронь",
+            "guest_phone": "+0000000000",
+            "request_key": uuid4(),
+            "prepayment_amount": 1000,
+        }
+
+    def test_manual_booking_blocks_storefront_and_is_safe_to_retry(self):
+        self.client.force_login(self.owner)
+        url = reverse("owner_add_booking")
+        data = self.manual_data()
+        created = self.client.post(url, data)
+        self.assertEqual(created.status_code, 302)
+        self.assertEqual(self.client.post(url, data)["Location"], created["Location"])
+        booking = Booking.objects.get()
+        self.assertEqual(booking.status, Booking.Status.CONFIRMED)
+        self.assertEqual(booking.source, Booking.Source.PHONE)
+        self.assertEqual(booking.prepayment_amount, 1000)
+        storefront = reverse("storefront", args=[self.cottage.slug])
+        public_fields = {
+            key: data[key] for key in ("check_in", "check_out", "guest_name", "guest_phone")
+        }
+        self.assertEqual(self.client.post(storefront, {**public_fields, "request_key": uuid4()}).status_code, 409)
+
+    def test_manual_booking_respects_active_hold_and_other_organizations(self):
+        url = reverse("owner_add_booking")
+        data = self.manual_data()
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url, data).status_code, 400)
+        self.assertFalse(Booking.objects.exists())
+        self.client.force_login(self.owner)
+        reserve(
+            self.cottage.pk, check_in=data["check_in"], check_out=data["check_out"],
+            guest_name="Гость с сайта", guest_phone="+0000000000", request_key=uuid4(),
+        )
+        self.assertEqual(self.client.post(url, data).status_code, 409)
+        self.assertEqual(Booking.objects.get().source, Booking.Source.STOREFRONT)
+
+    def test_statistics_records_each_transition_once_and_excludes_demo(self):
+        self.cottage.is_demo = True
+        self.cottage.save(update_fields=["is_demo"])
+        today = timezone.localdate()
+        data = {
+            "check_in": today, "check_out": today + timedelta(days=1),
+            "guest_name": "Демо", "guest_phone": "+0000000000", "request_key": uuid4(),
+        }
+        booking = reserve(self.cottage.pk, **data)
+        self.assertEqual(reserve(self.cottage.pk, **data), booking)
+        self.client.force_login(self.owner)
+        detail = reverse("owner_booking", args=[booking.reference])
+        for _ in range(2):
+            self.assertEqual(self.client.post(detail, {"amount": 1000}).status_code, 302)
+        for action in ("checkout", "checkout", "cleaned", "cleaned"):
+            self.assertEqual(self.client.post(self.action(booking, action)).status_code, 302)
+
+        url = reverse("owner_statistics")
+        self.assertEqual([count for _, count in self.client.get(url).context["metrics"]], [0] * 4)
+        report = self.client.get(url, {"demo": "1"})
+        self.assertEqual([count for _, count in report.context["metrics"]], [1] * 4)
+        self.assertEqual(report.context["sources"], [("Витрина", 1)])
+        self.assertEqual(ProductEvent.objects.filter(booking=booking).count(), 4)
+
+        self.client.force_login(self.other)
+        report = self.client.get(url, {"demo": "1"})
+        self.assertEqual([count for _, count in report.context["metrics"]], [0] * 4)
+
+    def test_calendar_uses_the_same_dates_and_scope_as_reservation(self):
+        today = timezone.localdate()
+        confirmed = self.booking(status=Booking.Status.CONFIRMED)
+        self.booking(arrival=today + timedelta(days=1), expires=timezone.now() - timedelta(seconds=1))
+        held = self.booking(arrival=today + timedelta(days=2))
+        self.booking(status=Booking.Status.CANCELLED, arrival=today + timedelta(days=3))
+        outside = Cottage.objects.create(
+            organization=Membership.objects.get(user=self.other).organization,
+            name="Чужой домик", slug="elsewhere", location="Бишкек",
+            weekday_price=1000, weekend_price=2000,
+        )
+        url = reverse("owner_calendar")
+        self.client.force_login(self.owner)
+        response = self.client.get(url)
+        (cottage, cells), = response.context["rows"]
+        self.assertEqual(cottage, self.cottage)
+        self.assertEqual(cells[:4], [confirmed, None, held, None])
+        self.assertNotContains(response, outside.name)
+        self.assertContains(response, reverse("owner_booking", args=[held.reference]))
+        self.assertEqual(self.client.get(url, {"start": "9999-12-31"}).status_code, 200)
+        self.client.force_login(self.cleaner.user)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_late_prepayment_does_not_restore_hold(self):
+        expired = self.booking(expires=timezone.now() - timedelta(seconds=1))
+        current = self.booking()
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("owner_booking", args=[expired.reference]), {"amount": 1000})
+        self.assertContains(response, "Резерв истёк", status_code=409)
+        for booking in (expired, current):
+            booking.refresh_from_db()
+            self.assertEqual(booking.status, Booking.Status.HOLD)
+            self.assertIsNone(booking.prepayment_amount)
+
+    def test_future_booking_cannot_be_checked_out(self):
+        future = self.booking(
+            status=Booking.Status.CONFIRMED, arrival=timezone.localdate() + timedelta(days=2),
+        )
+        self.client.force_login(self.owner)
+        self.client.post(self.action(future, "checkout"))
+        future.refresh_from_db()
+        self.assertEqual(future.status, Booking.Status.CONFIRMED)
+        self.assertFalse(CleaningTask.objects.exists())
+
+    def test_checkout_notices_and_telegram_callback(self):
+        self.client.force_login(self.owner)
+        booking = self.booking(status=Booking.Status.CONFIRMED)
+        for _ in range(2):
+            self.assertEqual(self.client.post(self.action(booking, "checkout")).status_code, 302)
+        task = CleaningTask.objects.get(booking=booking)
+        self.assertEqual(TelegramNotice.objects.filter(booking=booking).count(), 1)
+        self.assertIsNone(claim_notice())
+
+        self.assertEqual(link_chat(issue_invite(self.cleaner.pk), 500), self.cottage.organization.name)
+        claimed = claim_notice()
+        self.assertIsNotNone(claimed)
+        self.assertIsNone(claim_notice())
+        bot = Mock(send_message=AsyncMock())
+        async_to_sync(send_notice)(bot, claimed)
+        args, kwargs = bot.send_message.await_args
+        self.assertEqual(args[0], 500)
+        self.assertEqual(kwargs["reply_markup"].inline_keyboard[0][0].callback_data, f"cleaning:{task.pk}")
+        acknowledge_notice(claimed)
+
+        callback = Mock(
+            data=f"cleaning:{task.pk}", answer=AsyncMock(),
+            message=Mock(chat=Mock(id=501), edit_reply_markup=AsyncMock()),
+        )
+        async_to_sync(complete_task)(callback)
+        callback.answer.assert_awaited_with("Задача недоступна.", show_alert=True)
+        task.refresh_from_db()
+        self.assertIsNone(task.done_at)
+        callback.message.chat.id = 500
+        async_to_sync(complete_task)(callback)
+        task.refresh_from_db()
+        completed_at = task.done_at
+        self.assertIsNotNone(completed_at)
+        async_to_sync(complete_task)(callback)
+        task.refresh_from_db()
+        self.assertEqual(task.done_at, completed_at)
+        self.assertContains(
+            self.client.get(reverse("owner_booking", args=[booking.reference])),
+            "Домик готов к заезду.",
+        )
+
+    def test_owner_notification_retries_and_invites_are_single_use(self):
+        stale = issue_invite(self.owner_member.pk)
+        fresh = issue_invite(self.owner_member.pk)
+        self.assertIsNone(link_chat(stale, 600))
+        self.assertTrue(link_chat(fresh, 600))
+        self.assertIsNone(link_chat(fresh, 601))
+        expired = issue_invite(self.cleaner.pk)
+        TelegramInvite.objects.filter(membership=self.cleaner).update(
+            expires_at=timezone.now() - timedelta(seconds=1)
+        )
+        self.assertIsNone(link_chat(expired, 601))
+
+        today = timezone.localdate()
+        booking = reserve(
+            self.cottage.pk, request_key=uuid4(), check_in=today,
+            check_out=today + timedelta(days=1), guest_name="Демо", guest_phone="+0000000000",
+        )
+        notice = claim_notice()
+        self.assertEqual(notice.booking_id, booking.pk)
+        self.assertEqual(notice.recipient.telegram_chat_id, 600)
+        retry_notice(notice)
+        notice.refresh_from_db()
+        self.assertIsNone(notice.sent_at)
+        self.assertGreater(notice.next_attempt_at, timezone.now())
+        self.assertIsNone(claim_notice())

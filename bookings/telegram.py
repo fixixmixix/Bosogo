@@ -1,0 +1,108 @@
+import asyncio
+import logging
+from contextlib import suppress
+
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.enums import ChatType
+from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
+from aiogram.filters import CommandObject, CommandStart
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from asgiref.sync import sync_to_async
+
+from .models import CleaningTask, Membership, TelegramNotice
+from .notifications import acknowledge_notice, claim_notice, link_chat, retry_notice
+from .services import finish_cleaning_in_telegram
+
+
+logger = logging.getLogger(__name__)
+router = Router()
+router.message.filter(F.chat.type == ChatType.PRIVATE)
+router.callback_query.filter(F.message.chat.type == ChatType.PRIVATE)
+
+
+@router.message(CommandStart())
+async def start(message: Message, command: CommandObject):
+    if not command.args:
+        await message.answer("Откройте одноразовую ссылку из кабинета BosoGo.")
+        return
+    try:
+        organization = await sync_to_async(link_chat)(command.args.strip(), message.chat.id)
+    except Membership.DoesNotExist:
+        organization = None
+    if organization is None:
+        await message.answer("Ссылка недействительна или уже использована.")
+    else:
+        await message.answer(f"Telegram подключён к {organization}.")
+
+
+@router.callback_query(F.data.regexp(r"^cleaning:[0-9]{1,19}\Z"))
+async def complete_task(callback: CallbackQuery):
+    task_id = int(callback.data.split(":")[1])
+    if task_id > 2**63 - 1:
+        await callback.answer("Задача недоступна.", show_alert=True)
+        return
+    try:
+        await sync_to_async(finish_cleaning_in_telegram)(task_id, callback.message.chat.id)
+    except CleaningTask.DoesNotExist:
+        await callback.answer("Задача недоступна.", show_alert=True)
+        return
+    await callback.answer("Уборка завершена.")
+    with suppress(TelegramAPIError):
+        await callback.message.edit_reply_markup(reply_markup=None)
+
+
+async def send_notice(bot, notice):
+    booking = notice.booking
+    if notice.kind == TelegramNotice.Kind.HOLD_CREATED:
+        await bot.send_message(
+            notice.recipient.telegram_chat_id,
+            f"Новая заявка на {booking.cottage.name}."
+            f"\nДаты {booking.check_in:%d.%m}–{booking.check_out:%d.%m}."
+            "\nПроверьте заявку в кабинете BosoGo.",
+        )
+        return
+
+    task = booking.cleaning_task
+    if task.done_at is not None:
+        return
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Уборка завершена", callback_data=f"cleaning:{task.pk}"),
+    ]])
+    await bot.send_message(
+        notice.recipient.telegram_chat_id,
+        f"Гость выехал. Подготовьте {booking.cottage.name}."
+        "\nПроверьте постель, санузел и кухню.",
+        reply_markup=keyboard,
+    )
+
+
+async def deliver_notices(bot):
+    while True:
+        notice = await sync_to_async(claim_notice)()
+        if not notice:
+            await asyncio.sleep(2)
+            continue
+        try:
+            await send_notice(bot, notice)
+        except TelegramRetryAfter as error:
+            await sync_to_async(retry_notice)(notice, error.retry_after)
+        except TelegramAPIError as error:
+            logger.warning("Telegram delivery failed for notice %s (%s)", notice.pk,
+                           type(error).__name__)
+            await sync_to_async(retry_notice)(notice)
+        else:
+            await sync_to_async(acknowledge_notice)(notice)
+
+
+async def run_bot(token):
+    async with Bot(token=token) as bot:
+        dispatcher = Dispatcher()
+        dispatcher.include_router(router)
+        async with asyncio.TaskGroup() as tasks:
+            deliveries = tasks.create_task(deliver_notices(bot))
+            try:
+                await dispatcher.start_polling(
+                    bot, close_bot_session=False, handle_as_tasks=False,
+                )
+            finally:
+                deliveries.cancel()

@@ -1,6 +1,7 @@
 from django import forms
 from django.core.validators import RegexValidator
 
+from .models import Booking, Cottage
 
 class BookingForm(forms.Form):
     check_in = forms.DateField(
@@ -45,3 +46,24 @@ class BookingForm(forms.Form):
         if check_in and check_out and check_out <= check_in:
             self.add_error("check_out", "Дата выезда должна быть позже даты заезда.")
         return data
+
+
+class ManualBookingForm(BookingForm):
+    cottage = forms.ModelChoiceField(queryset=Cottage.objects.none(), label="Домик")
+    source = forms.ChoiceField(
+        label="Источник",
+        choices=(
+            (Booking.Source.PHONE, Booking.Source.PHONE.label),
+            (Booking.Source.WHATSAPP, Booking.Source.WHATSAPP.label),
+            (Booking.Source.INSTAGRAM, Booking.Source.INSTAGRAM.label),
+            (Booking.Source.OTHER, Booking.Source.OTHER.label),
+        ),
+    )
+    prepayment_amount = forms.IntegerField(
+        label="Полученная предоплата, сом", min_value=1, max_value=2**63 - 1, required=False,
+    )
+    field_order = ["cottage", "source", "check_in", "check_out", "guest_name", "guest_phone", "prepayment_amount"]
+
+    def __init__(self, *args, cottages, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["cottage"].queryset = cottages.order_by("name", "pk")

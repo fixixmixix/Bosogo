@@ -14,4 +14,4 @@ RUN DJANGO_SECRET_KEY=django-insecure-build-only python manage.py collectstatic 
 
 USER 10001
 EXPOSE 8000
-CMD ["gunicorn", "config.wsgi", "--bind", "0.0.0.0:8000", "--workers", "2"]
+CMD ["sh", "-c", "exec gunicorn config.wsgi --bind 0.0.0.0:${PORT:-8000} --workers 2"]

@@ -1,0 +1,57 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Календарь · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <a class="nav-link" href="{% url 'owner_home' %}">← Все брони</a>
+  <div class="owner-page-heading">
+    <h1>Календарь</h1>
+    <a class="button" href="{% url 'owner_add_booking' %}">Добавить бронь</a>
+  </div>
+  <nav class="page-nav" aria-label="Период календаря">
+    <a class="nav-link" href="?start={{ previous_date|date:'Y-m-d' }}">← Назад</a>
+    <a class="nav-link" href="{% url 'owner_calendar' %}">Сегодня</a>
+    <a class="nav-link" href="?start={{ next_date|date:'Y-m-d' }}">Дальше →</a>
+  </nav>
+  {% if rows %}
+    <div class="calendar-scroll" tabindex="0" role="region" aria-label="Занятость домиков по дням">
+      <table class="calendar-table">
+        <caption>{{ days.0|date:"j E Y" }} – {{ days.13|date:"j E Y" }}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Домик</th>
+            {% for day in days %}
+              <th scope="col"{% if day == today %} class="calendar-today" aria-label="Сегодня, {{ day|date:'j E' }}"{% endif %}>
+                <time datetime="{{ day|date:'Y-m-d' }}">{{ day|date:"d.m" }}</time>
+              </th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for cottage, cells in rows %}
+            <tr>
+              <th scope="row">{{ cottage.name }}</th>
+              {% for booking in cells %}
+                <td>
+                  {% if booking %}
+                    <a class="calendar-booking booking-status" data-status="{{ booking.status }}"
+                       href="{% url 'owner_booking' booking.reference %}"
+                       aria-label="{{ booking.get_status_display }}: {{ booking.guest_name }}">
+                      {% if booking.status == "hold" %}Резерв{% else %}Бронь{% endif %}
+                    </a>
+                  {% else %}
+                    <span class="calendar-free" aria-label="Свободно">—</span>
+                  {% endif %}
+                </td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">Ячейка показывает ночь, которая начинается в указанную дату. День выезда уже доступен для следующего заезда.</p>
+  {% else %}
+    <p class="intro">Календарь появится после добавления первого домика.</p>
+  {% endif %}
+</main>
+{% endblock %}

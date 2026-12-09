@@ -1,4 +1,5 @@
 {% extends "bookings/base.html" %}
+{% load l10n %}
 
 {% block title %}Статус заявки · BosoGo{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex, nofollow">{% endblock %}
@@ -14,6 +15,9 @@
     </h1>
     {% if active_hold %}
       <p class="intro">Резерв действует до {{ booking.hold_expires_at|date:"j E в H:i" }} по Бишкеку.</p>
+      <p class="hold-countdown" data-hold-ms="{{ hold_remaining_ms|unlocalize }}" hidden>
+        <span>Осталось</span> <strong data-hold-time role="timer"></strong>
+      </p>
     {% elif booking.status == "hold" %}
       <p class="intro">Вернитесь к форме, чтобы проверить доступность дат и создать новую заявку.</p>
     {% endif %}

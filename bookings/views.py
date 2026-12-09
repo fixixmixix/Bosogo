@@ -1,3 +1,4 @@
+import math
 import uuid
 from datetime import timedelta
 
@@ -68,9 +69,14 @@ def storefront(request, slug):
 @require_safe
 def reservation(request, reference):
     booking = get_object_or_404(Booking.objects.select_related("cottage"), reference=reference)
-    active_hold = (
-        booking.status == Booking.Status.HOLD and booking.hold_expires_at > timezone.now()
-    )
+    remaining = booking.hold_expires_at - timezone.now()
+    active_hold = booking.status == Booking.Status.HOLD and remaining > timedelta(0)
     return render(
-        request, "bookings/reservation.html", {"booking": booking, "active_hold": active_hold}
+        request,
+        "bookings/reservation.html",
+        {
+            "booking": booking,
+            "active_hold": active_hold,
+            "hold_remaining_ms": math.ceil(remaining / timedelta(milliseconds=1)) if active_hold else 0,
+        },
     )

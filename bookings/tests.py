@@ -67,13 +67,16 @@ class StorefrontBookingTests(TransactionTestCase):
         self.assertEqual(booking.total_price, 17000)
         receipt = self.client.get(created["Location"])
         self.assertContains(receipt, "Даты зарезервированы")
+        self.assertContains(receipt, "data-hold-ms=")
         self.assertNotContains(receipt, booking.guest_phone)
         self.assertIn("no-store", receipt["Cache-Control"])
 
     def test_expired_hold_releases_dates(self):
         created = self.client.post(self.url, self.request_data())
         Booking.objects.update(hold_expires_at=timezone.now() - timedelta(seconds=1))
-        self.assertContains(self.client.get(created["Location"]), "Резерв истёк")
+        receipt = self.client.get(created["Location"])
+        self.assertContains(receipt, "Резерв истёк")
+        self.assertNotContains(receipt, "data-hold-ms=")
         self.assertEqual(self.client.post(self.url, self.request_data()).status_code, 303)
 
     def test_departure_day_can_start_the_next_booking(self):

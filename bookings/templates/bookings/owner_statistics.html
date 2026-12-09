@@ -1,0 +1,30 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Статистика · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <a class="nav-link" href="{% url 'owner_home' %}">← Все брони</a>
+  <h1>Статистика</h1>
+  <p class="intro">События по вашим объектам за последние 30 дней. Отсчёт начинается с подключения статистики.</p>
+  {% if include_demo %}
+    <a class="nav-link" href="{% url 'owner_statistics' %}">Скрыть демоданные</a>
+  {% else %}
+    <a class="nav-link" href="{% url 'owner_statistics' %}?demo=1">Показать и демоданные</a>
+  {% endif %}
+  <dl class="owner-metrics">
+    {% for label, total in metrics %}
+      <div><dt>{{ label }}</dt><dd>{{ total }}</dd></div>
+    {% endfor %}
+  </dl>
+  <section class="booking-panel">
+    <h2>Подтверждённые брони по источникам</h2>
+    {% if sources %}
+      <dl class="receipt-details">
+        {% for label, total in sources %}<div><dt>{{ label }}</dt><dd>{{ total }}</dd></div>{% endfor %}
+      </dl>
+    {% else %}
+      <p class="intro">За выбранный период подтверждений пока нет.</p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

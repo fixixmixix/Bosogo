@@ -10,7 +10,14 @@
   {% if cottage.is_demo %}<meta property="og:image" content="{% static 'bookings/valley.jpg' %}">{% endif %}
   <meta name="twitter:card" content="summary_large_image">
 {% endblock %}
-{% block header_detail %}{% if cottage.is_demo %}<span class="demo-tag">Демо-объект</span>{% endif %}{% endblock %}
+{% block header_detail %}
+  {% if cottage.is_demo %}
+    <div class="header-actions">
+      <span class="demo-tag">Демо-объект</span>
+      <a class="nav-link" href="{% url 'owner_home' %}">Кабинет</a>
+    </div>
+  {% endif %}
+{% endblock %}
 
 {% block content %}
 <main id="main">

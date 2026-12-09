@@ -1,8 +1,9 @@
 from django.contrib import admin
+from django.contrib.auth import views as auth_views
 from django.urls import path
 from django.views.generic import RedirectView
 
-from bookings import views
+from bookings import dashboard, views
 
 
 urlpatterns = [
@@ -12,4 +13,16 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("cottages/<slug:slug>/", views.storefront, name="storefront"),
     path("reservation/<uuid:reference>/", views.reservation, name="reservation"),
+    path("owner/", dashboard.home, name="owner_home"),
+    path("owner/calendar/", dashboard.calendar, name="owner_calendar"),
+    path("owner/statistics/", dashboard.statistics, name="owner_statistics"),
+    path("owner/login/", auth_views.LoginView.as_view(
+        template_name="bookings/owner_login.html", redirect_authenticated_user=True,
+    ), name="owner_login"),
+    path("owner/logout/", auth_views.LogoutView.as_view(), name="owner_logout"),
+    path("owner/telegram/", dashboard.telegram_settings, name="owner_telegram"),
+    path("owner/bookings/new/", dashboard.add_booking, name="owner_add_booking"),
+    path("owner/bookings/<uuid:reference>/", dashboard.booking_detail, name="owner_booking"),
+    path("owner/bookings/<uuid:reference>/<slug:action>/", dashboard.booking_action,
+         name="owner_booking_action"),
 ]
