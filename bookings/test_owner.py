@@ -355,6 +355,8 @@ class OwnerWorkflowTests(TestCase):
         self.client.force_login(self.other)
         self.assertNotContains(self.client.get(reverse("owner_setup")), self.cottage.name)
         self.assertEqual(self.client.post(settings_url, rates).status_code, 404)
+        history_url = reverse("owner_cottage_rate_history", args=[self.cottage.pk])
+        self.assertEqual(self.client.get(history_url).status_code, 404)
 
         manager = get_user_model().objects.create_user(username="setup-manager")
         Membership.objects.create(
@@ -366,8 +368,39 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(self.client.post(reverse("owner_add_cottage"), rates).status_code, 404)
         self.assertEqual(self.client.get(reverse("owner_bulk_pricing")).status_code, 404)
         self.assertEqual(self.client.post(settings_url, rates).status_code, 404)
+        self.assertEqual(self.client.get(history_url).status_code, 404)
         self.cottage.refresh_from_db()
         self.assertEqual(self.cottage.weekday_price, 6500)
+
+    def test_rate_history_records_individual_price_changes_and_paginates(self):
+        self.client.force_login(self.owner)
+        setup = reverse("owner_setup")
+        settings_url = reverse("owner_cottage_settings", args=[self.cottage.pk])
+        history_url = reverse("owner_cottage_rate_history", args=[self.cottage.pk])
+        self.assertContains(self.client.get(settings_url), history_url)
+        self.assertContains(self.client.get(history_url), "Изменений тарифов пока нет.")
+        self.assertRedirects(self.client.post(settings_url, {"weekday_price": 6500, "weekend_price": 8500}), setup)
+        self.assertEqual(self.cottage.rate_changes.count(), 0)
+
+        rates = {"weekday_price": 7100, "weekend_price": 8500}
+        self.assertRedirects(self.client.post(settings_url, rates), setup)
+        self.assertRedirects(self.client.post(settings_url, rates), setup)
+        first_change = self.cottage.rate_changes.get()
+        self.assertEqual(first_change.actor, self.owner)
+        self.assertEqual((first_change.previous_weekday_price, first_change.weekday_price), (6500, 7100))
+        self.assertContains(self.client.get(history_url), "6500 → 7100")
+
+        self.cottage.refresh_from_db()
+        CottageRateChange.objects.bulk_create([
+            CottageRateChange.from_cottage(self.cottage, None, (6600, 8500)) for _ in range(20)
+        ])
+        first = self.client.get(history_url)
+        second = self.client.get(history_url, {"page": 2})
+        self.assertEqual(len(first.context["page"]), 20)
+        self.assertContains(first, "?page=2")
+        self.assertNotContains(first, "6500 → 7100")
+        self.assertContains(second, "6500 → 7100")
+        self.assertContains(second, self.owner.get_username())
 
     def test_bulk_pricing_requires_preview_and_preserves_bookings_and_unselected_rates(self):
         second = Cottage.objects.create(
@@ -404,6 +437,8 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(list(CottageRateChange.objects.order_by("cottage_id").values_list(
             "actor_id", "previous_weekday_price", "weekday_price",
         )), [(self.owner.pk, 6500, 4100), (self.owner.pk, 5000, 4100)])
+        history_url = reverse("owner_cottage_rate_history", args=[second.pk])
+        self.assertContains(self.client.get(history_url), "5000 → 4100")
         tomorrow = timezone.localdate() + timedelta(days=1)
         sunday = tomorrow + timedelta(days=(6 - tomorrow.weekday()) % 7)
         new_booking = reserve(

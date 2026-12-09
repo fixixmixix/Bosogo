@@ -143,6 +143,14 @@ class CottageRateChange(models.Model):
     weekend_price = models.PositiveIntegerField()
     created_at = models.DateTimeField(auto_now_add=True)
 
+    @classmethod
+    def from_cottage(cls, cottage, actor, previous_prices):
+        return cls(
+            cottage=cottage, actor=actor,
+            previous_weekday_price=previous_prices[0], previous_weekend_price=previous_prices[1],
+            weekday_price=cottage.weekday_price, weekend_price=cottage.weekend_price,
+        )
+
 
 class WeatherSnapshot(models.Model):
     latitude = models.DecimalField(max_digits=7, decimal_places=4)

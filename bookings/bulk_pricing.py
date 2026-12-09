@@ -87,10 +87,7 @@ def apply_rates(user, snapshots, prices):
         if old != new:
             cottage.weekday_price, cottage.weekend_price = new
             changed.append(cottage)
-            history.append(CottageRateChange(
-                cottage=cottage, actor=user, previous_weekday_price=old[0], previous_weekend_price=old[1],
-                weekday_price=new[0], weekend_price=new[1],
-            ))
+            history.append(CottageRateChange.from_cottage(cottage, user, old))
     Cottage.objects.bulk_update(changed, PRICE_FIELDS)
     CottageRateChange.objects.bulk_create(history)
     return True

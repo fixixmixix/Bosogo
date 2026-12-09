@@ -28,7 +28,7 @@ from .forms import (
 )
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
 from .models import (
-    Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer,
+    Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, CottageRateChange, LateTransfer,
     Membership, Organization, ProductEvent, Resource, ResourceReservation, TelegramInvite, TelegramNotice,
 )
 from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
@@ -269,9 +269,12 @@ def cottage_settings(request, cottage_id):
     if request.method == "POST":
         with transaction.atomic():
             cottage = get_object_or_404(cottages.select_for_update(), pk=cottage_id)
+            previous_prices = (cottage.weekday_price, cottage.weekend_price)
             form = CottageSettingsForm(request.POST, instance=cottage, label_suffix="")
             if form.is_valid():
                 form.save()
+                if previous_prices != (cottage.weekday_price, cottage.weekend_price):
+                    CottageRateChange.from_cottage(cottage, request.user, previous_prices).save()
                 messages.success(request, "Тариф и видимость витрины сохранены.")
                 return redirect("owner_setup")
         status = 400
@@ -282,6 +285,18 @@ def cottage_settings(request, cottage_id):
     return render(request, "bookings/owner_cottage_settings.html", {
         "cottage": cottage, "form": form,
     }, status=status)
+
+
+@never_cache
+@login_required
+@require_safe
+def cottage_rate_history(request, cottage_id):
+    if not 0 < cottage_id <= 2**63 - 1:
+        raise Http404
+    cottage = get_object_or_404(owned_cottages(request.user), pk=cottage_id)
+    changes = cottage.rate_changes.select_related("actor").order_by("-created_at", "-pk")
+    page = Paginator(changes, 20).get_page(request.GET.get("page"))
+    return render(request, "bookings/owner_cottage_rate_history.html", {"cottage": cottage, "page": page})
 
 
 @never_cache
