@@ -9,6 +9,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.filters import CommandObject, CommandStart
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from asgiref.sync import sync_to_async
+from django.utils import timezone
 
 from .incidents import (
     MAX_PHOTO_BYTES,
@@ -18,7 +19,9 @@ from .incidents import (
     record_incident,
 )
 from .models import CleaningTask, Membership, TelegramNotice
-from .notifications import acknowledge_notice, claim_notice, link_chat, retry_notice
+from .notifications import (
+    acknowledge_notice, claim_notice, claimed_notice, current_notices, link_chat, retry_notice,
+)
 from .services import finish_cleaning_in_telegram
 
 
@@ -94,29 +97,33 @@ async def report_incident(message: Message, bot: Bot):
 
 
 async def send_notice(bot, notice):
-    booking = notice.booking
-    if notice.kind == TelegramNotice.Kind.HOLD_CREATED:
+    current = await current_notices(claimed_notice(notice), timezone.now()).select_related(
+        "recipient", "booking__cottage", "booking__cleaning_task",
+    ).afirst()
+    if current is None:
+        return False
+    booking = current.booking
+    if current.kind == TelegramNotice.Kind.HOLD_CREATED:
         await bot.send_message(
-            notice.recipient.telegram_chat_id,
+            current.recipient.telegram_chat_id,
             f"Новая заявка на {booking.cottage.name}."
             f"\nДаты {booking.check_in:%d.%m}–{booking.check_out:%d.%m}."
             "\nПроверьте заявку в кабинете BosoGo.",
         )
-        return
+        return True
 
     task = booking.cleaning_task
-    if not await CleaningTask.objects.filter(pk=task.pk, done_at__isnull=True).aexists():
-        return
     keyboard = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="Уборка завершена", callback_data=f"cleaning:{task.pk}"),
     ]])
     await bot.send_message(
-        notice.recipient.telegram_chat_id,
+        current.recipient.telegram_chat_id,
         f"Гость выехал. Подготовьте {booking.cottage.name}."
         "\nПроверьте постель, санузел и кухню."
         f"\nЕсли что-то сломано, отправьте фото с подписью «#{task.pk} описание поломки».",
         reply_markup=keyboard,
     )
+    return True
 
 
 async def deliver_notices(bot):
@@ -126,15 +133,17 @@ async def deliver_notices(bot):
             await asyncio.sleep(2)
             continue
         try:
-            await send_notice(bot, notice)
+            sent = await send_notice(bot, notice)
         except TelegramRetryAfter as error:
-            await sync_to_async(retry_notice)(notice, error.retry_after)
+            await sync_to_async(retry_notice)(
+                notice, error.retry_after, error=TelegramNotice.DeliveryError.RATE_LIMIT,
+            )
         except TelegramAPIError as error:
             logger.warning("Telegram delivery failed for notice %s (%s)", notice.pk,
                            type(error).__name__)
             await sync_to_async(retry_notice)(notice)
         else:
-            await sync_to_async(acknowledge_notice)(notice)
+            await sync_to_async(acknowledge_notice)(notice, sent=sent)
 
 
 async def run_bot(token):

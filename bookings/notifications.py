@@ -1,17 +1,20 @@
 import hashlib
+import logging
 import secrets
 from datetime import timedelta
 
+import sentry_sdk
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
-from .models import Membership, TelegramInvite, TelegramNotice
+from .models import Booking, Membership, TelegramInvite, TelegramNotice
 
 
 INVITE_LIFETIME = timedelta(minutes=20)
 SEND_LEASE = timedelta(seconds=90)
 MAX_ATTEMPTS = 8
+logger = logging.getLogger(__name__)
 
 
 def invalidate_pending_invites(membership, now):
@@ -65,12 +68,8 @@ def link_chat(token, chat_id):
     return membership.organization.name
 
 
-@transaction.atomic
-def claim_notice():
-    now = timezone.now()
-    pending = TelegramNotice.objects.filter(
-        sent_at__isnull=True, failed_at__isnull=True,
-        next_attempt_at__lte=now,
+def eligible_recipients(notices):
+    return notices.filter(
         recipient__telegram_chat_id__isnull=False, recipient__user__is_active=True,
         recipient__organization_id=F("booking__cottage__organization_id"),
     ).filter(
@@ -80,7 +79,32 @@ def claim_notice():
             recipient_id=F("booking__cleaning_task__cleaner_id"),
         ),
     )
-    pending.filter(attempts__gte=MAX_ATTEMPTS).update(failed_at=now)
+
+
+def current_notices(notices, now):
+    return eligible_recipients(notices).filter(
+        Q(kind=TelegramNotice.Kind.HOLD_CREATED, booking__status=Booking.Status.HOLD,
+          booking__hold_expires_at__gt=now)
+        | Q(kind=TelegramNotice.Kind.CLEANING_CREATED, booking__cleaning_task__done_at__isnull=True),
+    )
+
+
+def report_delivery_failure():
+    logger.error("Telegram notification attempts exhausted")
+    sentry_sdk.capture_message("Telegram notification attempts exhausted", level="error")
+
+
+@transaction.atomic
+def claim_notice():
+    now = timezone.now()
+    pending = eligible_recipients(TelegramNotice.objects.filter(
+        sent_at__isnull=True, failed_at__isnull=True, skipped_at__isnull=True, next_attempt_at__lte=now,
+    ))
+    exhausted = pending.filter(attempts__gte=F("cycle_start_attempts") + MAX_ATTEMPTS).update(
+        failed_at=now, last_error=TelegramNotice.DeliveryError.LEASE_EXPIRED,
+    )
+    if exhausted:
+        transaction.on_commit(report_delivery_failure)
     notice = (
         pending.select_for_update(of=("self",), skip_locked=True)
         .select_related("recipient", "booking__cottage", "booking__cleaning_task")
@@ -89,21 +113,55 @@ def claim_notice():
     )
     if notice:
         notice.attempts += 1
+        notice.last_attempt_at = now
         notice.next_attempt_at = now + SEND_LEASE
-        notice.save(update_fields=["attempts", "next_attempt_at"])
+        notice.save(update_fields=["attempts", "last_attempt_at", "next_attempt_at"])
     return notice
 
 
-def acknowledge_notice(notice):
-    TelegramNotice.objects.filter(pk=notice.pk, attempts=notice.attempts).update(
-        sent_at=timezone.now()
+def claimed_notice(notice):
+    return TelegramNotice.objects.filter(
+        pk=notice.pk, attempts=notice.attempts, cycle_start_attempts=notice.cycle_start_attempts,
+        sent_at__isnull=True, failed_at__isnull=True, skipped_at__isnull=True,
     )
 
 
-def retry_notice(notice, retry_after=0):
+def acknowledge_notice(notice, *, sent=True):
+    field = "sent_at" if sent else "skipped_at"
+    claimed_notice(notice).update(**{field: timezone.now()})
+
+
+def retry_notice(notice, retry_after=0, *, error=TelegramNotice.DeliveryError.API):
     now = timezone.now()
-    delay = max(retry_after, min(10 * 2 ** (notice.attempts - 1), 900))
-    changes = {"next_attempt_at": now + timedelta(seconds=delay)}
-    if notice.attempts >= MAX_ATTEMPTS:
+    cycle_attempts = notice.attempts - notice.cycle_start_attempts
+    delay = max(retry_after, min(10 * 2 ** (cycle_attempts - 1), 900))
+    changes = {"next_attempt_at": now + timedelta(seconds=delay), "last_error": error}
+    if cycle_attempts >= MAX_ATTEMPTS:
         changes["failed_at"] = now
-    TelegramNotice.objects.filter(pk=notice.pk, attempts=notice.attempts).update(**changes)
+    updated = claimed_notice(notice).update(**changes)
+    if updated and "failed_at" in changes:
+        transaction.on_commit(report_delivery_failure)
+
+
+def owner_notices(user_id):
+    organizations = Membership.objects.filter(
+        user_id=user_id, role=Membership.Role.OWNER, user__is_active=True,
+    ).values("organization_id")
+    return TelegramNotice.objects.filter(
+        booking__cottage__organization_id__in=organizations,
+        recipient__organization_id=F("booking__cottage__organization_id"),
+    )
+
+
+@transaction.atomic
+def requeue_notice(user_id, notice_id):
+    notice = owner_notices(user_id).select_for_update(of=("self",)).get(pk=notice_id)
+    now = timezone.now()
+    if (notice.failed_at is None or notice.sent_at is not None or notice.skipped_at is not None
+            or not current_notices(owner_notices(user_id), now).filter(pk=notice_id).exists()):
+        return False
+    notice.cycle_start_attempts = notice.attempts
+    notice.next_attempt_at = now
+    notice.failed_at = None
+    notice.save(update_fields=["cycle_start_attempts", "next_attempt_at", "failed_at"])
+    return True

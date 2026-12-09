@@ -13,7 +13,7 @@ from PIL import Image
 
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
 from .models import Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, Membership, Organization, ProductEvent, TelegramInvite, TelegramNotice
-from .notifications import acknowledge_notice, claim_notice, issue_invite, link_chat, retry_notice
+from .notifications import MAX_ATTEMPTS, acknowledge_notice, claim_notice, issue_invite, link_chat, retry_notice
 from .services import finish_cleaning_in_telegram, reserve
 from .telegram import complete_task, report_incident, send_notice
 
@@ -548,6 +548,56 @@ class OwnerWorkflowTests(TestCase):
             finish_cleaning_in_telegram(task.pk, 500)
         task.refresh_from_db()
         self.assertIsNone(task.done_at)
+
+    def test_delivery_log_requeues_failed_notices_only_for_eligible_recipients(self):
+        self.assertTrue(link_chat(issue_invite(self.cleaner.pk), 500))
+        self.client.force_login(self.owner)
+        booking = self.booking(status=Booking.Status.CONFIRMED)
+        self.assertEqual(self.client.post(self.action(booking, "checkout")).status_code, 302)
+        notice = TelegramNotice.objects.get(booking=booking)
+        notice.attempts = MAX_ATTEMPTS - 1
+        notice.save(update_fields=["attempts"])
+        claimed = claim_notice()
+        with patch("bookings.notifications.sentry_sdk.capture_message") as capture:
+            with self.captureOnCommitCallbacks(execute=True):
+                retry_notice(claimed, 30, error=TelegramNotice.DeliveryError.RATE_LIMIT)
+            capture.assert_called_once_with("Telegram notification attempts exhausted", level="error")
+        notice.refresh_from_db()
+        self.assertIsNotNone(notice.failed_at)
+        self.assertEqual(notice.attempts, MAX_ATTEMPTS)
+
+        journal = reverse("owner_telegram_delivery")
+        retry_url = reverse("owner_retry_telegram_delivery", args=[notice.pk])
+        page = self.client.get(journal)
+        self.assertContains(page, "Ограничение частоты Telegram")
+        self.assertContains(page, "Повторить доставку")
+
+        self.client.force_login(self.other)
+        self.assertNotContains(self.client.get(journal), booking.cottage.name)
+        self.assertEqual(self.client.post(retry_url).status_code, 404)
+
+        self.client.force_login(self.owner)
+        self.cleaner.telegram_chat_id = None
+        self.cleaner.save(update_fields=["telegram_chat_id"])
+        self.assertRedirects(self.client.post(retry_url), journal)
+        notice.refresh_from_db()
+        self.assertIsNotNone(notice.failed_at)
+
+        self.assertTrue(link_chat(issue_invite(self.cleaner.pk), 501))
+        self.assertRedirects(self.client.post(retry_url), journal)
+        self.assertRedirects(self.client.post(retry_url), journal)
+        notice.refresh_from_db()
+        self.assertIsNone(notice.failed_at)
+        self.assertEqual(notice.attempts, MAX_ATTEMPTS)
+        acknowledge_notice(claimed)
+        next_try = claim_notice()
+        self.assertEqual(next_try.attempts, MAX_ATTEMPTS + 1)
+
+        bot = Mock(send_message=AsyncMock())
+        self.assertTrue(async_to_sync(send_notice)(bot, next_try))
+        self.assertEqual(bot.send_message.await_args.args[0], 501)
+        acknowledge_notice(next_try)
+        self.assertContains(self.client.get(journal), "Отправлено")
 
     def test_owner_notification_retries_and_invites_are_single_use(self):
         stale = issue_invite(self.owner_member.pk)

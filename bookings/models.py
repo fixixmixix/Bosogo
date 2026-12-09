@@ -247,13 +247,30 @@ class TelegramNotice(models.Model):
         HOLD_CREATED = "hold", "Новая заявка"
         CLEANING_CREATED = "cleaning", "Новая уборка"
 
+    class DeliveryError(models.TextChoices):
+        API = "api", "Ошибка Telegram"
+        RATE_LIMIT = "rate_limit", "Ограничение частоты Telegram"
+        LEASE_EXPIRED = "lease_expired", "Попытка прервана"
+
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE)
     recipient = models.ForeignKey(Membership, on_delete=models.CASCADE)
     kind = models.CharField(max_length=10, choices=Kind.choices)
-    attempts = models.PositiveSmallIntegerField(default=0)
+    attempts = models.PositiveIntegerField(default=0)
+    cycle_start_attempts = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(default=timezone.now, null=True)
     next_attempt_at = models.DateTimeField(default=timezone.now)
+    last_attempt_at = models.DateTimeField(null=True)
+    last_error = models.CharField(max_length=20, choices=DeliveryError.choices, blank=True)
     sent_at = models.DateTimeField(null=True)
     failed_at = models.DateTimeField(null=True)
+    skipped_at = models.DateTimeField(null=True)
+
+    @property
+    def delivery_delay(self):
+        if self.created_at is None:
+            return None
+        end = self.sent_at or self.failed_at or self.skipped_at or timezone.now()
+        return max(0, int((end - self.created_at).total_seconds()))
 
     class Meta:
         constraints = [

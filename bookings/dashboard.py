@@ -19,7 +19,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from .forms import BookingPaymentForm, CottageBlockForm, DateChangeForm, LateTransferForm, ManualBookingForm
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
 from .models import Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, ProductEvent, TelegramInvite, TelegramNotice
-from .notifications import issue_invite, revoke_telegram_access
+from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
 from .services import (
     BookingRejected,
     active_blocks,
@@ -470,6 +470,36 @@ def booking_action(request, reference, action):
     else:
         messages.success(request, success)
     return redirect("owner_booking", reference=reference)
+
+
+@never_cache
+@login_required
+@require_safe
+def telegram_delivery(request):
+    if not owner_memberships(request.user).exists():
+        raise Http404
+    notices = owner_notices(request.user.pk).select_related(
+        "recipient__user", "booking__cottage",
+    ).order_by("-pk")
+    page = Paginator(notices, 20).get_page(request.GET.get("page"))
+    return render(request, "bookings/owner_telegram_delivery.html", {"page": page})
+
+
+@never_cache
+@login_required
+@require_POST
+def retry_telegram_delivery(request, notice_id):
+    if not 0 < notice_id <= 2**63 - 1:
+        raise Http404
+    try:
+        queued = requeue_notice(request.user.pk, notice_id)
+    except TelegramNotice.DoesNotExist as error:
+        raise Http404 from error
+    if queued:
+        messages.success(request, "Уведомление снова в очереди.")
+    else:
+        messages.error(request, "Повтор недоступен. Проверьте привязку Telegram и состояние задачи.")
+    return redirect("owner_telegram_delivery")
 
 
 @never_cache
