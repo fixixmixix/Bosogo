@@ -92,7 +92,6 @@ def home(request):
     return render(request, "bookings/owner_home.html", {
         "page": page, "pending_cleaning": pending_cleaning,
         "has_cottages": has_cottages, "can_add_cottage": is_owner,
-        "promise_enabled": settings.BOSOGO_PROMISE_ENGINE_ENABLED and is_owner,
     })
 
 

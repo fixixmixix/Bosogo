@@ -1,24 +1,52 @@
 {% extends "bookings/base.html" %}
 {% load static booking_permissions %}
 
+{% block page_type %}software{% endblock %}
+{% block page_kind %}
+  <meta name="theme-color" content="#18382e">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+{% endblock %}
+{% block body_class %}owner-surface{% if request.user.is_authenticated %} owner-shell{% endif %}{% endblock %}
+{% block brand_url %}{% if request.user.is_authenticated %}{% url 'owner_home' %}{% else %}{% url 'demo' %}{% endif %}{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{% static 'bookings/owner.css' %}">{% endblock %}
 {% block header_detail %}
   {% if request.user.is_authenticated %}
-    <nav class="header-actions" aria-label="Кабинет">
-      <a class="nav-link" href="{% url 'owner_home' %}">Брони</a>
-      <a class="nav-link" href="{% url 'owner_tasks' %}">Задачи</a>
-      {% is_organization_owner request.user as is_organization_owner %}
-      {% if is_organization_owner %}
-        <a class="nav-link" href="{% url 'owner_setup' %}">Настройка</a>
-        <a class="nav-link" href="{% url 'owner_subscriptions' %}">Подписка</a>
-        <a class="nav-link" href="{% url 'owner_exports' %}">Экспорт</a>
-        <a class="nav-link" href="{% url 'owner_telegram' %}">Telegram</a>
-      {% endif %}
-      <form method="post" action="{% url 'owner_logout' %}">
-        {% csrf_token %}
-        <button class="nav-link owner-logout" type="submit">Выйти</button>
-      </form>
-    </nav>
+    {% is_organization_owner request.user as is_owner %}
+    {% promise_engine_enabled as show_promises %}
+    {% with route=request.resolver_match.url_name %}
+      <nav class="workspace-nav" aria-label="Кабинет">
+        <div class="workspace-links">
+          <a href="{% url 'owner_home' %}"{% if route == 'owner_home' or route == 'owner_booking' or route == 'owner_add_booking' %} aria-current="page"{% endif %}>Брони</a>
+          <a href="{% url 'owner_calendar' %}"{% if route == 'owner_calendar' or route == 'owner_calendar_blocks' %} aria-current="page"{% endif %}>Календарь</a>
+          <a href="{% url 'owner_tasks' %}"{% if route == 'owner_tasks' %} aria-current="page"{% endif %}>Задачи</a>
+          <a href="{% url 'owner_statistics' %}"{% if route == 'owner_statistics' %} aria-current="page"{% endif %}>Статистика</a>
+          {% if is_owner %}
+            <a href="{% url 'owner_setup' %}"{% if route == 'owner_setup' or route == 'owner_add_cottage' or route|slice:':14' == 'owner_cottage_' %} aria-current="page"{% endif %}>Настройка</a>
+          {% endif %}
+        </div>
+        {% if is_owner %}
+          <details class="workspace-more"{% if route == 'owner_attention' or route == 'owner_incidents' or route == 'owner_incident' or route == 'owner_resources' or route == 'owner_resource_edit' or route == 'owner_simulation' or route == 'owner_subscriptions' or route == 'owner_subscription_payments' or route == 'owner_exports' or route == 'owner_telegram' or route == 'owner_telegram_delivery' %} open{% endif %}>
+            <summary>Инструменты</summary>
+            <div class="workspace-links">
+              {% if show_promises %}
+                <a href="{% url 'owner_attention' %}"{% if route == 'owner_attention' %} aria-current="page"{% endif %}>Что требует внимания</a>
+                <a href="{% url 'owner_incidents' %}"{% if route == 'owner_incidents' or route == 'owner_incident' %} aria-current="page"{% endif %}>Инциденты</a>
+                <a href="{% url 'owner_resources' %}"{% if route == 'owner_resources' or route == 'owner_resource_edit' %} aria-current="page"{% endif %}>Ресурсы</a>
+                <a href="{% url 'owner_simulation' %}"{% if route == 'owner_simulation' %} aria-current="page"{% endif %}>Симулятор</a>
+              {% endif %}
+              <a href="{% url 'owner_subscriptions' %}"{% if route == 'owner_subscriptions' or route == 'owner_subscription_payments' %} aria-current="page"{% endif %}>Подписка</a>
+              <a href="{% url 'owner_exports' %}"{% if route == 'owner_exports' %} aria-current="page"{% endif %}>Экспорт</a>
+              <a href="{% url 'owner_telegram' %}"{% if route == 'owner_telegram' or route == 'owner_telegram_delivery' %} aria-current="page"{% endif %}>Telegram</a>
+            </div>
+          </details>
+        {% endif %}
+      </nav>
+    {% endwith %}
+    <form class="workspace-session" method="post" action="{% url 'owner_logout' %}">
+      {% csrf_token %}
+      <button class="owner-logout" type="submit">Выйти</button>
+    </form>
   {% endif %}
 {% endblock %}

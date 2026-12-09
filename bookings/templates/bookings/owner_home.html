@@ -11,24 +11,17 @@
       <a class="button" href="{% url 'owner_add_cottage' %}">Добавить объект</a>
     {% endif %}
   </div>
-  <nav class="header-actions" aria-label="Разделы бронирования">
-    {% if pending_cleaning %}
-      <a class="nav-link" href="{% url 'owner_home' %}">Все брони</a>
-      <a class="nav-link" href="?cleaning=pending" aria-current="page">Ожидают уборки</a>
-    {% else %}
-      <a class="nav-link" href="?cleaning=pending">Ожидают уборки</a>
-    {% endif %}
-    <a class="nav-link" href="{% url 'owner_calendar' %}">Календарь</a>
-    <a class="nav-link" href="{% url 'owner_statistics' %}">Статистика</a>
-    {% if promise_enabled %}
-      <a class="nav-link" href="{% url 'owner_attention' %}">Что требует внимания</a>
-      <a class="nav-link" href="{% url 'owner_incidents' %}">Инциденты</a>
-      <a class="nav-link" href="{% url 'owner_resources' %}">Ресурсы</a>
-      <a class="nav-link" href="{% url 'owner_simulation' %}">Симулятор</a>
-    {% endif %}
-  </nav>
+  {% if has_cottages %}
+    <div class="booking-toolbar">
+      <nav class="owner-tabs" aria-label="Фильтр броней">
+        <a href="{% url 'owner_home' %}"{% if not pending_cleaning %} aria-current="page"{% endif %}>Все брони</a>
+        <a href="?cleaning=pending"{% if pending_cleaning %} aria-current="page"{% endif %}>Ожидают уборки</a>
+      </nav>
+      <p class="booking-count">Записей: {{ page.paginator.count }}</p>
+    </div>
+  {% endif %}
   {% if page.object_list %}
-    <ul class="booking-list">
+    <ul class="booking-list owner-booking-list">
       {% for booking in page %}
         <li>
           <a class="booking-row" href="{% url 'owner_booking' booking.reference %}">
@@ -54,14 +47,14 @@
     {% endif %}
   {% elif not has_cottages %}
     {% if can_add_cottage %}
-      <p class="intro">Добавьте первый объект. Затем вы сможете внести брони и открыть витрину для гостей.</p>
+      <p class="owner-empty">Добавьте первый объект. Затем вы сможете внести брони и открыть витрину для гостей.</p>
     {% else %}
-      <p class="intro">Попросите владельца добавить объект, чтобы вы могли внести бронь.</p>
+      <p class="owner-empty">Попросите владельца добавить объект, чтобы вы могли внести бронь.</p>
     {% endif %}
   {% elif pending_cleaning %}
-    <p class="intro">Нет задач, ожидающих уборки.</p>
+    <p class="owner-empty">Нет задач, ожидающих уборки.</p>
   {% else %}
-    <p class="intro">Новые заявки появятся здесь после резервирования на витрине.</p>
+    <p class="owner-empty">Новые заявки появятся здесь после резервирования на витрине.</p>
   {% endif %}
 </main>
 {% endblock %}
