@@ -243,7 +243,7 @@ class Booking(models.Model):
 
     @property
     def amount_paid(self):
-        supplements = self.payments.aggregate(total=Sum("amount", default=0))["total"]
+        supplements = self.payments.aggregate(total=Sum(BookingPayment.net_amount(), default=0))["total"]
         return (self.prepayment_amount or 0) + supplements
 
     @property
@@ -252,11 +252,24 @@ class Booking(models.Model):
 
 
 class BookingPayment(models.Model):
+    class Kind(models.TextChoices):
+        SUPPLEMENT = "supplement", "Доплата"
+        REFUND = "refund", "Возврат за проживание"
+
+    @classmethod
+    def net_amount(cls, prefix=""):
+        return Case(
+            When(**{f"{prefix}kind": cls.Kind.REFUND}, then=-F(f"{prefix}amount")),
+            default=F(f"{prefix}amount"), output_field=BigIntegerField(),
+        )
+
     class Method(models.TextChoices):
         CASH = "cash", "Наличные"
         TRANSFER = "transfer", "Перевод"
         OTHER = "other", "Другой способ"
 
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.SUPPLEMENT, db_default=Kind.SUPPLEMENT)
+    note = models.CharField(max_length=250, blank=True, default="", db_default="")
     booking = models.ForeignKey(Booking, on_delete=models.PROTECT, related_name="payments")
     request_key = models.UUIDField(editable=False)
     amount = models.PositiveBigIntegerField()
@@ -267,6 +280,7 @@ class BookingPayment(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(condition=Q(amount__gt=0), name="booking_payment_positive"),
+            models.CheckConstraint(condition=Q(kind__in=["supplement", "refund"]), name="booking_payment_kind"),
             models.UniqueConstraint(fields=["booking", "request_key"], name="unique_booking_payment_request"),
         ]
 

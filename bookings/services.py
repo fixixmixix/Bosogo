@@ -362,19 +362,28 @@ def confirm_prepayment(user_id, reference, amount):
 
 
 @transaction.atomic
-def record_booking_payment(user_id, reference, *, amount, method, request_key):
+def record_booking_payment(
+    user_id, reference, *, amount, method, request_key, kind=BookingPayment.Kind.SUPPLEMENT, note="",
+):
     _, booking = lock_managed_booking(user_id, reference)
+    note = note.strip()
     previous = booking.payments.filter(request_key=request_key).first()
     if previous:
-        if (previous.amount, previous.method) == (amount, method):
+        if (previous.kind, previous.amount, previous.method, previous.note) == (kind, amount, method, note):
             return previous
-        raise BookingRejected("Этот платёж уже сохранён. Откройте новую форму для ещё одной доплаты.")
-    if booking.status not in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED):
-        raise BookingRejected("Доплата доступна для подтверждённой или завершённой брони.")
-    if not 0 < amount <= booking.amount_due:
-        raise BookingRejected("Сумма доплаты должна быть больше нуля и укладываться в остаток.")
+        raise BookingRejected("Эта операция уже сохранена. Откройте новую форму.")
+    if kind == BookingPayment.Kind.REFUND:
+        if booking.status not in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED, Booking.Status.CANCELLED):
+            raise BookingRejected("Возврат доступен после подтверждения брони.")
+        if not 0 < amount <= booking.amount_paid or not 1 <= len(note) <= 250:
+            raise BookingRejected("Укажите причину и сумму в пределах полученной оплаты за проживание.")
+    else:
+        if kind != BookingPayment.Kind.SUPPLEMENT or booking.status not in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED):
+            raise BookingRejected("Доплата доступна для подтверждённой или завершённой брони.")
+        if not 0 < amount <= booking.amount_due:
+            raise BookingRejected("Сумма доплаты должна быть больше нуля и укладываться в остаток.")
     return booking.payments.create(
-        request_key=request_key, amount=amount, method=method, recorded_by_id=user_id,
+        request_key=request_key, kind=kind, amount=amount, method=method, note=note, recorded_by_id=user_id,
     )
 
 

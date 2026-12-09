@@ -288,3 +288,7 @@ class BookingPaymentForm(forms.Form):
     amount = forms.IntegerField(label="Сумма, сом", min_value=1, max_value=2**63 - 1)
     method = forms.ChoiceField(label="Способ оплаты", choices=BookingPayment.Method.choices)
     request_key = forms.UUIDField(widget=forms.HiddenInput())
+
+
+class BookingRefundForm(BookingPaymentForm):
+    note = forms.CharField(label="Причина возврата", max_length=250)

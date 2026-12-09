@@ -168,9 +168,14 @@ def pilot_report(cottages, *, date_from=None, date_to=None, reliability_cottages
     prepayments = bookings.filter(
         prepaid_at__range=period, prepayment_amount__gt=0, applied_late_transfer__isnull=True,
     ).aggregate(count=Count("pk"), total=Sum("prepayment_amount", default=0))
+    incoming = Q(kind=BookingPayment.Kind.SUPPLEMENT)
     supplements = BookingPayment.objects.filter(
         booking__in=bookings, recorded_at__range=period,
-    ).aggregate(count=Count("pk"), total=Sum("amount", default=0))
+    ).aggregate(
+        count=Count("pk", filter=incoming),
+        total=Sum("amount", filter=incoming, default=0),
+        refunded=Sum("amount", filter=Q(kind=BookingPayment.Kind.REFUND), default=0),
+    )
     recorded = Q(recorded_at__range=period)
     refund = Q(resolved_at__range=period, replacement__isnull=True)
     late_transfers = LateTransfer.objects.filter(booking__in=bookings).filter(recorded | refund).aggregate(
@@ -178,12 +183,12 @@ def pilot_report(cottages, *, date_from=None, date_to=None, reliability_cottages
         total=Sum("amount", filter=recorded, default=0),
         refunded=Sum("amount", filter=refund, default=0),
     )
-    refunded = late_transfers["refunded"]
+    refunded = late_transfers["refunded"] + supplements["refunded"]
     due_before_supplements = arrivals.aggregate(
         total=Sum(F("total_price") - Coalesce("prepayment_amount", 0, output_field=BigIntegerField()), default=0),
     )["total"]
     paid_supplements = BookingPayment.objects.filter(booking__in=arrivals).aggregate(
-        total=Sum("amount", default=0),
+        total=Sum(BookingPayment.net_amount(), default=0),
     )["total"]
     receipts = {
         field: prepayments[field] + supplements[field] + late_transfers[field] for field in ("count", "total")

@@ -517,6 +517,33 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(booking.prepaid_at, paid_at)
         self.assertEqual(self.client.post(detail, {"amount": 3000}).status_code, 409)
 
+    def test_refund_updates_statement_and_does_not_reduce_gross_receipts(self):
+        booking = self.booking(status=Booking.Status.CANCELLED)
+        booking.prepayment_amount = 2000
+        booking.prepaid_at = timezone.now()
+        booking.save(update_fields=["prepayment_amount", "prepaid_at"])
+        url = reverse("owner_refund_payment", args=[booking.reference])
+        detail = reverse("owner_booking", args=[booking.reference])
+        data = {"amount": 700, "method": "transfer", "request_key": uuid4(), "note": "Отмена заезда"}
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url, data).status_code, 404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(url, {**data, "note": ""}).status_code, 400)
+        self.assertRedirects(self.client.post(url, data), detail)
+        self.assertRedirects(self.client.post(url, data), detail)
+        self.assertEqual(self.client.post(url, {**data, "request_key": uuid4(), "amount": 1301}).status_code, 409)
+        self.assertEqual(booking.payments.count(), 1)
+        self.assertEqual(booking.amount_paid, 1300)
+        self.assertContains(self.client.get(detail), "Отмена заезда")
+        report = self.client.get(reverse("owner_statistics")).context
+        self.assertEqual(report["receipts"], {"count": 1, "total": 2000})
+        self.assertEqual(dict(report["cash_totals"])["Записанные возвраты"], 700)
+        self.assertEqual(dict(report["cash_totals"])["Поступления за вычетом записанных возвратов"], 1300)
+        export = self.client.get(reverse("owner_download_export", args=[self.cottage.organization_id, "payments"]))
+        rows = list(csv.DictReader(StringIO(b"".join(export.streaming_content).decode("utf-8-sig"))))
+        self.assertEqual({row["Операция"]: row["Сумма, сом"] for row in rows},
+                         {"Предоплата": "2000", "Возврат за проживание": "-700"})
+
     def test_partial_payments_track_balance_and_reject_replays_or_overpayment(self):
         booking = self.booking(status=Booking.Status.CONFIRMED)
         booking.prepayment_amount = 2000

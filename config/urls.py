@@ -71,6 +71,7 @@ urlpatterns = [
     path("owner/bookings/<uuid:reference>/evidence/<int:evidence_id>/photo/",
          promise_views.evidence_photo, name="owner_evidence_photo"),
     path("owner/bookings/<uuid:reference>/payments/new/", dashboard.add_payment, name="owner_add_payment"),
+    path("owner/bookings/<uuid:reference>/payments/refund/", dashboard.add_payment, {"refund": True}, name="owner_refund_payment"),
     path("owner/bookings/<uuid:reference>/deposit/new/", dashboard.add_deposit_movement,
          name="owner_add_deposit_movement"),
     path("owner/bookings/<uuid:reference>/late-transfer/", dashboard.late_transfer,

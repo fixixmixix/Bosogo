@@ -22,13 +22,13 @@ from .exports import (
     payment_rows, report_rows,
 )
 from .forms import (
-    BookingPaymentForm, CottageBlockForm, CottageCreateForm, CottageSettingsForm, CottageWeatherForm, DateChangeForm,
+    BookingPaymentForm, BookingRefundForm, CottageBlockForm, CottageCreateForm, CottageSettingsForm, CottageWeatherForm, DateChangeForm,
     DepositMovementForm, LateTransferForm,
     ManualBookingForm, ReportPeriodForm, StorefrontBookingForm,
 )
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
 from .models import (
-    Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, CottageRateChange, LateTransfer,
+    Booking, BookingPayment, CleaningIncident, CleaningTask, Cottage, CottageBlock, CottageRateChange, LateTransfer,
     Membership, Organization, ProductEvent, Resource, ResourceReservation, TelegramInvite, TelegramNotice,
 )
 from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
@@ -661,12 +661,14 @@ def incident_photo(request, token):
 @never_cache
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
-def add_payment(request, reference):
+def add_payment(request, reference, refund=False):
     booking = get_object_or_404(
         managed_bookings(request.user.pk).select_related("cottage"), reference=reference,
     )
-    amount_due = booking.amount_due
-    form = BookingPaymentForm(
+    limit = booking.amount_paid if refund else booking.amount_due
+    kind = BookingPayment.Kind.REFUND if refund else BookingPayment.Kind.SUPPLEMENT
+    form_class = BookingRefundForm if refund else BookingPaymentForm
+    form = form_class(
         request.POST if request.method == "POST" else None,
         initial={"request_key": uuid.uuid4()}, label_suffix="",
     )
@@ -674,21 +676,25 @@ def add_payment(request, reference):
     if request.method == "POST":
         if form.is_valid():
             try:
-                record_booking_payment(request.user.pk, reference, **form.cleaned_data)
+                record_booking_payment(request.user.pk, reference, kind=kind, **form.cleaned_data)
             except Booking.DoesNotExist as error:
                 raise Http404 from error
             except BookingRejected as error:
                 form.add_error(None, str(error))
-                amount_due = booking.amount_due
+                booking.refresh_from_db()
+                limit = booking.amount_paid if refund else booking.amount_due
                 status = 409
             else:
-                messages.success(request, "Доплата сохранена.")
+                messages.success(request, "Возврат записан." if refund else "Доплата сохранена.")
                 return redirect("owner_booking", reference=reference)
         else:
             status = 400
-    eligible = booking.status in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED) and amount_due > 0
+    statuses = (Booking.Status.CONFIRMED, Booking.Status.COMPLETED)
+    if refund:
+        statuses += (Booking.Status.CANCELLED,)
     return render(request, "bookings/owner_add_payment.html", {
-        "booking": booking, "form": form, "amount_due": amount_due, "eligible": eligible,
+        "booking": booking, "form": form, "limit": limit, "refund": refund,
+        "eligible": booking.status in statuses and limit > 0,
     }, status=status)
 
 
