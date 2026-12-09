@@ -1,7 +1,7 @@
 from django import forms
 from django.core.validators import RegexValidator
 
-from .models import Booking, BookingPayment, Cottage, CottageBlock
+from .models import Booking, BookingPayment, Cottage, CottageBlock, Organization
 
 class BookingForm(forms.Form):
     check_in = forms.DateField(
@@ -98,6 +98,25 @@ class CottageSettingsForm(forms.ModelForm):
             "weekend_price": "Пятница и суббота, сом за ночь",
             "is_published": "Открыть витрину для новых заявок",
         }
+
+
+class CottageCreateForm(CottageSettingsForm):
+    organization = forms.ModelChoiceField(queryset=Organization.objects.none(), label="Организация")
+    request_key = forms.UUIDField(widget=forms.HiddenInput())
+
+    class Meta(CottageSettingsForm.Meta):
+        fields = ["organization", "name", "location", "description", "weekday_price", "weekend_price"]
+        labels = {
+            **CottageSettingsForm.Meta.labels,
+            "name": "Название объекта",
+            "location": "Местоположение",
+            "description": "Описание для гостей",
+        }
+        widgets = {"description": forms.Textarea(attrs={"rows": 4})}
+
+    def __init__(self, *args, organizations, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["organization"].queryset = organizations
 
 
 class CottageBlockForm(DateChangeForm):

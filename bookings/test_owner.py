@@ -193,6 +193,43 @@ class OwnerWorkflowTests(TestCase):
         booking.refresh_from_db()
         self.assertEqual(booking.guest_anonymized_at, timestamp)
 
+    def test_new_owner_can_create_publish_and_share_first_cottage(self):
+        organization = Organization.objects.create(name="First cottage", slug="first-cottage")
+        user = get_user_model().objects.create_user(username="first-owner")
+        Membership.objects.create(organization=organization, user=user, role=Membership.Role.OWNER)
+        self.client.force_login(user)
+        setup = reverse("owner_setup")
+        add = reverse("owner_add_cottage")
+        self.assertContains(self.client.get(setup), add)
+        initial = self.client.get(add).context["form"].initial
+        self.assertEqual(initial["organization"], organization.pk)
+        data = {
+            "organization": organization.pk, "request_key": initial["request_key"],
+            "name": "Домик у озера", "location": "Иссык-Куль",
+            "description": "Домик на четыре места.", "weekday_price": 4000, "weekend_price": 6000,
+        }
+        self.assertEqual(self.client.post(add, {**data, "organization": self.cottage.organization_id}).status_code,
+                         400)
+        self.assertEqual(self.client.post(add, {**data, "weekend_price": -1}).status_code, 400)
+        self.assertFalse(Cottage.objects.filter(organization=organization).exists())
+        self.assertRedirects(self.client.post(add, data), setup)
+        self.assertRedirects(self.client.post(add, data), setup)
+        self.assertEqual(self.client.post(add, {**data, "name": "Другая карточка"}).status_code, 409)
+        cottage = Cottage.objects.get(organization=organization)
+        self.assertFalse(cottage.is_published)
+        storefront = reverse("storefront", args=[cottage.slug])
+        self.assertEqual(self.client.get(storefront).status_code, 404)
+        self.assertNotContains(self.client.get(setup), storefront)
+        settings = reverse("owner_cottage_settings", args=[cottage.pk])
+        self.assertRedirects(self.client.post(settings, {
+            "weekday_price": 4000, "weekend_price": 6000, "is_published": "on",
+        }), setup)
+        self.assertContains(self.client.get(setup), storefront)
+        self.client.logout()
+        page = self.client.get(storefront)
+        self.assertContains(page, "Домик у озера")
+        self.assertContains(page, "6000")
+
     def test_only_owners_can_change_rates_or_publish_their_organization(self):
         settings_url = reverse("owner_cottage_settings", args=[self.cottage.pk])
         rates = {"weekday_price": 1, "weekend_price": 1, "is_published": "on"}
@@ -206,6 +243,8 @@ class OwnerWorkflowTests(TestCase):
         )
         self.client.force_login(manager)
         self.assertEqual(self.client.get(reverse("owner_setup")).status_code, 404)
+        self.assertEqual(self.client.get(reverse("owner_add_cottage")).status_code, 404)
+        self.assertEqual(self.client.post(reverse("owner_add_cottage"), rates).status_code, 404)
         self.assertEqual(self.client.post(settings_url, rates).status_code, 404)
         self.cottage.refresh_from_db()
         self.assertEqual(self.cottage.weekday_price, 6500)

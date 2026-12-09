@@ -18,7 +18,8 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from .exports import BOOKING_COLUMNS, PAYMENT_COLUMNS, booking_rows, csv_response, payment_rows
 from .forms import (
-    BookingPaymentForm, CottageBlockForm, CottageSettingsForm, DateChangeForm, LateTransferForm,
+    BookingPaymentForm, CottageBlockForm, CottageCreateForm, CottageSettingsForm, DateChangeForm,
+    LateTransferForm,
     ManualBookingForm, StorefrontBookingForm,
 )
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
@@ -77,6 +78,12 @@ def home(request):
     })
 
 
+def owned_organizations(user):
+    return Organization.objects.filter(
+        pk__in=owner_memberships(user).values("organization_id"),
+    ).order_by("name", "pk")
+
+
 def owned_cottages(user):
     return Cottage.objects.filter(
         organization_id__in=owner_memberships(user).values("organization_id"),
@@ -87,9 +94,7 @@ def owned_cottages(user):
 @login_required
 @require_safe
 def owner_exports(request):
-    organizations = Organization.objects.filter(
-        pk__in=owner_memberships(request.user).values("organization_id"),
-    ).order_by("name", "pk")
+    organizations = owned_organizations(request.user)
     if not organizations.exists():
         raise Http404
     return render(request, "bookings/owner_exports.html", {"organizations": organizations})
@@ -122,6 +127,51 @@ def owner_setup(request):
         "support_email": settings.BOSOGO_SUPPORT_EMAIL,
         "tagged_sources": StorefrontBookingForm.tagged_sources,
     })
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def add_cottage(request):
+    organizations = owned_organizations(request.user)
+    organization_ids = list(organizations.values_list("pk", flat=True)[:2])
+    if not organization_ids:
+        raise Http404
+    form = CottageCreateForm(
+        request.POST if request.method == "POST" else None,
+        organizations=organizations,
+        initial={
+            "request_key": uuid.uuid4(),
+            "organization": organization_ids[0] if len(organization_ids) == 1 else None,
+        },
+        label_suffix="",
+    )
+    status = 200
+    if request.method == "POST":
+        status = 400
+        if form.is_valid():
+            fields = form.cleaned_data.copy()
+            request_key = fields.pop("request_key")
+            organization = fields.pop("organization")
+            with transaction.atomic():
+                get_object_or_404(
+                    owner_memberships(request.user).select_for_update(of=("self",)),
+                    organization=organization,
+                )
+                cottage, created = Cottage.objects.get_or_create(
+                    slug=f"cottage-{request_key.hex}",
+                    defaults={"organization": organization, **fields},
+                )
+            if cottage.organization_id != organization.pk or any(
+                getattr(cottage, name) != value for name, value in fields.items()
+            ):
+                form.add_error(None, "Эта форма уже использована. Откройте новую форму для другого объекта.")
+                status = 409
+            else:
+                if created:
+                    messages.success(request, "Объект добавлен. Перед публикацией внесите занятые даты.")
+                return redirect("owner_setup")
+    return render(request, "bookings/owner_add_cottage.html", {"form": form}, status=status)
 
 
 @never_cache
