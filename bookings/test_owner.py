@@ -1,5 +1,5 @@
 import csv
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from io import BytesIO, StringIO
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
@@ -538,6 +538,49 @@ class OwnerWorkflowTests(TestCase):
         future.refresh_from_db()
         self.assertEqual(future.status, Booking.Status.CONFIRMED)
         self.assertFalse(CleaningTask.objects.exists())
+
+    def test_owner_report_csv_matches_selected_period_and_current_balance(self):
+        today = timezone.localdate()
+        selected_day = today - timedelta(days=1)
+        recorded_at = timezone.make_aware(datetime.combine(selected_day, time(12)))
+        older = recorded_at - timedelta(days=1)
+        booking = self.booking(status=Booking.Status.CONFIRMED, arrival=selected_day)
+        booking.prepayment_amount = 1000
+        booking.prepaid_at = recorded_at
+        booking.save(update_fields=["prepayment_amount", "prepaid_at"])
+        BookingPayment.objects.create(
+            booking=booking, amount=250, method=BookingPayment.Method.CASH,
+            request_key=uuid4(), recorded_by=self.owner,
+        )
+        cancelled = self.booking(status=Booking.Status.CANCELLED, arrival=selected_day)
+        refund = LateTransfer.objects.create(
+            booking=cancelled, amount=400, reason="Тест", resolved_at=recorded_at,
+        )
+        LateTransfer.objects.filter(pk=refund.pk).update(recorded_at=older)
+        statistics = reverse("owner_statistics")
+        period = {"date_from": selected_day.isoformat(), "date_to": selected_day.isoformat()}
+        self.client.force_login(self.owner)
+        page = self.client.get(statistics, period)
+        self.assertContains(page, "Скачать CSV")
+        self.assertEqual(page.context["receipts"], {"count": 1, "total": 1000})
+        self.assertEqual(page.context["occupancy"]["available"], 1)
+        self.assertEqual(page.context["occupancy"]["booked"], 1)
+        cash_totals = dict(page.context["cash_totals"])
+        self.assertEqual(list(cash_totals.values()), [400, 600, 5250])
+        response = self.client.get(statistics, {**period, "format": "csv"})
+        csv_report = list(csv.DictReader(StringIO(b"".join(response.streaming_content).decode("utf-8-sig"))))
+        for row in csv_report:
+            if row["Показатель"] in cash_totals:
+                self.assertEqual(int(row["Значение"]), cash_totals.pop(row["Показатель"]))
+        self.assertEqual(cash_totals, {})
+        self.assertIn({"Раздел": "Загрузка", "Показатель": "Доступные ночи", "Значение": "1"}, csv_report)
+        self.assertEqual(self.client.get(statistics, {"date_from": selected_day, "format": "csv"}).status_code, 400)
+
+        current = self.client.get(statistics, {"date_from": today, "date_to": today})
+        self.assertEqual(current.context["occupancy"]["available"], 0)
+        self.assertIsNone(current.context["occupancy"]["last_night"])
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(statistics, period).context["receipts"], {"count": 0, "total": 0})
 
     def test_occupancy_excludes_closed_nights_and_counts_reopening_by_local_date(self):
         now = timezone.now()

@@ -16,11 +16,11 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .exports import BOOKING_COLUMNS, PAYMENT_COLUMNS, booking_rows, csv_response, payment_rows
+from .exports import BOOKING_COLUMNS, PAYMENT_COLUMNS, booking_rows, csv_response, payment_rows, report_rows
 from .forms import (
     BookingPaymentForm, CottageBlockForm, CottageCreateForm, CottageSettingsForm, DateChangeForm,
     LateTransferForm,
-    ManualBookingForm, StorefrontBookingForm,
+    ManualBookingForm, ReportPeriodForm, StorefrontBookingForm,
 )
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
 from .models import Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, Organization, TelegramInvite, TelegramNotice
@@ -300,9 +300,18 @@ def statistics(request):
     cottages = managed_cottages(request.user.pk)
     if not include_demo:
         cottages = cottages.filter(is_demo=False)
-    return render(request, "bookings/owner_statistics.html", {
-        "include_demo": include_demo, **pilot_report(cottages),
-    })
+    form = ReportPeriodForm(request.GET, label_suffix="")
+    context = {"include_demo": include_demo, "period_form": form}
+    if not form.is_valid():
+        return render(request, "bookings/owner_statistics.html", context, status=400)
+    report = pilot_report(cottages, **form.cleaned_data)
+    if request.GET.get("format") == "csv":
+        return csv_response(
+            "bosogo-owner-report.csv",
+            ("Раздел", "Показатель", "Значение"),
+            report_rows(report, include_demo),
+        )
+    return render(request, "bookings/owner_statistics.html", {**context, **report})
 
 
 @never_cache

@@ -1,5 +1,6 @@
 from django import forms
 from django.core.validators import RegexValidator
+from django.utils import timezone
 
 from .models import Booking, BookingPayment, Cottage, CottageBlock, Organization
 
@@ -134,6 +135,28 @@ class CottageBlockForm(DateChangeForm):
 class LateTransferForm(forms.Form):
     amount = forms.IntegerField(label="Сумма перевода, сом", min_value=1, max_value=2**63 - 1)
     reason = forms.CharField(label="Причина позднего зачисления", max_length=250)
+
+
+class ReportPeriodForm(forms.Form):
+    date_from = forms.DateField(
+        label="С даты", required=False, input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+    )
+    date_to = forms.DateField(
+        label="По дату включительно", required=False, input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+    )
+
+    def clean(self):
+        data = super().clean()
+        if self.errors:
+            return data
+        start, end = data["date_from"], data["date_to"]
+        if (start is None) != (end is None):
+            raise forms.ValidationError("Укажите обе даты периода.")
+        if start and (start > end or end > timezone.localdate()):
+            raise forms.ValidationError("Проверьте порядок дат. Конец периода — сегодня или раньше.")
+        return data
 
 
 class BookingPaymentForm(forms.Form):

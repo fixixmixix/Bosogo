@@ -91,3 +91,30 @@ def payment_rows(bookings):
         ),
         key=lambda row: row[0],
     )
+
+
+def report_rows(report, include_demo):
+    start, end = report["period"]
+    yield "Период", "Начало", start.isoformat()
+    yield "Период", "Конец", end.isoformat()
+    yield "Период", "Демоданные", "Да" if include_demo else "Нет"
+    for label, total in report["metrics"]:
+        yield "События", label, total
+    for label, holds, confirmed, cancelled in report["sources"]:
+        yield label, "Резервы", holds
+        yield label, "Подтверждения", confirmed
+        yield label, "Отмены", cancelled
+    occupancy = report["occupancy"]
+    if occupancy["last_night"]:
+        yield "Загрузка", "Первая ночь", occupancy["start"].isoformat()
+        yield "Загрузка", "Последняя ночь", occupancy["last_night"].isoformat()
+    yield "Загрузка", "Доступные ночи", occupancy["available"]
+    yield "Загрузка", "Забронированные ночи", occupancy["booked"]
+    yield "Загрузка", "Ночи закрыты владельцем", occupancy["closed"]
+    yield "Загрузка", "Доля забронированных, %", occupancy["rate"]
+    yield "Касса", "Платежи", report["receipts"]["count"]
+    yield "Касса", "Получено до вычета возвратов", report["receipts"]["total"]
+    for label, amount in report["cash_totals"]:
+        yield "Касса", label, amount
+    yield "Уборка", "Открыты дольше 24 часов", report["cleaning_delay"]["overdue"]
+    yield "Уборка", "Завершены позже 24 часов", report["cleaning_delay"]["completed_late"]
