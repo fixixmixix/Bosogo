@@ -744,6 +744,14 @@ class TelegramInvite(models.Model):
     used_at = models.DateTimeField(null=True)
 
 
+class TelegramDeliveryHeartbeat(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    last_polled_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(id=1), name="telegram_delivery_heartbeat_singleton")]
+
+
 class TelegramNotice(models.Model):
     class Kind(models.TextChoices):
         HOLD_CREATED = "hold", "Новая заявка"

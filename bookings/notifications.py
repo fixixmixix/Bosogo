@@ -8,7 +8,7 @@ from django.db import transaction
 from django.db.models import Count, F, Min, Q
 from django.utils import timezone
 
-from .models import Booking, Membership, TelegramInvite, TelegramNotice
+from .models import Booking, Membership, TelegramDeliveryHeartbeat, TelegramInvite, TelegramNotice
 
 
 INVITE_LIFETIME = timedelta(minutes=20)
@@ -95,6 +95,10 @@ def current_notices(notices, now):
         | Q(kind=TelegramNotice.Kind.CLEANING_CREATED, booking__cleaning_task__done_at__isnull=True)
         | Q(kind=TelegramNotice.Kind.INCIDENT_OPENED, incident__resolved_at__isnull=True),
     )
+
+
+def record_delivery_heartbeat():
+    TelegramDeliveryHeartbeat.objects.update_or_create(pk=1, defaults={"last_polled_at": timezone.now()})
 
 
 def queue_status(notices, now):

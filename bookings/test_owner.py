@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import json
 from datetime import datetime, time, timedelta
@@ -21,12 +22,13 @@ from PIL import Image
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
 from .models import (
     Booking, BookingPayment, CleaningIncident, CleaningTask, Cottage, CottageBlock, CottageRateChange, LateTransfer,
-    Membership, Organization, ProductEvent, Promise, Resource, TelegramInvite, TelegramNotice, WeatherSnapshot,
+    Membership, Organization, ProductEvent, Promise, Resource, TelegramDeliveryHeartbeat, TelegramInvite, TelegramNotice, WeatherSnapshot,
 )
+from .notifications import record_delivery_heartbeat
 from .notifications import MAX_ATTEMPTS, acknowledge_notice, claim_notice, issue_invite, link_chat, retry_notice
 from .reporting import pilot_report
 from .services import finish_cleaning_in_telegram, reserve
-from .telegram import begin_task, complete_task, list_tasks, report_incident, send_notice
+from .telegram import begin_task, complete_task, deliver_notices, list_tasks, report_incident, send_notice
 
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
@@ -368,6 +370,35 @@ class OwnerWorkflowTests(TestCase):
         self.assertRedirects(self.client.post(url, {**rates, "prepayment_instructions": ""}), setup)
         self.cottage.refresh_from_db()
         self.assertEqual(self.cottage.prepayment_instructions, "")
+
+    def test_telegram_worker_heartbeat_is_checked_even_with_an_empty_queue(self):
+        output = StringIO()
+        with self.assertRaises(CommandError):
+            call_command("telegram_queue_status", "--max-worker-age", "120", stdout=output)
+        self.assertTrue(json.loads(output.getvalue())["worker_stale"])
+
+        with (
+            patch("bookings.telegram.claim_notice", return_value=None) as poll,
+            patch("bookings.telegram.record_delivery_heartbeat", wraps=record_delivery_heartbeat) as heartbeat,
+            patch("bookings.telegram.asyncio.sleep", new_callable=AsyncMock, side_effect=[None, asyncio.CancelledError]),
+            self.assertRaises(asyncio.CancelledError),
+        ):
+            async_to_sync(deliver_notices)(Mock())
+        self.assertEqual(poll.call_count, 2)
+        heartbeat.assert_called_once()
+        self.assertEqual(TelegramDeliveryHeartbeat.objects.count(), 1)
+        output = StringIO()
+        call_command("telegram_queue_status", "--max-worker-age", "120", stdout=output)
+        current = json.loads(output.getvalue())
+        self.assertEqual(current["ready"], 0)
+        self.assertFalse(current["worker_stale"])
+        self.assertIsNotNone(current["worker_last_poll_at"])
+
+        TelegramDeliveryHeartbeat.objects.update(last_polled_at=timezone.now() - timedelta(minutes=3))
+        output = StringIO()
+        with self.assertRaises(CommandError):
+            call_command("telegram_queue_status", "--max-worker-age", "120", stdout=output)
+        self.assertTrue(json.loads(output.getvalue())["worker_stale"])
 
     def test_telegram_queue_status_counts_only_actionable_notices_and_respects_scope(self):
         now = timezone.now()

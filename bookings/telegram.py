@@ -21,6 +21,7 @@ from .incidents import (
 )
 from .models import Booking, CleaningTask, Cottage, Incident, Membership, Promise, Resource, TelegramNotice
 from .notifications import (
+    record_delivery_heartbeat,
     acknowledge_notice, claim_notice, claimed_notice, current_notices, link_chat, retry_notice,
 )
 from .promises import LOCAL
@@ -354,8 +355,13 @@ async def send_notice(bot, notice):
 
 
 async def deliver_notices(bot):
+    loop = asyncio.get_running_loop()
+    next_heartbeat = loop.time()
     while True:
         notice = await sync_to_async(claim_notice)()
+        if loop.time() >= next_heartbeat:
+            await sync_to_async(record_delivery_heartbeat)()
+            next_heartbeat = loop.time() + 30
         if not notice:
             await asyncio.sleep(2)
             continue
