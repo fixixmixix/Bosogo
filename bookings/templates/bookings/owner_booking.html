@@ -43,7 +43,11 @@
           {% elif cleaning.cleaner.telegram_chat_id %}
             <p class="hint">Уведомление в очереди отправки.</p>
           {% elif cleaning.cleaner_id %}
-            <p class="hint">Для отправки задачи подключите <a href="{% url 'owner_telegram' %}">Telegram смотрителя</a>.</p>
+            {% if can_manage_cottage_telegram %}
+              <p class="hint">Для отправки задачи подключите <a href="{% url 'owner_telegram' %}">Telegram смотрителя</a>.</p>
+            {% else %}
+              <p class="hint">Владелец может подключить Telegram смотрителя.</p>
+            {% endif %}
           {% else %}
             <p class="hint">Смотритель не назначен.</p>
           {% endif %}

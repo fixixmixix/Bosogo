@@ -3,7 +3,7 @@ import secrets
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 
 from .models import Membership, TelegramInvite, TelegramNotice
@@ -48,9 +48,12 @@ def link_chat(token, chat_id):
     invite = TelegramInvite.objects.filter(digest=digest).first()
     if not invite:
         return None
-    membership = Membership.objects.select_for_update().select_related("organization").get(
+    membership = Membership.objects.select_for_update().select_related("organization").filter(
         pk=invite.membership_id, user__is_active=True,
-    )
+        role__in=(Membership.Role.OWNER, Membership.Role.CLEANER),
+    ).first()
+    if membership is None:
+        return None
     invite = TelegramInvite.objects.filter(pk=invite.pk).first()
     now = timezone.now()
     if not invite or invite.used_at is not None or invite.expires_at <= now:
@@ -70,6 +73,12 @@ def claim_notice():
         next_attempt_at__lte=now,
         recipient__telegram_chat_id__isnull=False, recipient__user__is_active=True,
         recipient__organization_id=F("booking__cottage__organization_id"),
+    ).filter(
+        Q(kind=TelegramNotice.Kind.HOLD_CREATED, recipient__role=Membership.Role.OWNER)
+        | Q(
+            kind=TelegramNotice.Kind.CLEANING_CREATED, recipient__role=Membership.Role.CLEANER,
+            recipient_id=F("booking__cleaning_task__cleaner_id"),
+        ),
     )
     pending.filter(attempts__gte=MAX_ATTEMPTS).update(failed_at=now)
     notice = (

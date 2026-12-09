@@ -126,29 +126,35 @@ def reserve(cottage_id, *, check_in, check_out, guest_name, guest_phone, request
     return booking
 
 
-def owner_cottages(user_id):
+def management_memberships(user_id):
+    return Membership.objects.filter(
+        user_id=user_id, user__is_active=True,
+        role__in=(Membership.Role.OWNER, Membership.Role.MANAGER),
+    )
+
+
+def managed_cottages(user_id):
     return Cottage.objects.filter(
-        organization__membership__user_id=user_id,
-        organization__membership__role=Membership.Role.OWNER,
+        organization_id__in=management_memberships(user_id).values("organization_id"),
     )
 
 
 @transaction.atomic
 def create_manual_booking(user_id, cottage, **fields):
-    cottage = owner_cottages(user_id).select_for_update(of=("self",)).get(pk=cottage.pk)
+    cottage = managed_cottages(user_id).select_for_update(of=("self",)).get(pk=cottage.pk)
     booking, created = create_on_locked_cottage(cottage, status=Booking.Status.CONFIRMED, **fields)
     if created:
         ProductEvent.objects.create(booking=booking, name=ProductEvent.Name.BOOKING_CONFIRMED)
     return booking
 
 
-def owner_bookings(user_id):
-    return Booking.objects.filter(cottage__in=owner_cottages(user_id))
+def managed_bookings(user_id):
+    return Booking.objects.filter(cottage__in=managed_cottages(user_id))
 
 
 @transaction.atomic
 def block_dates(user_id, cottage, *, check_in, check_out, reason):
-    cottage = owner_cottages(user_id).select_for_update(of=("self",)).get(pk=cottage.pk)
+    cottage = managed_cottages(user_id).select_for_update(of=("self",)).get(pk=cottage.pk)
     now = timezone.now()
     if check_in < timezone.localdate(now) or check_out <= check_in:
         raise BookingRejected("Укажите сегодняшний или будущий день и более позднюю дату открытия.")
@@ -169,17 +175,17 @@ def block_dates(user_id, cottage, *, check_in, check_out, reason):
 
 @transaction.atomic
 def reopen_dates(user_id, block_id):
-    owner_blocks = CottageBlock.objects.filter(cottage__in=owner_cottages(user_id))
+    owner_blocks = CottageBlock.objects.filter(cottage__in=managed_cottages(user_id))
     cottage_id = owner_blocks.values_list("cottage_id", flat=True).get(pk=block_id)
-    owner_cottages(user_id).select_for_update(of=("self",)).get(pk=cottage_id)
+    managed_cottages(user_id).select_for_update(of=("self",)).get(pk=cottage_id)
     block = owner_blocks.get(pk=block_id, cottage_id=cottage_id)
     if block.reopened_at is None:
         block.reopened_at = timezone.now()
         block.save(update_fields=["reopened_at"])
 
 
-def lock_owner_booking(user_id, reference):
-    scope = owner_bookings(user_id)
+def lock_managed_booking(user_id, reference):
+    scope = managed_bookings(user_id)
     cottage_id = scope.values_list("cottage_id", flat=True).get(reference=reference)
     cottage = Cottage.objects.select_for_update().get(pk=cottage_id)
     booking = scope.select_for_update(of=("self",)).get(reference=reference, cottage=cottage)
@@ -214,7 +220,7 @@ def date_change_snapshot(booking):
 
 @transaction.atomic
 def reschedule_booking(user_id, reference, *, check_in, check_out, old, quoted_total):
-    cottage, booking = lock_owner_booking(user_id, reference)
+    cottage, booking = lock_managed_booking(user_id, reference)
     if date_change_snapshot(booking) != old:
         if (booking.status == Booking.Status.CONFIRMED
                 and (booking.check_in, booking.check_out, booking.total_price)
@@ -238,7 +244,7 @@ def reschedule_booking(user_id, reference, *, check_in, check_out, old, quoted_t
 
 @transaction.atomic
 def confirm_prepayment(user_id, reference, amount):
-    _, booking = lock_owner_booking(user_id, reference)
+    _, booking = lock_managed_booking(user_id, reference)
     if booking.status == Booking.Status.CONFIRMED and booking.prepayment_amount == amount:
         return booking
     if booking.status != Booking.Status.HOLD:
@@ -258,7 +264,7 @@ def confirm_prepayment(user_id, reference, amount):
 
 @transaction.atomic
 def record_booking_payment(user_id, reference, *, amount, method, request_key):
-    _, booking = lock_owner_booking(user_id, reference)
+    _, booking = lock_managed_booking(user_id, reference)
     previous = booking.payments.filter(request_key=request_key).first()
     if previous:
         if (previous.amount, previous.method) == (amount, method):
@@ -275,7 +281,7 @@ def record_booking_payment(user_id, reference, *, amount, method, request_key):
 
 @transaction.atomic
 def record_late_transfer(user_id, reference, *, amount, reason):
-    _, booking = lock_owner_booking(user_id, reference)
+    _, booking = lock_managed_booking(user_id, reference)
     if not booking.hold_expired:
         raise BookingRejected("Поздний перевод можно записать только для истёкшего резерва.")
     if not 0 < amount <= 2**63 - 1 or not reason.strip() or len(reason) > 250:
@@ -291,7 +297,7 @@ def record_late_transfer(user_id, reference, *, amount, reason):
 
 @transaction.atomic
 def resolve_late_transfer(user_id, reference, *, check_in=None, check_out=None):
-    cottage, booking = lock_owner_booking(user_id, reference)
+    cottage, booking = lock_managed_booking(user_id, reference)
     transfer = LateTransfer.objects.select_related("replacement").get(booking=booking)
     refund = check_in is None and check_out is None
     if transfer.resolved_at:
@@ -319,7 +325,7 @@ def resolve_late_transfer(user_id, reference, *, check_in=None, check_out=None):
 
 @transaction.atomic
 def cancel_booking(user_id, reference):
-    _, booking = lock_owner_booking(user_id, reference)
+    _, booking = lock_managed_booking(user_id, reference)
     if booking.status == Booking.Status.CANCELLED:
         return booking
     if booking.status not in (Booking.Status.HOLD, Booking.Status.CONFIRMED):
@@ -331,7 +337,7 @@ def cancel_booking(user_id, reference):
 
 @transaction.atomic
 def record_checkout(user_id, reference):
-    cottage, booking = lock_owner_booking(user_id, reference)
+    cottage, booking = lock_managed_booking(user_id, reference)
     if booking.status == Booking.Status.COMPLETED:
         return CleaningTask.objects.get(booking=booking)
     if booking.status != Booking.Status.CONFIRMED or booking.check_in > timezone.localdate():
@@ -360,8 +366,8 @@ def finish_cleaning(task):
 
 
 @transaction.atomic
-def finish_cleaning_as_owner(user_id, reference):
-    _, booking = lock_owner_booking(user_id, reference)
+def finish_cleaning_from_dashboard(user_id, reference):
+    _, booking = lock_managed_booking(user_id, reference)
     task = CleaningTask.objects.select_for_update().get(booking=booking)
     return finish_cleaning(task)
 

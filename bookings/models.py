@@ -17,6 +17,7 @@ class Organization(models.Model):
 class Membership(models.Model):
     class Role(models.TextChoices):
         OWNER = "owner", "Владелец"
+        MANAGER = "manager", "Менеджер"
         CLEANER = "cleaner", "Смотритель"
 
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE)

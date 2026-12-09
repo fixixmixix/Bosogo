@@ -29,9 +29,10 @@ from .services import (
     create_manual_booking,
     date_change_quote,
     date_change_snapshot,
-    finish_cleaning_as_owner,
-    owner_bookings,
-    owner_cottages,
+    finish_cleaning_from_dashboard,
+    managed_bookings,
+    managed_cottages,
+    management_memberships,
     record_booking_payment,
     record_checkout,
     record_late_transfer,
@@ -53,11 +54,10 @@ def owner_memberships(user):
 @login_required
 @require_safe
 def home(request):
-    memberships = owner_memberships(request.user)
-    if not memberships.exists():
+    if not management_memberships(request.user.pk).exists():
         raise Http404
     bookings = (
-        owner_bookings(request.user.pk)
+        managed_bookings(request.user.pk)
         .select_related("cottage", "cleaning_task")
         .order_by("-created_at", "-pk")
     )
@@ -69,7 +69,7 @@ def home(request):
 @login_required
 @require_safe
 def calendar(request):
-    if not owner_memberships(request.user).exists():
+    if not management_memberships(request.user.pk).exists():
         raise Http404
     window = timedelta(days=14)
     now = timezone.now()
@@ -83,9 +83,9 @@ def calendar(request):
     days = [start + timedelta(days=offset) for offset in range(window.days)]
     occupied = {}
     bookings = blocking_bookings(
-        owner_bookings(request.user.pk), check_in=start, check_out=end, now=now,
+        managed_bookings(request.user.pk), check_in=start, check_out=end, now=now,
     ).order_by("status", "pk")
-    cottages = owner_cottages(request.user.pk)
+    cottages = managed_cottages(request.user.pk)
     blocks = active_blocks(CottageBlock.objects.filter(cottage__in=cottages), check_in=start, check_out=end)
     for occupancy in chain(bookings, blocks):
         first = max(start, occupancy.check_in)
@@ -109,9 +109,9 @@ def calendar(request):
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def calendar_blocks(request):
-    if not owner_memberships(request.user).exists():
+    if not management_memberships(request.user.pk).exists():
         raise Http404
-    cottages = owner_cottages(request.user.pk)
+    cottages = managed_cottages(request.user.pk)
     today = timezone.localdate()
     form = CottageBlockForm(
         request.POST if request.method == "POST" else None, cottages=cottages,
@@ -160,10 +160,10 @@ def reopen_calendar_block(request, block_id):
 @login_required
 @require_safe
 def statistics(request):
-    if not owner_memberships(request.user).exists():
+    if not management_memberships(request.user.pk).exists():
         raise Http404
     include_demo = request.GET.get("demo") == "1"
-    bookings = owner_bookings(request.user.pk)
+    bookings = managed_bookings(request.user.pk)
     if not include_demo:
         bookings = bookings.filter(cottage__is_demo=False)
     events = ProductEvent.objects.filter(
@@ -188,12 +188,12 @@ def statistics(request):
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def add_booking(request):
-    if not owner_memberships(request.user).exists():
+    if not management_memberships(request.user.pk).exists():
         raise Http404
     today = timezone.localdate()
     form = ManualBookingForm(
         request.POST if request.method == "POST" else None,
-        cottages=owner_cottages(request.user.pk), initial={"request_key": uuid.uuid4()},
+        cottages=managed_cottages(request.user.pk), initial={"request_key": uuid.uuid4()},
         label_suffix="",
     )
     form.fields["check_in"].widget.attrs["min"] = today.isoformat()
@@ -221,7 +221,7 @@ def add_booking(request):
 @require_http_methods(["GET", "HEAD", "POST"])
 def booking_detail(request, reference):
     booking = get_object_or_404(
-        owner_bookings(request.user.pk).select_related("cottage", "cleaning_task__cleaner"),
+        managed_bookings(request.user.pk).select_related("cottage", "cleaning_task__cleaner"),
         reference=reference,
     )
     form = PrepaymentForm(
@@ -261,6 +261,9 @@ def booking_detail(request, reference):
             "form": form,
             "cleaning": cleaning,
             "notice": notice,
+            "can_manage_cottage_telegram": owner_memberships(request.user).filter(
+                organization_id=booking.cottage.organization_id,
+            ).exists() if cleaning and cleaning.cleaner_id else False,
             "today": timezone.localdate(),
             "amount_paid": amount_paid,
             "amount_due": booking.total_price - amount_paid,
@@ -276,7 +279,7 @@ def booking_detail(request, reference):
 @require_http_methods(["GET", "HEAD", "POST"])
 def add_payment(request, reference):
     booking = get_object_or_404(
-        owner_bookings(request.user.pk).select_related("cottage"), reference=reference,
+        managed_bookings(request.user.pk).select_related("cottage"), reference=reference,
     )
     amount_due = booking.amount_due
     form = BookingPaymentForm(
@@ -310,7 +313,7 @@ def add_payment(request, reference):
 @require_http_methods(["GET", "HEAD", "POST"])
 def late_transfer(request, reference):
     booking = get_object_or_404(
-        owner_bookings(request.user.pk).select_related("cottage", "late_transfer__replacement"),
+        managed_bookings(request.user.pk).select_related("cottage", "late_transfer__replacement"),
         reference=reference,
     )
     transfer = getattr(booking, "late_transfer", None)
@@ -357,7 +360,7 @@ def late_transfer(request, reference):
 @require_http_methods(["GET", "HEAD", "POST"])
 def change_dates(request, reference):
     booking = get_object_or_404(
-        owner_bookings(request.user.pk).select_related("cottage"), reference=reference,
+        managed_bookings(request.user.pk).select_related("cottage"), reference=reference,
     )
     initial = {"check_in": booking.check_in, "check_out": booking.check_out}
     applying = request.method == "POST" and "quote" in request.POST
@@ -415,7 +418,7 @@ def change_dates(request, reference):
 OWNER_ACTIONS = {
     "cancel": (cancel_booking, "Бронь отменена. Даты снова доступны."),
     "checkout": (record_checkout, "Выезд оформлен. Задача на уборку создана."),
-    "cleaned": (finish_cleaning_as_owner, "Уборка завершена."),
+    "cleaned": (finish_cleaning_from_dashboard, "Уборка завершена."),
 }
 
 

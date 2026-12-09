@@ -347,6 +347,59 @@ class OwnerWorkflowTests(TestCase):
             "Домик готов к заезду.",
         )
 
+    def test_manager_can_operate_own_bookings_but_cannot_manage_telegram(self):
+        membership = Membership.objects.create(
+            organization=self.cottage.organization,
+            user=get_user_model().objects.create_user(username="manager"),
+            role=Membership.Role.MANAGER,
+        )
+        booking = self.booking()
+        other_cottage = Cottage.objects.create(
+            organization=Membership.objects.get(user=self.other).organization,
+            name="Чужой домик", slug="other-test-cottage", location="Иссык-Куль",
+            weekday_price=5000, weekend_price=5000,
+        )
+        other_booking = self.booking()
+        other_booking.cottage = other_cottage
+        other_booking.save(update_fields=["cottage"])
+
+        self.client.force_login(membership.user)
+        home = self.client.get(reverse("owner_home"))
+        self.assertContains(home, self.cottage.name)
+        self.assertNotContains(home, other_cottage.name)
+        self.assertNotContains(home, reverse("owner_telegram"))
+        for name in ("owner_calendar", "owner_statistics", "owner_add_booking", "owner_calendar_blocks"):
+            self.assertEqual(self.client.get(reverse(name)).status_code, 200)
+        detail = reverse("owner_booking", args=[booking.reference])
+        other_detail = reverse("owner_booking", args=[other_booking.reference])
+        self.assertEqual(self.client.post(other_detail, {"amount": 2000}).status_code, 404)
+        self.assertEqual(self.client.post(detail, {"amount": 2000}).status_code, 302)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, Booking.Status.CONFIRMED)
+        self.assertEqual(self.client.get(reverse("owner_telegram")).status_code, 404)
+        self.assertEqual(self.client.post(reverse("owner_telegram"), {
+            "membership": self.cleaner.pk, "action": "disconnect",
+        }).status_code, 404)
+
+        membership.role = Membership.Role.CLEANER
+        membership.save(update_fields=["role"])
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.assertEqual(self.client.post(self.action(booking, "cancel")).status_code, 404)
+
+    def test_telegram_invites_and_notices_check_current_role(self):
+        token = issue_invite(self.owner_member.pk)
+        self.owner_member.telegram_chat_id = 500
+        self.owner_member.role = Membership.Role.MANAGER
+        self.owner_member.save(update_fields=["telegram_chat_id", "role"])
+        self.assertIsNone(link_chat(token, 501))
+        booking = self.booking()
+        notice = TelegramNotice.objects.create(
+            booking=booking, recipient=self.owner_member, kind=TelegramNotice.Kind.HOLD_CREATED,
+        )
+        self.assertIsNone(claim_notice())
+        notice.refresh_from_db()
+        self.assertEqual(notice.attempts, 0)
+
     def test_owner_can_revoke_invite_and_disconnect_telegram(self):
         self.assertEqual(link_chat(issue_invite(self.cleaner.pk), 500), self.cottage.organization.name)
         pending = issue_invite(self.cleaner.pk)
