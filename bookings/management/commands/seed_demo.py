@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from bookings.models import Booking, Cottage, CottageBlock, Membership, Organization
 from bookings.services import active_blocks, blocking_bookings, stay_price
+from bookings.promises import cottage_resource, reserve_promises
 
 
 class Command(BaseCommand):
@@ -66,16 +67,17 @@ class Command(BaseCommand):
             Booking.objects.filter(cottage=cottage), check_in=yesterday, check_out=today, now=now,
         )
         closed = active_blocks(CottageBlock.objects.filter(cottage=cottage), check_in=yesterday, check_out=today)
-        if busy.exists() or closed.exists():
+        if busy.exists() or closed.exists() or not cottage_resource(cottage).is_active:
             self.stdout.write("The demonstration checkout period is unavailable.")
             return
         total_price = stay_price(cottage, yesterday, today)
-        Booking.objects.create(
+        booking = Booking.objects.create(
             cottage=cottage, request_key=key, guest_name="Демо · выезд сегодня",
             guest_phone="+0000000000", check_in=yesterday, check_out=today,
             total_price=total_price, prepayment_amount=min(2000, total_price),
             prepaid_at=now, status=Booking.Status.CONFIRMED, hold_expires_at=now,
         )
+        reserve_promises(booking, require_future=False)
 
     @staticmethod
     def demo_member(organization, username, role):

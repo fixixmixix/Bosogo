@@ -16,8 +16,9 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .forms import BookingPaymentForm, CottageBlockForm, DateChangeForm, ManualBookingForm
-from .models import Booking, CleaningTask, Cottage, CottageBlock, Membership, ProductEvent, TelegramNotice
+from .models import Booking, CleaningTask, Cottage, CottageBlock, Membership, ProductEvent, Resource, TelegramNotice
 from .notifications import issue_invite
+from .promises import evaluate_booking_request
 from .services import (
     BookingRejected,
     active_blocks,
@@ -59,7 +60,9 @@ def home(request):
         .order_by("-created_at", "-pk")
     )
     page = Paginator(bookings, 20).get_page(request.GET.get("page"))
-    return render(request, "bookings/owner_home.html", {"page": page})
+    return render(request, "bookings/owner_home.html", {
+        "page": page, "promise_enabled": settings.BOSOGO_PROMISE_ENGINE_ENABLED,
+    })
 
 
 @never_cache
@@ -188,29 +191,54 @@ def add_booking(request):
     if not owner_memberships(request.user).exists():
         raise Http404
     today = timezone.localdate()
+    resources = None
+    if settings.BOSOGO_PROMISE_ENGINE_ENABLED:
+        resources = Resource.objects.filter(
+            organization_id__in=owner_memberships(request.user).values("organization_id"),
+            is_active=True, kind__in=(Resource.Kind.SAUNA, Resource.Kind.TRANSPORT),
+        )
     form = ManualBookingForm(
         request.POST if request.method == "POST" else None,
         cottages=owner_cottages(request.user.pk), initial={"request_key": uuid.uuid4()},
         label_suffix="",
+        resources=resources,
     )
     form.fields["check_in"].widget.attrs["min"] = today.isoformat()
     form.fields["check_out"].widget.attrs["min"] = (today + timedelta(days=1)).isoformat()
     status = 200
+    result = None
     if request.method == "POST":
         if form.is_valid():
+            draft = request.POST.get("action")
+            if draft == "evaluate" and settings.BOSOGO_PROMISE_ENGINE_ENABLED:
+                data = form.cleaned_data
+                result = evaluate_booking_request(
+                    cottage=data["cottage"], check_in=data["check_in"], check_out=data["check_out"],
+                    guest_count=data.get("guest_count"), services=data["services"],
+                    cleaning_start=data.get("cleaning_start"),
+                )
+                return render(request, "bookings/owner_add_booking.html", {
+                    "form": form, "result": result, "promise_enabled": True,
+                })
             try:
-                booking = create_manual_booking(request.user.pk, **form.cleaned_data)
+                booking = create_manual_booking(
+                    request.user.pk, hold=draft == "hold" and settings.BOSOGO_PROMISE_ENGINE_ENABLED,
+                    **form.cleaned_data,
+                )
             except Cottage.DoesNotExist as error:
                 raise Http404 from error
             except BookingRejected as error:
                 form.add_error(None, str(error))
                 status = 409
             else:
-                messages.success(request, "Бронь сохранена. Даты заняты.")
+                messages.success(request, "Резерв создан на 30 минут." if booking.status == Booking.Status.HOLD
+                                 else "Бронь сохранена. Даты заняты.")
                 return redirect("owner_booking", reference=booking.reference)
         else:
             status = 400
-    return render(request, "bookings/owner_add_booking.html", {"form": form}, status=status)
+    return render(request, "bookings/owner_add_booking.html", {
+        "form": form, "promise_enabled": settings.BOSOGO_PROMISE_ENGINE_ENABLED,
+    }, status=status)
 
 
 @never_cache
@@ -262,6 +290,7 @@ def booking_detail(request, reference):
             "amount_paid": amount_paid,
             "amount_due": booking.total_price - amount_paid,
             "payments": booking.payments.select_related("recorded_by").order_by("-recorded_at", "-pk"),
+            "promise_enabled": settings.BOSOGO_PROMISE_ENGINE_ENABLED,
             "date_changes": booking.date_changes.select_related("changed_by").order_by("-changed_at", "-pk"),
         },
         status=status,

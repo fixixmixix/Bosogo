@@ -1,8 +1,10 @@
 import uuid
 
 from django.conf import settings
+from django.contrib.postgres.constraints import ExclusionConstraint
+from django.contrib.postgres.fields import DateTimeRangeField, RangeOperators
 from django.db import models
-from django.db.models import F, Q, Sum
+from django.db.models import F, Func, Q, Sum
 from django.utils import timezone
 
 
@@ -75,6 +77,8 @@ class Booking(models.Model):
     source = models.CharField(max_length=12, choices=Source.choices, blank=True, default=Source.UNKNOWN)
     guest_name = models.CharField(max_length=100)
     guest_phone = models.CharField(max_length=25)
+    guest_count = models.PositiveSmallIntegerField(null=True, blank=True)
+    planned_cleaning_start = models.DateTimeField(null=True, blank=True)
     check_in = models.DateField()
     check_out = models.DateField()
     total_price = models.PositiveBigIntegerField()
@@ -157,6 +161,138 @@ class CottageBlock(models.Model):
         indexes = [
             models.Index(fields=["cottage", "check_in"], name="cottage_block_available_idx"),
         ]
+
+
+class Resource(models.Model):
+    class Kind(models.TextChoices):
+        COTTAGE = "cottage", "Домик"
+        SAUNA = "sauna", "Баня"
+        STAFF = "staff", "Сотрудник"
+        TRANSPORT = "transport", "Транспорт"
+        EQUIPMENT = "equipment", "Оборудование"
+        OTHER = "other", "Другой ресурс"
+
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    cottage = models.OneToOneField(Cottage, null=True, blank=True, on_delete=models.PROTECT)
+    name = models.CharField(max_length=120)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    guest_capacity = models.PositiveSmallIntegerField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    cleaning_minutes = models.PositiveSmallIntegerField(default=80)
+    inspection_minutes = models.PositiveSmallIntegerField(default=15)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(kind="cottage", cottage__isnull=False)
+                           | (~Q(kind="cottage") & Q(cottage__isnull=True))),
+                name="resource_cottage_matches_kind",
+            ),
+            models.CheckConstraint(
+                condition=Q(guest_capacity__isnull=True) | Q(guest_capacity__gt=0),
+                name="resource_positive_guest_capacity",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class ResourceReservation(models.Model):
+    class Status(models.TextChoices):
+        HELD = "held", "Резерв"
+        CONFIRMED = "confirmed", "Подтверждено"
+        CANCELLED = "cancelled", "Отменено"
+        EXPIRED = "expired", "Истёк"
+
+    class Source(models.TextChoices):
+        BOOKING = "booking", "Бронь"
+        MANUAL_BLOCK = "manual_block", "Закрытие дат"
+        MAINTENANCE = "maintenance", "Обслуживание"
+
+    resource = models.ForeignKey(Resource, on_delete=models.PROTECT)
+    booking = models.ForeignKey(Booking, null=True, blank=True, on_delete=models.CASCADE, related_name="resource_reservations")
+    cottage_block = models.OneToOneField(CottageBlock, null=True, blank=True, on_delete=models.CASCADE)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    start_at = models.DateTimeField()
+    end_at = models.DateTimeField()
+    status = models.CharField(max_length=12, choices=Status.choices)
+    source = models.CharField(max_length=12, choices=Source.choices)
+    hold_expires_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["resource", "start_at", "end_at", "status"], name="resource_slot_lookup")]
+        constraints = [
+            models.CheckConstraint(condition=Q(end_at__gt=F("start_at")), name="resource_slot_order"),
+            models.CheckConstraint(
+                condition=~Q(status="held") | Q(hold_expires_at__isnull=False),
+                name="held_resource_has_expiry",
+            ),
+            models.CheckConstraint(
+                condition=Q(source="booking", booking__isnull=False)
+                | (~Q(source="booking") & Q(booking__isnull=True)),
+                name="resource_slot_source_matches_booking",
+            ),
+            ExclusionConstraint(
+                name="resource_confirmed_slots_do_not_overlap",
+                expressions=[
+                    ("resource", RangeOperators.EQUAL),
+                    (Func("start_at", "end_at", function="TSTZRANGE",
+                          output_field=DateTimeRangeField()), RangeOperators.OVERLAPS),
+                ],
+                condition=Q(status="confirmed"),
+            ),
+        ]
+
+
+class Promise(models.Model):
+    class Kind(models.TextChoices):
+        CLEANLINESS = "cleanliness", "Чистота"
+        HOT_WATER = "hot_water", "Горячая вода"
+        HEATING = "heating", "Отопление"
+        WIFI = "wifi", "Wi-Fi"
+        SAUNA = "sauna", "Баня"
+        TRANSFER = "transfer", "Трансфер"
+        ACCESS = "access", "Доступ в домик"
+        OTHER = "other", "Другая услуга"
+
+    class State(models.TextChoices):
+        PLANNED = "planned", "Запланировано"
+        AT_RISK = "at_risk", "Под риском"
+        READY = "ready", "Готово"
+        BLOCKED = "blocked", "Заблокировано"
+        UNAVAILABLE = "unavailable", "Недоступно"
+        FULFILLED = "fulfilled", "Выполнено"
+        WAIVED = "waived", "Снято"
+
+    class Verification(models.TextChoices):
+        STAFF_CHECK = "staff_check", "Проверка сотрудником"
+        PHOTO = "photo", "Фото"
+        DEVICE = "device", "Устройство"
+        MANUAL = "manual", "Ручная проверка"
+        NONE = "none", "Проверка не предусмотрена"
+
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="promises")
+    resources = models.ManyToManyField(Resource, related_name="promises")
+    title = models.CharField(max_length=120)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    due_at = models.DateTimeField()
+    state = models.CharField(max_length=12, choices=State.choices, default=State.PLANNED)
+    required = models.BooleanField(default=True)
+    verification_policy = models.CharField(max_length=12, choices=Verification.choices, default=Verification.STAFF_CHECK)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    verification_valid_until = models.DateTimeField(null=True, blank=True)
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["booking", "state"], name="booking_promise_state_idx")]
+        constraints = [models.UniqueConstraint(fields=["booking", "kind"], name="booking_promise_kind_unique")]
 
 
 class BookingDateChange(models.Model):

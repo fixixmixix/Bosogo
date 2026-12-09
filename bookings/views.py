@@ -2,6 +2,7 @@ import math
 import uuid
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import OperationalError, connection
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -9,8 +10,8 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_safe
 
-from .forms import BookingForm
-from .models import Booking, Cottage
+from .forms import ResourceBookingForm
+from .models import Booking, Cottage, Resource, ResourceReservation
 from .services import BookingRejected, reserve
 
 
@@ -35,10 +36,17 @@ def demo(request):
 def storefront(request, slug):
     cottage = get_object_or_404(Cottage, slug=slug, is_published=True)
     today = timezone.localdate()
-    form = BookingForm(
+    resources = None
+    if settings.BOSOGO_PROMISE_ENGINE_ENABLED:
+        resources = Resource.objects.filter(
+            organization_id=cottage.organization_id, is_active=True,
+            kind__in=(Resource.Kind.SAUNA, Resource.Kind.TRANSPORT),
+        )
+    form = ResourceBookingForm(
         request.POST if request.method == "POST" else None,
         initial={"request_key": uuid.uuid4()},
         label_suffix="",
+        resources=resources,
     )
     form.fields["check_in"].widget.attrs["min"] = today.isoformat()
     form.fields["check_out"].widget.attrs["min"] = (today + timedelta(days=1)).isoformat()
@@ -78,5 +86,10 @@ def reservation(request, reference):
             "booking": booking,
             "active_hold": active_hold,
             "hold_remaining_ms": math.ceil(remaining / timedelta(milliseconds=1)) if active_hold else 0,
+            "services": booking.resource_reservations.exclude(
+                resource__kind=Resource.Kind.COTTAGE,
+            ).filter(status=ResourceReservation.Status.HELD if active_hold
+                     else ResourceReservation.Status.CONFIRMED).select_related("resource")
+            if active_hold or booking.status == Booking.Status.CONFIRMED else (),
         },
     )

@@ -25,7 +25,26 @@
           </div>
         {% endfor %}
       </div>
-      <button class="button" type="submit">Сохранить бронь</button>
+      {% if result %}
+        <dl class="receipt-details">
+          <div><dt>Выполнимость</dt><dd>{{ result.status }}</dd></div>
+          <div><dt>Готовность по плану</dt><dd>{{ result.estimated_ready_at|date:"j E H:i" }}</dd></div>
+          <div><dt>Дедлайн</dt><dd>{{ result.deadline|date:"j E H:i" }}</dd></div>
+          <div><dt>Запас</dt><dd>{{ result.slack_minutes }} мин</dd></div>
+        </dl>
+        {% if result.reasons %}
+          <ul>{% for code, reason in result.reasons %}<li>{{ reason }} <small>{{ code }}</small></li>{% endfor %}</ul>
+        {% endif %}
+        {% if result.alternatives %}
+          <h2>Свободные варианты</h2>
+          <ul>{% for slot in result.alternatives %}<li>{{ slot.resource.name }} · {{ slot.start_at|date:"j E H:i" }}–{{ slot.end_at|date:"H:i" }}</li>{% endfor %}</ul>
+        {% endif %}
+      {% endif %}
+      {% if promise_enabled %}
+        <button class="button" type="submit" name="action" value="evaluate">Проверить выполнимость</button>
+        <button class="nav-link owner-logout" type="submit" name="action" value="hold">Создать резерв на 30 минут</button>
+      {% endif %}
+      <button class="button" type="submit" name="action" value="save">Сохранить бронь</button>
     </form>
   </section>
 </main>

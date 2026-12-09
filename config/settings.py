@@ -27,6 +27,7 @@ if os.getenv("BOSOGO_BEHIND_HTTPS_PROXY") == "1":
     SECURE_HSTS_SECONDS = 3600
 
 LOGIN_URL = "owner_login"
+BOSOGO_PROMISE_ENGINE_ENABLED = os.getenv("BOSOGO_PROMISE_ENGINE_ENABLED", "1") == "1"
 LOGIN_REDIRECT_URL = "owner_home"
 LOGOUT_REDIRECT_URL = "owner_login"
 TELEGRAM_BOT_USERNAME = os.getenv("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@")

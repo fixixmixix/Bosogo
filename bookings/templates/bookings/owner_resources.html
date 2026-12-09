@@ -1,0 +1,35 @@
+{% extends "bookings/owner_base.html" %}
+{% block title %}Ресурсы · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <a class="nav-link" href="{% url 'owner_home' %}">← Все брони</a>
+  <h1>Ресурсы</h1>
+  <div class="booking-summary">
+    <section class="booking-panel">
+      <h2>Объекты и услуги</h2>
+      <ul class="booking-list">
+        {% for resource in resources %}
+          <li><a class="booking-row" href="{% url 'owner_resource_edit' resource.pk %}">
+            <span><strong>{{ resource.name }}</strong><small>{{ resource.organization.name }}</small></span>
+            <span>{{ resource.get_kind_display }}</span>
+            <span>{% if resource.is_active %}Доступен{% else %}Недоступен{% endif %}</span>
+          </a></li>
+        {% endfor %}
+        {% for cottage in missing_cottages %}
+          <li><a class="booking-row" href="{% url 'owner_cottage_resource' cottage.pk %}">
+            <strong>{{ cottage.name }}</strong><span>Настроить домик</span>
+          </a></li>
+        {% endfor %}
+      </ul>
+    </section>
+    <section class="booking-panel">
+      <h2>Добавить ресурс</h2>
+      <form class="owner-form manual-form" method="post">
+        {% csrf_token %}
+        {% for field in form %}<div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
+        <button class="button" type="submit">Создать ресурс</button>
+      </form>
+    </section>
+  </div>
+</main>
+{% endblock %}

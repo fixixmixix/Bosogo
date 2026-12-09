@@ -1,0 +1,31 @@
+{% extends "bookings/owner_base.html" %}
+{% block title %}Обещания по брони · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <a class="nav-link" href="{% url 'owner_booking' booking.reference %}">← К карточке брони</a>
+  <h1>Обещания по брони</h1>
+  <p class="intro">{{ booking.get_status_display }} · {{ booking.cottage.name }}</p>
+  {% if promises %}
+    <ul class="booking-list">
+      {% for promise in promises %}
+        <li class="member-row">
+          <span><strong>{{ promise.title }}</strong><small>{% for resource in promise.resources.all %}{{ resource.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</small></span>
+          <span>К {{ promise.due_at|date:"j E H:i" }}<br>{{ promise.get_verification_policy_display }}</span>
+          <span>{{ promise.get_state_display }}<br>Версия {{ promise.version }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="intro">У этой записи нет сохранённых обещаний.</p>
+  {% endif %}
+  {% if slots %}
+    <section class="owner-form">
+      <h2>Занятость ресурсов</h2>
+      <ul class="booking-list">{% for slot in slots %}<li class="member-row">
+        <span>{{ slot.resource.name }}</span><span>{{ slot.start_at|date:"j E H:i" }} – {{ slot.end_at|date:"j E H:i" }}</span>
+        <span>{% if slot.status == "held" and booking.hold_expires_at <= now %}Истёк{% else %}{{ slot.get_status_display }}{% endif %}</span>
+      </li>{% endfor %}</ul>
+    </section>
+  {% endif %}
+</main>
+{% endblock %}

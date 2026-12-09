@@ -25,6 +25,9 @@
       <div><dt>Заезд</dt><dd>{{ booking.check_in|date:"j E Y" }}</dd></div>
       <div><dt>Выезд</dt><dd>{{ booking.check_out|date:"j E Y" }}</dd></div>
       <div><dt>Стоимость проживания</dt><dd>{{ booking.total_price }} сом</dd></div>
+      {% for slot in services %}
+        <div><dt>{{ slot.resource.name }}</dt><dd>{{ slot.start_at|date:"j E H:i" }}–{{ slot.end_at|date:"H:i" }}</dd></div>
+      {% endfor %}
     </dl>
     {% if booking.cottage.is_demo %}<p class="hint">Это тестовая заявка. Переводить деньги не нужно.</p>{% endif %}
     <a class="button" href="{% url 'storefront' booking.cottage.slug %}">Вернуться к домику</a>

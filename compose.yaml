@@ -15,6 +15,7 @@ services:
     environment:
       <<: *django-environment
       DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}"
+      BOSOGO_PROMISE_ENGINE_ENABLED: "${BOSOGO_PROMISE_ENGINE_ENABLED:-1}"
       BOSOGO_DEMO_OWNER_PASSWORD: "${BOSOGO_DEMO_OWNER_PASSWORD:-}"
       TELEGRAM_BOT_USERNAME: "${TELEGRAM_BOT_USERNAME:-}"
     depends_on:

@@ -1,0 +1,207 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from threading import Barrier
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.db import IntegrityError, connection, connections, transaction
+from django.db.migrations.executor import MigrationExecutor
+from django.test import Client, TransactionTestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import Booking, Cottage, Membership, Organization, Promise, Resource, ResourceReservation, TelegramNotice
+from .promises import Slot, cottage_resource, evaluate_booking_request, local_time
+from .services import BookingRejected, confirm_prepayment, reserve
+
+
+class PromiseEngineTests(TransactionTestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(name="Общие услуги", slug="resources")
+        self.owner = get_user_model().objects.create_user(username="owner")
+        Membership.objects.create(organization=self.org, user=self.owner, role=Membership.Role.OWNER)
+        self.a = self.cottage("a")
+        self.b = self.cottage("b")
+        self.c = self.cottage("c")
+        self.sauna = Resource.objects.create(organization=self.org, name="S1", kind=Resource.Kind.SAUNA)
+        self.backup = Resource.objects.create(organization=self.org, name="S2", kind=Resource.Kind.SAUNA)
+        self.day = timezone.localdate() + timedelta(days=1)
+        self.out = self.day + timedelta(days=1)
+        self.slot = Slot(self.sauna, local_time(self.day, 19), local_time(self.day, 21))
+
+    def cottage(self, slug):
+        return Cottage.objects.create(
+            organization=self.org, name=slug, slug=slug, location="Демо",
+            weekday_price=6500, weekend_price=8500, is_published=True,
+        )
+
+    def hold(self, cottage, slot=None):
+        return reserve(
+            cottage.pk, check_in=self.day, check_out=self.out, guest_count=4,
+            guest_name="Демо", guest_phone="+0000000000", request_key=uuid4(),
+            services=(slot or self.slot,),
+        )
+
+    def test_confirm_works_and_unavailable_resource_is_rechecked(self):
+        booking = self.hold(self.a)
+        self.assertEqual(booking.resource_reservations.count(), 2)
+        self.assertEqual(booking.promises.count(), 3)
+        self.sauna.is_active = False
+        self.sauna.save(update_fields=["is_active"])
+        with self.assertRaises(BookingRejected):
+            confirm_prepayment(self.owner.pk, booking.reference, 1000)
+        self.assertEqual(Booking.objects.get(pk=booking.pk).status, Booking.Status.HOLD)
+        self.sauna.is_active = True
+        self.sauna.save(update_fields=["is_active"])
+        confirm_prepayment(self.owner.pk, booking.reference, 1000)
+        self.assertEqual(booking.resource_reservations.filter(status="confirmed").count(), 2)
+        self.assertContains(self.owner_page(booking), "Баня")
+
+    def owner_page(self, booking):
+        self.client.force_login(self.owner)
+        return self.client.get(reverse("owner_booking_promises", args=[booking.reference]))
+
+    def test_busy_service_rolls_back_entire_order_and_offers_a_real_alternative(self):
+        self.hold(self.a)
+        result = evaluate_booking_request(cottage=self.b, check_in=self.day, check_out=self.out, services=(self.slot,))
+        self.assertEqual(result.status, "INFEASIBLE")
+        self.assertIn("RESOURCE_BUSY", dict(result.reasons))
+        self.assertEqual(result.alternatives[0].resource, self.backup)
+        with self.assertRaises(BookingRejected):
+            self.hold(self.b)
+        self.assertFalse(Booking.objects.filter(cottage=self.b).exists())
+        self.assertEqual(ResourceReservation.objects.count(), 2)
+
+    def test_shared_service_concurrent_public_posts_and_adjacent_intervals(self):
+        barrier = Barrier(2, timeout=10)
+
+        def submit(cottage):
+            try:
+                payload = {
+                    "check_in": self.day.isoformat(), "check_out": self.out.isoformat(),
+                    "guest_name": "Демо", "guest_phone": "+0000000000",
+                    "request_key": uuid4(), "guest_count": 4, "service_resource": self.sauna.pk,
+                    "service_start": self.slot.start_at.isoformat(), "service_end": self.slot.end_at.isoformat(),
+                }
+                barrier.wait()
+                return Client().post(reverse("storefront", args=[cottage.slug]), payload).status_code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(2) as pool:
+            a = pool.submit(submit, self.a)
+            b = pool.submit(submit, self.b)
+            self.assertEqual(sorted([a.result(timeout=15), b.result(timeout=15)]), [303, 409])
+        next_slot = Slot(self.sauna, self.slot.end_at, self.slot.end_at + timedelta(hours=1))
+        self.hold(self.c, next_slot)
+        overlapping = Slot(self.sauna, next_slot.start_at - timedelta(minutes=1), next_slot.end_at)
+        result = evaluate_booking_request(cottage=self.c, check_in=self.day, check_out=self.out, services=(overlapping,))
+        self.assertEqual(result.status, "INFEASIBLE")
+
+    def test_expiry_releases_both_slots_and_confirmed_exclusion_holds_in_postgres(self):
+        booking = self.hold(self.a)
+        Booking.objects.filter(pk=booking.pk).update(hold_expires_at=timezone.now() - timedelta(seconds=1))
+        booking.resource_reservations.update(hold_expires_at=timezone.now() - timedelta(seconds=1))
+        call_command("expire_resource_holds", verbosity=0)
+        self.assertEqual(booking.resource_reservations.filter(status="expired").count(), 2)
+        with self.assertRaises(BookingRejected):
+            confirm_prepayment(self.owner.pk, booking.reference, 1000)
+        valid = self.hold(self.b)
+        confirm_prepayment(self.owner.pk, valid.reference, 1000)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            ResourceReservation.objects.create(
+                resource=self.sauna, start_at=self.slot.start_at, end_at=self.slot.end_at,
+                status="confirmed", source="maintenance",
+            )
+
+    def test_capacity_and_readiness_use_actual_minutes(self):
+        room = cottage_resource(self.a)
+        room.guest_capacity = 8
+        room.save(update_fields=["guest_capacity"])
+        base = dict(cottage=self.a, check_in=self.day, check_out=self.out)
+        self.assertIn("CAPACITY_TOO_LOW", dict(evaluate_booking_request(**base, guest_count=10).reasons))
+        feasible = evaluate_booking_request(**base, guest_count=8)
+        self.assertEqual((feasible.status, feasible.slack_minutes), ("FEASIBLE", 25))
+        late = evaluate_booking_request(**base, cleaning_start=local_time(self.day, 12) + timedelta(minutes=35))
+        self.assertEqual((late.status, late.slack_minutes), ("AT_RISK", -10))
+        self.assertIn("PREPARATION_CONFLICT", dict(late.reasons))
+
+    def test_preview_and_simulation_are_read_only_and_scoped(self):
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("owner_add_booking"), {
+            "action": "evaluate", "cottage": self.a.pk, "source": "phone",
+            "check_in": self.day.isoformat(), "check_out": self.out.isoformat(),
+            "guest_name": "Демо", "guest_phone": "+0000000000", "request_key": uuid4(),
+            "service_resource": self.sauna.pk, "service_start": self.slot.start_at.isoformat(),
+            "service_end": self.slot.end_at.isoformat(),
+        })
+        self.assertContains(response, "FEASIBLE")
+        self.assertFalse(Booking.objects.exists())
+        booking = self.hold(self.a)
+        counts = (Booking.objects.count(), ResourceReservation.objects.count(), Promise.objects.count(),
+                  TelegramNotice.objects.count())
+        response = self.client.post(reverse("owner_simulation"), {"sauna": self.sauna.pk})
+        self.assertContains(response, "RESOURCE_UNAVAILABLE")
+        self.assertContains(response, self.backup.name)
+        self.sauna.refresh_from_db()
+        booking.refresh_from_db()
+        self.assertTrue(self.sauna.is_active)
+        self.assertEqual(booking.status, Booking.Status.HOLD)
+        self.assertEqual(counts, (Booking.objects.count(), ResourceReservation.objects.count(),
+                                  Promise.objects.count(), TelegramNotice.objects.count()))
+        outsider = get_user_model().objects.create_user(username="other")
+        external_org = Organization.objects.create(name="Другой владелец", slug="outside")
+        Membership.objects.create(organization=external_org, user=outsider, role=Membership.Role.OWNER)
+        self.client.force_login(outsider)
+        self.assertEqual(self.client.get(reverse("owner_booking_promises", args=[booking.reference])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("owner_resource_edit", args=[self.sauna.pk])).status_code, 404)
+        self.assertEqual(self.client.post(reverse("owner_simulation"), {"sauna": self.sauna.pk}).status_code, 400)
+
+    def test_maintenance_blocks_services_and_reopening_releases_the_slot(self):
+        self.client.force_login(self.owner)
+        resource_page = reverse("owner_resource_edit", args=[self.sauna.pk])
+        closed = self.client.post(resource_page, {
+            "action": "maintenance", "start_at": self.slot.start_at.isoformat(),
+            "end_at": self.slot.end_at.isoformat(),
+        })
+        self.assertEqual(closed.status_code, 302)
+        closure = ResourceReservation.objects.get(source="maintenance")
+        with self.assertRaises(BookingRejected):
+            self.hold(self.a)
+        self.assertEqual(self.client.post(reverse("owner_reopen_resource_slot", args=[
+            self.sauna.pk, closure.pk,
+        ])).status_code, 302)
+        self.hold(self.a)
+
+
+class PromiseBackfillTests(TransactionTestCase):
+    def test_existing_booking_and_block_survive_upgrade(self):
+        before = [("bookings", "0007_bookingpayment")]
+        after = [("bookings", "0009_backfill_cottage_resources")]
+        executor = MigrationExecutor(connection)
+        executor.migrate(before)
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(after))
+        legacy = executor.loader.project_state(before).apps
+        org = legacy.get_model("bookings", "Organization").objects.create(name="Legacy", slug="legacy")
+        cottage = legacy.get_model("bookings", "Cottage").objects.create(
+            organization=org, name="Legacy", slug="legacy", location="Demo", weekday_price=100, weekend_price=100,
+        )
+        start = timezone.localdate() + timedelta(days=1)
+        booking = legacy.get_model("bookings", "Booking").objects.create(
+            cottage=cottage, check_in=start, check_out=start + timedelta(days=1),
+            guest_name="Legacy", guest_phone="+0000000000", request_key=uuid4(), total_price=100,
+            prepayment_amount=25, hold_expires_at=timezone.now(), status="confirmed",
+        )
+        legacy.get_model("bookings", "CottageBlock").objects.create(
+            cottage=cottage, reason="maintenance", check_in=start + timedelta(days=1),
+            check_out=start + timedelta(days=2),
+        )
+        MigrationExecutor(connection).migrate(after)
+        current = Booking.objects.get(pk=booking.pk)
+        self.assertEqual((current.prepayment_amount, current.total_price, current.reference),
+                         (25, 100, booking.reference))
+        self.assertEqual(current.promises.count(), 2)
+        self.assertEqual(ResourceReservation.objects.filter(
+            resource__cottage_id=cottage.pk, status="confirmed",
+        ).count(), 2)

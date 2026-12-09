@@ -16,11 +16,15 @@
         <div><dt>Статус</dt><dd>{% if booking.hold_expired %}Резерв истёк{% else %}{{ booking.get_status_display }}{% endif %}</dd></div>
         <div><dt>Телефон</dt><dd><a href="tel:{{ booking.guest_phone }}">{{ booking.guest_phone }}</a></dd></div>
         <div><dt>Источник</dt><dd>{{ booking.get_source_display }}</dd></div>
+        {% if booking.guest_count %}<div><dt>Гости</dt><dd>{{ booking.guest_count }}</dd></div>{% endif %}
         <div><dt>Стоимость</dt><dd>{{ booking.total_price }} сом</dd></div>
         <div><dt>Предоплата</dt><dd>{% if booking.prepayment_amount is None %}—{% else %}{{ booking.prepayment_amount }} сом{% endif %}</dd></div>
         <div><dt>Всего получено</dt><dd>{{ amount_paid }} сом</dd></div>
         <div><dt>Остаток</dt><dd>{{ amount_due }} сом</dd></div>
       </dl>
+      {% if promise_enabled %}
+        <a class="nav-link" href="{% url 'owner_booking_promises' booking.reference %}">Обещания по брони</a>
+      {% endif %}
       {% if amount_due > 0 and booking.status == "confirmed" or amount_due > 0 and booking.status == "completed" %}
         <a class="nav-link" href="{% url 'owner_add_payment' booking.reference %}">Внести доплату</a>
       {% endif %}
