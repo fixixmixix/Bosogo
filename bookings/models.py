@@ -427,6 +427,19 @@ class IncidentImpact(models.Model):
         ]
 
 
+class IncidentRecovery(models.Model):
+    incident = models.ForeignKey(Incident, on_delete=models.PROTECT, related_name="recoveries")
+    original = models.OneToOneField(
+        ResourceReservation, on_delete=models.PROTECT, related_name="recovery_from",
+    )
+    replacement = models.OneToOneField(
+        ResourceReservation, on_delete=models.PROTECT, related_name="recovery_to",
+    )
+    consent_note = models.CharField(max_length=300)
+    applied_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    applied_at = models.DateTimeField(auto_now_add=True)
+
+
 class BookingDateChange(models.Model):
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="date_changes")
     changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)

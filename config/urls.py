@@ -28,6 +28,8 @@ urlpatterns = [
     path("owner/incidents/photo/<str:token>/", dashboard.incident_photo, name="owner_incident_photo"),
     path("owner/incidents/", incident_views.incidents, name="owner_incidents"),
     path("owner/incidents/<int:incident_id>/", incident_views.detail, name="owner_incident"),
+    path("owner/incidents/<int:incident_id>/reservations/<int:reservation_id>/recover/", incident_views.recover,
+         name="owner_recover_incident"),
     path("owner/incidents/<int:incident_id>/resolve/", incident_views.resolve, name="owner_resolve_incident"),
     path("owner/statistics/", dashboard.statistics, name="owner_statistics"),
     path("owner/resources/", promise_views.resources, name="owner_resources"),

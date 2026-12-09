@@ -1,0 +1,32 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Замена услуги · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap receipt">
+  <a class="nav-link" href="{% url 'owner_incident' incident.pk %}">← К инциденту</a>
+  <section class="booking-panel">
+    <h1>Замена услуги</h1>
+    <p class="intro">{{ original.booking.cottage.name }} · {{ original.resource.name }} · {{ original.start_at|date:"j E H:i" }}–{{ original.end_at|date:"H:i" }}</p>
+    {% if form.errors %}
+      <div class="form-notice" role="alert">{{ form.non_field_errors }}{{ form.choice.errors }}{{ form.approved.errors }}{{ form.consent_note.errors }}</div>
+    {% endif %}
+    {% if options %}
+      <form class="owner-form manual-form" method="post">
+        {% csrf_token %}
+        <fieldset>
+          <legend>Свободные варианты · время по Бишкеку</legend>
+          {% for slot, token in options %}
+            <label class="field"><span><input type="radio" name="choice" value="{{ token }}" required> {{ slot.resource.name }} · {{ slot.start_at|date:"j E H:i" }}–{{ slot.end_at|date:"H:i" }}</span></label>
+          {% endfor %}
+        </fieldset>
+        <p class="hint">Свяжитесь с гостем до применения. Стоимость брони и записи об оплате сохранятся.</p>
+        <div class="field">{{ form.consent_note.label_tag }}{{ form.consent_note }}</div>
+        <label>{{ form.approved }} {{ form.approved.label }}</label>
+        <button class="button" type="submit">Применить согласованную замену</button>
+      </form>
+    {% else %}
+      <p class="intro">Для этой брони сейчас нет свободной замены.</p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}
