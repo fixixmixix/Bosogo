@@ -1,0 +1,198 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)]
+    [string]$PreviousRef,
+    [string]$CandidateRef = 'HEAD'
+)
+
+$ErrorActionPreference = 'Stop'
+$repository = Split-Path -Parent $PSScriptRoot
+$previous = & git -C $repository rev-parse --verify --end-of-options "$PreviousRef^{commit}"
+if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the previous commit.' }
+$candidate = & git -C $repository rev-parse --verify --end-of-options "$CandidateRef^{commit}"
+if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the candidate commit.' }
+if ($previous -eq $candidate) { throw 'Choose different previous and candidate commits.' }
+
+$project = 'bosogo-release-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+$tempRoot = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path
+$scratch = Join-Path $tempRoot $project
+$previousImage = "${project}:previous"
+$candidateImage = "${project}:candidate"
+$composeFile = Join-Path $scratch 'compose.yaml'
+$compose = @('compose', '--project-name', $project, '--project-directory', $scratch, '--file', $composeFile)
+$priorImageOverride = [Environment]::GetEnvironmentVariable('BOSOGO_REHEARSAL_IMAGE', 'Process')
+$stackCreated = $false
+$scratchCreated = $false
+$images = @()
+
+function Invoke-Docker {
+    & docker @args
+    if ($LASTEXITCODE -ne 0) {
+        throw "Docker command failed with exit code $LASTEXITCODE ($($args[0]))."
+    }
+}
+
+function Build-ReleaseImage([string]$Commit, [string]$Variant, [string]$Image) {
+    $archive = Join-Path $scratch "$Variant.zip"
+    $source = Join-Path $scratch $Variant
+    & git -C $repository archive --format=zip "--output=$archive" $Commit
+    if ($LASTEXITCODE -ne 0) { throw "Could not export the $Variant commit." }
+    Expand-Archive -LiteralPath $archive -DestinationPath $source
+    Invoke-Docker build --tag $Image $source
+}
+
+function Test-Release([string]$Phase) {
+    $smoke = @'
+from datetime import timedelta
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
+
+from bookings.models import Booking, Cottage, TelegramNotice
+from bookings.notifications import current_notices
+
+with transaction.atomic():
+    cottage = Cottage.objects.get(slug="chon-kemin")
+    owner = get_user_model().objects.get(username="bosogo-owner")
+    assert Booking.objects.filter(cottage=cottage, status=Booking.Status.CONFIRMED).exists()
+    client = Client(HTTP_HOST="127.0.0.1")
+    client.force_login(owner)
+    assert client.get(reverse("owner_calendar")).status_code == 200
+    guest = Client(HTTP_HOST="127.0.0.1")
+    storefront = reverse("storefront", args=[cottage.slug])
+    assert guest.get(storefront).status_code == 200
+    arrival = timezone.localdate() + timedelta(days=2)
+    request_key = uuid4()
+    receipt = guest.post(storefront, {
+        "check_in": arrival, "check_out": arrival + timedelta(days=1), "request_key": request_key,
+        "guest_name": "Release rehearsal", "guest_phone": "+0000000000",
+    })
+    assert receipt.status_code == 303, receipt.status_code
+    assert guest.get(receipt["Location"]).status_code == 200
+    booking = Booking.objects.get(cottage=cottage, request_key=request_key)
+    response = client.post(reverse("owner_booking", args=[booking.reference]), {"amount": 1000})
+    assert response.status_code == 302, response.status_code
+    booking.refresh_from_db()
+    assert booking.status == Booking.Status.CONFIRMED
+    current_notices(TelegramNotice.objects.all(), timezone.now()).count()
+    transaction.set_rollback(True)
+print("Storefront, HOLD, confirmation, calendar and Telegram outbox OK.")
+'@
+    Write-Host "Checking $Phase"
+    $smoke | & docker @compose exec -T web python manage.py shell
+    if ($LASTEXITCODE -ne 0) { throw "Smoke checks failed at $Phase." }
+}
+
+try {
+    New-Item -ItemType Directory -Path $scratch -ErrorAction Stop | Out-Null
+    $scratchCreated = $true
+    Write-Host "Rehearsal $project. Previous $previous. Candidate $candidate."
+    $postgres = Invoke-Docker compose --project-directory $repository --file (Join-Path $repository 'compose.yaml') config --images db
+    if (@($postgres).Count -ne 1) { throw 'Could not determine the PostgreSQL image.' }
+    @'
+services:
+  db:
+    image: POSTGRES_IMAGE
+    environment:
+      POSTGRES_DB: bosogo
+      POSTGRES_USER: bosogo
+      POSTGRES_PASSWORD: rehearsal-db-password
+    volumes:
+      - rehearsal-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U bosogo -d bosogo"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  web:
+    image: "${BOSOGO_REHEARSAL_IMAGE}"
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: bosogo
+      POSTGRES_USER: bosogo
+      POSTGRES_PASSWORD: rehearsal-db-password
+      DJANGO_SECRET_KEY: rehearsal-secret-for-local-synthetic-data-only
+      DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
+      BOSOGO_DEMO_OWNER_PASSWORD: "LOCAL-ONLY-demo-password-4917"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]
+      interval: 2s
+      timeout: 4s
+      retries: 15
+volumes:
+  rehearsal-data:
+networks:
+  default:
+    internal: true
+'@.Replace('POSTGRES_IMAGE', $postgres) | Set-Content -LiteralPath $composeFile -Encoding UTF8
+    Build-ReleaseImage $previous 'previous' $previousImage
+    $images += $previousImage
+    Build-ReleaseImage $candidate 'candidate' $candidateImage
+    $images += $candidateImage
+
+    $env:BOSOGO_REHEARSAL_IMAGE = $previousImage
+    $stackCreated = $true
+    Invoke-Docker @compose up -d --wait db
+    Invoke-Docker @compose run --rm -T web python manage.py migrate --noinput
+    Invoke-Docker @compose run --rm -T web python manage.py seed_demo
+    Invoke-Docker @compose up -d --wait web
+    Test-Release 'previous image on its schema'
+    $checkBooking = "select count(*)::text || ':' || coalesce(string_agg(reference::text, ',' order by id), '') from bookings_booking"
+    $before = Invoke-Docker @compose exec -T db psql -X -qAt -v ON_ERROR_STOP=1 -U bosogo -d bosogo -c $checkBooking
+
+    $scripts = Join-Path $scratch 'scripts'
+    New-Item -ItemType Directory -Path $scripts | Out-Null
+    $backupScript = Join-Path $scripts 'postgres-backup.ps1'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'postgres-backup.ps1') -Destination $backupScript
+    $dump = Join-Path $scratch 'pre-upgrade.dump'
+    $backup = & $backupScript -Backup -ArchivePath $dump -ProjectName $project
+    $restored = & $backupScript -TestRestore -ArchivePath $dump -ProjectName $project
+    if ($restored.Verification.bookings -lt 1 -or $restored.Verification.bookings -ne [int]($before -split ':')[0]) {
+        throw 'The restored booking count differs from the pre-upgrade database.'
+    }
+
+    $env:BOSOGO_REHEARSAL_IMAGE = $candidateImage
+    Invoke-Docker @compose run --rm -T web python manage.py migrate --noinput
+    Invoke-Docker @compose run --rm -T web python manage.py migrate --check
+    Invoke-Docker @compose up -d --wait --force-recreate --no-deps web
+    Test-Release 'candidate image on the upgraded schema'
+
+    $env:BOSOGO_REHEARSAL_IMAGE = $previousImage
+    Invoke-Docker @compose up -d --wait --force-recreate --no-deps web
+    Test-Release 'previous image after rollback, with the upgraded schema'
+    $after = Invoke-Docker @compose exec -T db psql -X -qAt -v ON_ERROR_STOP=1 -U bosogo -d bosogo -c $checkBooking
+    if ($after -ne $before) { throw 'The baseline booking IDs changed during the rehearsal.' }
+
+    [pscustomobject]@{
+        PreviousSha = $previous
+        CandidateSha = $candidate
+        BackupSha256 = $backup.SHA256
+        RestoredBookings = $restored.Verification.bookings
+        RestoreSeconds = $restored.RestoreSeconds
+        RollbackReadWrite = 'passed'
+    }
+}
+finally {
+    if ($stackCreated) {
+        & docker @compose down --volumes --remove-orphans
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Could not remove rehearsal project $project." }
+    }
+    if ($images) {
+        & docker image rm @images | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Could not remove all rehearsal image tags for $project." }
+    }
+    [Environment]::SetEnvironmentVariable('BOSOGO_REHEARSAL_IMAGE', $priorImageOverride, 'Process')
+    if ($scratchCreated -and (Test-Path -LiteralPath $scratch -PathType Container)) {
+        $resolved = (Resolve-Path -LiteralPath $scratch).Path
+        if ($resolved -eq (Join-Path $tempRoot $project)) {
+            Remove-Item -LiteralPath $resolved -Recurse
+        }
+    }
+}
