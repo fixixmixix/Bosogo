@@ -37,7 +37,10 @@
               {% with recovery=impact.reservation.recovery_from %}
                 {% if recovery %}
                   <small>Заменён на {{ recovery.replacement.resource.name }} · {{ recovery.replacement.start_at|date:"j E H:i" }}–{{ recovery.replacement.end_at|date:"H:i" }}</small>
-                  <small>Согласие гостя: {{ recovery.consent_note }} · {{ recovery.applied_by.get_username|default:"Пользователь удалён" }} · {{ recovery.applied_at|date:"j E H:i" }}</small>
+                  <small>Согласие гостя: {{ recovery.consent_note }}{% if recovery.offer %} {{ recovery.offer.accepted_at|date:"j E H:i" }}{% endif %} · {{ recovery.applied_by.get_username|default:"Пользователь удалён" }} · {{ recovery.applied_at|date:"j E H:i" }}</small>
+                  {% if recovery.offer %}
+                    <a class="nav-link" href="{% url 'owner_recover_incident' incident.pk impact.reservation.pk %}">История предложений</a>
+                  {% endif %}
                 {% elif not incident.resolved_at and impact.reservation.status == "confirmed" and impact.reservation.booking.status == "confirmed" %}
                   {% if incident.resource.kind == "sauna" or incident.resource.kind == "transport" %}
                     <a class="nav-link" href="{% url 'owner_recover_incident' incident.pk impact.reservation.pk %}">Подобрать замену</a>

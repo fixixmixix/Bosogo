@@ -11,11 +11,13 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .models import Booking, Incident, Membership, Promise, Resource, ResourceReservation
+from .models import Booking, Incident, Membership, Promise, RecoveryOffer, Resource, ResourceReservation
+from .passport import passport_link
 from .promise_views import resource_scope
 from .resource_incidents import (
     apply_outage_replacement, outage_replacements, owner_incidents, report_outage, resolve_outage,
 )
+from .recovery_offers import apply_accepted_offer, available_offers, publish_offer
 from .services import BookingRejected
 
 
@@ -76,7 +78,7 @@ def detail(request, incident_id):
     )
     impacts = incident.impacts.select_related(
         "reservation__booking__cottage", "reservation__recovery_from__replacement__resource",
-        "reservation__recovery_from__applied_by", "promise",
+        "reservation__recovery_from__applied_by", "reservation__recovery_from__offer", "promise",
     ).order_by("reservation__booking_id", "reservation__start_at", "promise_id", "pk")
     return render(request, "bookings/owner_incident.html", {
         "incident": incident, "page": Paginator(impacts, 40).get_page(request.GET.get("page")),
@@ -86,8 +88,11 @@ def detail(request, incident_id):
 RECOVERY_SALT = "bookings.incident-replacement"
 
 
-class RecoveryForm(forms.Form):
+class SlotSelectionForm(forms.Form):
     choice = forms.CharField(max_length=500, widget=forms.HiddenInput())
+
+
+class RecoveryForm(SlotSelectionForm):
     consent_note = forms.CharField(
         label="Как получено согласие гостя", max_length=300, widget=forms.Textarea(attrs={"rows": 3}),
     )
@@ -109,35 +114,51 @@ def recover(request, incident_id, reservation_id):
         pk=reservation_id, pk__in=incident.impacts.values("reservation_id"),
         booking__cottage__organization_id=incident.resource.organization_id,
     )
-    form = RecoveryForm(request.POST if request.method == "POST" else None, label_suffix="")
+    action = request.POST.get("action") if request.method == "POST" else None
+    data = request.POST if request.method == "POST" else None
+    form = RecoveryForm(data if action not in ("propose", "apply_offer") else None, label_suffix="")
+    selection = SlotSelectionForm(data)
+    error_message = ""
     status = 200
     if request.method == "POST":
         status = 400
-        if form.is_valid():
-            try:
+        try:
+            if action == "apply_offer":
+                offer_id = int(request.POST.get("offer_id", ""))
+                if not 0 < offer_id <= 2**63 - 1:
+                    raise ValueError
+                apply_accepted_offer(request.user.pk, incident_id, original, offer_id)
+                return redirect("owner_incident", incident_id=incident_id)
+            if action == "propose" and not passport_link(request, original.booking):
+                raise BookingRejected("Для этой брони гостевой паспорт недоступен.")
+            submitted = selection if action == "propose" else form
+            if submitted.is_valid():
                 incident_key, reservation_key, resource_id, start, end = signing.loads(
-                    form.cleaned_data["choice"], salt=RECOVERY_SALT, max_age=1800,
+                    submitted.cleaned_data["choice"], salt=RECOVERY_SALT, max_age=1800,
                 )
                 if (incident_key, reservation_key) != (incident_id, reservation_id):
                     raise signing.BadSignature
+                slot = {"resource_id": resource_id, "start": datetime.fromisoformat(start), "end": datetime.fromisoformat(end)}
+                if action == "propose":
+                    publish_offer(request.user.pk, incident_id, original, **slot)
+                    return redirect("owner_recover_incident", incident_id=incident_id, reservation_id=reservation_id)
                 apply_outage_replacement(
-                    request.user.pk, incident_id, reservation_id, resource_id=resource_id,
-                    start=datetime.fromisoformat(start), end=datetime.fromisoformat(end),
-                    consent_note=form.cleaned_data["consent_note"],
+                    request.user.pk, incident_id, reservation_id, **slot, consent_note=form.cleaned_data["consent_note"],
                 )
-            except (signing.BadSignature, TypeError, ValueError):
-                form.add_error(None, "Откройте список вариантов заново и выберите замену.")
-            except (Incident.DoesNotExist, ResourceReservation.DoesNotExist, Booking.DoesNotExist,
-                    Membership.DoesNotExist) as error:
-                raise Http404 from error
-            except Promise.DoesNotExist:
-                form.add_error(None, "Услуга изменилась. Откройте карточку брони.")
-                status = 409
-            except BookingRejected as error:
-                form.add_error(None, str(error))
-                status = 409
-            else:
                 return redirect("owner_incident", incident_id=incident_id)
+            if action == "propose":
+                error_message = "Выберите слот, который хотите предложить гостю."
+        except (signing.BadSignature, TypeError, ValueError):
+            error_message = "Откройте список вариантов заново и выберите замену."
+        except (Incident.DoesNotExist, ResourceReservation.DoesNotExist, Booking.DoesNotExist,
+                Membership.DoesNotExist, RecoveryOffer.DoesNotExist) as error:
+            raise Http404 from error
+        except Promise.DoesNotExist:
+            error_message = "Услуга изменилась. Откройте карточку брони."
+            status = 409
+        except BookingRejected as error:
+            error_message = str(error)
+            status = 409
     options = [
         (slot, signing.dumps(
             [incident_id, reservation_id, slot.resource.pk, slot.start_at.isoformat(), slot.end_at.isoformat()],
@@ -145,8 +166,15 @@ def recover(request, incident_id, reservation_id):
         ))
         for slot in outage_replacements(incident, original, timezone.now())
     ]
+    now = timezone.now()
+    offer_history = RecoveryOffer.objects.filter(incident=incident, original=original).select_related(
+        "target", "recovery",
+    ).order_by("-pk")
     return render(request, "bookings/owner_incident_recovery.html", {
-        "incident": incident, "original": original, "options": options, "form": form,
+        "incident": incident, "original": original, "options": options, "form": form, "error_message": error_message,
+        "passport_url": passport_link(request, original.booking),
+        "current_offer": available_offers(offer_history, now).first(),
+        "offer_history": offer_history[:10],
     }, status=status)
 
 

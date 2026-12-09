@@ -4,14 +4,16 @@ from uuid import UUID
 from django.conf import settings
 from django.core import signing
 from django.http import Http404
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_safe
+from django.views.decorators.http import require_http_methods
 
-from .models import Booking, Resource, ResourceReservation
+from .models import Booking, RecoveryOffer, Resource, ResourceReservation
 from .readiness import assess, can_check, latest_cottage_incident, preparation, with_latest_evidence
+from .recovery_offers import accept_offer, available_offers
+from .services import BookingRejected
 
 
 PASSPORT_SALT = "bookings.guest-passport"
@@ -34,7 +36,7 @@ def passport_link(request, booking):
 
 
 @never_cache
-@require_safe
+@require_http_methods(["GET", "HEAD", "POST"])
 def guest_passport(request, token):
     if not settings.BOSOGO_PROMISE_ENGINE_ENABLED or len(token) > 160:
         raise Http404
@@ -47,6 +49,24 @@ def guest_passport(request, token):
     if not passport_available(booking, now):
         raise Http404
 
+    error_message = ""
+    status = 200
+    if request.method == "POST":
+        try:
+            offer_id = int(request.POST.get("offer_id", ""))
+            if not 0 < offer_id <= 2**63 - 1:
+                raise ValueError
+            accept_offer(booking.pk, offer_id)
+        except (TypeError, ValueError, RecoveryOffer.DoesNotExist, Booking.DoesNotExist, BookingRejected):
+            error_message = "Предложение больше недоступно. Свяжитесь с владельцем."
+            status = 409
+        else:
+            response = redirect("guest_passport", token=token)
+            response.status_code = 303
+            response["Referrer-Policy"] = "no-referrer"
+            return response
+
+    offers = RecoveryOffer.objects.filter(original__booking=booking).select_related("target", "original__resource")
     services = booking.resource_reservations.filter(
         status=ResourceReservation.Status.CONFIRMED,
         resource__kind__in=(Resource.Kind.SAUNA, Resource.Kind.TRANSPORT),
@@ -61,11 +81,14 @@ def guest_passport(request, token):
         "check_in": booking.check_in,
         "check_out": booking.check_out,
         "services": services,
+        "offers": available_offers(offers, now).order_by("start_at", "pk"),
+        "applied_offers": offers.filter(recovery__isnull=False).order_by("-recovery__applied_at"),
+        "error_message": error_message,
         "readiness": [
             (promise.get_kind_display(), assess(promise, prep, incident_at, now)[0])
             for promise in promises
         ],
-    })
+    }, status=status)
     response["Referrer-Policy"] = "no-referrer"
     response["X-Robots-Tag"] = "noindex, nofollow"
     return response

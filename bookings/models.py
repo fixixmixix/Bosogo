@@ -427,7 +427,30 @@ class IncidentImpact(models.Model):
         ]
 
 
+class RecoveryOffer(models.Model):
+    incident = models.ForeignKey(Incident, on_delete=models.CASCADE, related_name="recovery_offers")
+    original = models.ForeignKey(ResourceReservation, on_delete=models.CASCADE, related_name="recovery_offers")
+    target = models.ForeignKey(Resource, on_delete=models.PROTECT)
+    promise = models.ForeignKey(Promise, on_delete=models.CASCADE)
+    promise_version = models.PositiveIntegerField()
+    start_at = models.DateTimeField()
+    end_at = models.DateTimeField()
+    offered_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    superseded_at = models.DateTimeField(null=True, blank=True)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["original"], condition=Q(superseded_at__isnull=True), name="one_current_recovery_offer",
+            ),
+        ]
+
+
 class IncidentRecovery(models.Model):
+    offer = models.OneToOneField(RecoveryOffer, null=True, blank=True, on_delete=models.PROTECT, related_name="recovery")
     incident = models.ForeignKey(Incident, on_delete=models.PROTECT, related_name="recoveries")
     original = models.OneToOneField(
         ResourceReservation, on_delete=models.PROTECT, related_name="recovery_from",
