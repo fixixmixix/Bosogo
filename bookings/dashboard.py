@@ -16,10 +16,13 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .exports import BOOKING_COLUMNS, PAYMENT_COLUMNS, booking_rows, csv_response, payment_rows, report_rows
+from .exports import (
+    BOOKING_COLUMNS, DEPOSIT_COLUMNS, PAYMENT_COLUMNS, booking_rows, csv_response, deposit_rows,
+    payment_rows, report_rows,
+)
 from .forms import (
     BookingPaymentForm, CottageBlockForm, CottageCreateForm, CottageSettingsForm, DateChangeForm,
-    LateTransferForm,
+    DepositMovementForm, LateTransferForm,
     ManualBookingForm, ReportPeriodForm, StorefrontBookingForm,
 )
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
@@ -43,6 +46,7 @@ from .services import (
     management_memberships,
     record_booking_payment,
     record_checkout,
+    record_deposit_movement,
     record_late_transfer,
     reopen_dates,
     reschedule_booking,
@@ -112,6 +116,8 @@ def download_owner_export(request, organization_id, report):
         return csv_response(f"bosogo-{organization_id}-bookings.csv", BOOKING_COLUMNS, booking_rows(bookings))
     if report == "payments":
         return csv_response(f"bosogo-{organization_id}-payments.csv", PAYMENT_COLUMNS, payment_rows(bookings))
+    if report == "deposits":
+        return csv_response(f"bosogo-{organization_id}-deposits.csv", DEPOSIT_COLUMNS, deposit_rows(bookings))
     raise Http404
 
 
@@ -405,6 +411,8 @@ def booking_detail(request, reference):
             "today": timezone.localdate(),
             "amount_paid": amount_paid,
             "amount_due": booking.total_price - amount_paid,
+            "deposit_balance": booking.deposit_balance,
+            "deposit_movements": booking.deposit_movements.select_related("recorded_by").order_by("-recorded_at", "-pk"),
             "payments": booking.payments.select_related("recorded_by").order_by("-recorded_at", "-pk"),
             "date_changes": booking.date_changes.select_related("changed_by").order_by("-changed_at", "-pk"),
         },
@@ -493,6 +501,38 @@ def add_payment(request, reference):
     eligible = booking.status in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED) and amount_due > 0
     return render(request, "bookings/owner_add_payment.html", {
         "booking": booking, "form": form, "amount_due": amount_due, "eligible": eligible,
+    }, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def add_deposit_movement(request, reference):
+    booking = get_object_or_404(
+        managed_bookings(request.user.pk).select_related("cottage"), reference=reference,
+    )
+    form = DepositMovementForm(
+        request.POST if request.method == "POST" else None,
+        initial={"request_key": uuid.uuid4()}, label_suffix="",
+    )
+    status = 200
+    if request.method == "POST":
+        status = 400
+        if form.is_valid():
+            try:
+                record_deposit_movement(request.user.pk, reference, **form.cleaned_data)
+            except Booking.DoesNotExist as error:
+                raise Http404 from error
+            except BookingRejected as error:
+                form.add_error(None, str(error))
+                status = 409
+            else:
+                messages.success(request, "Операция по залогу сохранена.")
+                return redirect("owner_booking", reference=reference)
+    balance = booking.deposit_balance
+    return render(request, "bookings/owner_deposit_movement.html", {
+        "booking": booking, "form": form, "deposit_balance": balance,
+        "eligible": booking.status == Booking.Status.CONFIRMED or balance > 0,
     }, status=status)
 
 

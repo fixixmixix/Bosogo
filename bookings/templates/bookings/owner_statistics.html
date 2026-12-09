@@ -74,6 +74,14 @@
     <p class="hint">Поступления и возвраты учитываются по дате операции. Остаток рассчитан на сегодня по подтверждённым и завершённым броням с заездом в выбранном периоде.</p>
   </section>
   <section class="booking-panel owner-form">
+    <h2>Залоги</h2>
+    <dl class="receipt-details">
+      {% for label, amount in deposits %}
+        <div><dt>{{ label }}</dt><dd>{{ amount }} сом</dd></div>
+      {% endfor %}
+    </dl>
+  </section>
+  <section class="booking-panel owner-form">
     <h2>Задержки уборки</h2>
     <dl class="receipt-details">
       <div><dt>Открыты дольше 24 часов</dt><dd>{{ cleaning_delay.overdue }}</dd></div>

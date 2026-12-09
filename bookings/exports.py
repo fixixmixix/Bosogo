@@ -4,7 +4,7 @@ from heapq import merge
 from django.db.models import Sum
 from django.http import StreamingHttpResponse
 
-from .models import BookingPayment, LateTransfer
+from .models import BookingDepositMovement, BookingPayment, LateTransfer
 
 
 BOOKING_COLUMNS = (
@@ -13,6 +13,11 @@ BOOKING_COLUMNS = (
 )
 PAYMENT_COLUMNS = (
     "Дата UTC", "Бронь", "Зачтено в бронь", "Объект", "Операция", "Способ", "Сумма, сом",
+)
+
+
+DEPOSIT_COLUMNS = (
+    "Дата UTC", "Бронь", "Объект", "Операция", "Сумма, сом", "Комментарий", "Записал",
 )
 
 
@@ -93,6 +98,18 @@ def payment_rows(bookings):
     )
 
 
+def deposit_rows(bookings):
+    movements = BookingDepositMovement.objects.filter(booking__in=bookings).select_related(
+        "booking__cottage", "recorded_by",
+    ).order_by("recorded_at", "pk")
+    for movement in movements.iterator():
+        yield (
+            movement.recorded_at.isoformat(), str(movement.booking.reference), movement.booking.cottage.name,
+            movement.get_kind_display(), movement.amount, movement.note,
+            movement.recorded_by.get_username() if movement.recorded_by else "",
+        )
+
+
 def report_rows(report, include_demo):
     start, end = report["period"]
     yield "Период", "Начало", start.isoformat()
@@ -116,5 +133,7 @@ def report_rows(report, include_demo):
     yield "Касса", "Получено до вычета возвратов", report["receipts"]["total"]
     for label, amount in report["cash_totals"]:
         yield "Касса", label, amount
+    for label, amount in report["deposits"]:
+        yield "Залоги", label, amount
     yield "Уборка", "Открыты дольше 24 часов", report["cleaning_delay"]["overdue"]
     yield "Уборка", "Завершены позже 24 часов", report["cleaning_delay"]["completed_late"]

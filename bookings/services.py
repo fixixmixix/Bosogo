@@ -6,7 +6,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from .models import (
-    Booking, BookingDateChange, BookingPayment, CleaningTask, Cottage, CottageBlock, Membership,
+    Booking, BookingDateChange, BookingDepositMovement, BookingPayment, CleaningTask, Cottage, CottageBlock, Membership,
     LateTransfer, ProductEvent, TelegramNotice,
 )
 
@@ -283,6 +283,28 @@ def record_booking_payment(user_id, reference, *, amount, method, request_key):
 
 
 @transaction.atomic
+def record_deposit_movement(user_id, reference, *, kind, amount, note, request_key):
+    _, booking = lock_managed_booking(user_id, reference)
+    previous = booking.deposit_movements.filter(request_key=request_key).first()
+    if previous:
+        if (previous.kind, previous.amount, previous.note) == (kind, amount, note):
+            return previous
+        raise BookingRejected("Эта операция уже записана. Откройте новую форму.")
+    if kind not in BookingDepositMovement.Kind.values or not 0 < amount <= 2**63 - 1 or len(note) > 250:
+        raise BookingRejected("Проверьте вид операции и сумму.")
+    if kind == BookingDepositMovement.Kind.RETAINED and not note.strip():
+        raise BookingRejected("Укажите причину удержания.")
+    if kind == BookingDepositMovement.Kind.RECEIVED:
+        if booking.status != Booking.Status.CONFIRMED:
+            raise BookingRejected("Принять залог можно по подтверждённой брони.")
+    elif amount > booking.deposit_balance:
+        raise BookingRejected("Сумма превышает остаток залога.")
+    return booking.deposit_movements.create(
+        request_key=request_key, kind=kind, amount=amount, note=note, recorded_by_id=user_id,
+    )
+
+
+@transaction.atomic
 def record_late_transfer(user_id, reference, *, amount, reason):
     _, booking = lock_managed_booking(user_id, reference)
     if not booking.hold_expired:
@@ -351,7 +373,7 @@ def anonymize_booking_guest(user_id, reference):
     if booking.guest_anonymized_at:
         return
     if not booking.can_anonymize_guest:
-        raise BookingRejected("Сначала закройте бронь и завершите открытые операции по ней.")
+        raise BookingRejected("Сначала закройте бронь, уборку и открытые операции по оплате и залогу.")
     booking.guest_name = "Гость (контакты удалены)"
     booking.guest_phone = ""
     booking.guest_anonymized_at = timezone.now()

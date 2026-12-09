@@ -5,7 +5,7 @@ from django.db.models import BigIntegerField, Count, F, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from .models import Booking, BookingPayment, CleaningTask, CottageBlock, LateTransfer, ProductEvent
+from .models import Booking, BookingDepositMovement, BookingPayment, CleaningTask, CottageBlock, LateTransfer, ProductEvent
 
 
 PILOT_PERIOD = timedelta(days=30)
@@ -122,6 +122,13 @@ def pilot_report(cottages, *, date_from=None, date_to=None):
         field: prepayments[field] + supplements[field] + late_transfers[field] for field in ("count", "total")
     }
 
+    movements = BookingDepositMovement.objects.filter(booking__in=bookings)
+    period_deposits = dict(movements.filter(recorded_at__range=period).values_list("kind").annotate(
+        total=Sum("amount"),
+    ))
+    deposit_balance = movements.filter(recorded_at__lte=period[1]).aggregate(
+        total=Sum(BookingDepositMovement.balance_delta(), default=0),
+    )["total"]
     cleaning = CleaningTask.objects.filter(
         booking__in=bookings, created_at__range=period,
     ).aggregate(
@@ -134,6 +141,12 @@ def pilot_report(cottages, *, date_from=None, date_to=None):
         "receipts": receipts,
         "cleaning_delay": cleaning,
         "occupancy": occupancy_report(cottages, bookings, night_start, night_end),
+        "deposits": [
+            ("Получено", period_deposits.get(BookingDepositMovement.Kind.RECEIVED, 0)),
+            ("Возвращено", period_deposits.get(BookingDepositMovement.Kind.REFUNDED, 0)),
+            ("Удержано", period_deposits.get(BookingDepositMovement.Kind.RETAINED, 0)),
+            ("Остаток залогов на конец периода", deposit_balance),
+        ],
         "cash_totals": [
             ("Записанные возвраты", refunded),
             ("Поступления за вычетом записанных возвратов", receipts["total"] - refunded),

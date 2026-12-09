@@ -539,6 +539,61 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(future.status, Booking.Status.CONFIRMED)
         self.assertFalse(CleaningTask.objects.exists())
 
+    def test_deposit_operations_reconcile_in_report_and_do_not_pay_for_stay(self):
+        booking = self.booking(status=Booking.Status.CONFIRMED)
+        booking.prepayment_amount = 1000
+        booking.prepaid_at = timezone.now()
+        booking.save(update_fields=["prepayment_amount", "prepaid_at"])
+        url = reverse("owner_add_deposit_movement", args=[booking.reference])
+        deposit = {"kind": "received", "amount": 3000, "note": "", "request_key": uuid4()}
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url, deposit).status_code, 404)
+        self.client.force_login(self.owner)
+        detail = reverse("owner_booking", args=[booking.reference])
+        self.assertContains(self.client.get(detail), "Записать операцию по залогу")
+        self.assertRedirects(self.client.post(url, deposit), detail)
+        self.assertRedirects(self.client.post(url, deposit), detail)
+        self.assertEqual(booking.deposit_movements.count(), 1)
+        booking.deposit_movements.update(recorded_at=timezone.now() - timedelta(days=1))
+        self.assertEqual(booking.amount_due, 5500)
+        self.assertEqual(booking.deposit_balance, 3000)
+
+        self.assertEqual(self.client.post(self.action(booking, "checkout")).status_code, 302)
+        self.assertEqual(self.client.post(self.action(booking, "cleaned")).status_code, 302)
+        refund = {**deposit, "kind": "refunded", "request_key": uuid4()}
+        self.assertEqual(self.client.post(url, {**refund, "amount": 3001}).status_code, 409)
+        retain = {**deposit, "kind": "retained", "amount": 700, "request_key": uuid4()}
+        self.assertEqual(self.client.post(url, retain).status_code, 400)
+        self.assertRedirects(self.client.post(url, {**retain, "note": "Повреждён замок"}), detail)
+        self.assertRedirects(self.client.post(url, {**refund, "amount": 1000}), detail)
+        self.assertEqual(booking.deposit_balance, 1300)
+        self.assertEqual(booking.amount_due, 5500)
+        self.assertContains(self.client.get(detail), "Повреждён замок")
+        anonymize = reverse("owner_anonymize_guest", args=[booking.reference])
+        self.assertEqual(self.client.post(anonymize, {"confirmed": "yes"}).status_code, 409)
+
+        today = timezone.localdate()
+        period = {"date_from": today, "date_to": today}
+        statistics = reverse("owner_statistics")
+        report = self.client.get(statistics, period)
+        self.assertEqual(report.context["receipts"], {"count": 1, "total": 1000})
+        self.assertEqual([amount for _, amount in report.context["deposits"]], [0, 1000, 700, 1300])
+        response = self.client.get(statistics, {**period, "format": "csv"})
+        rows = list(csv.DictReader(StringIO(b"".join(response.streaming_content).decode("utf-8-sig"))))
+        self.assertEqual([int(row["Значение"]) for row in rows if row["Раздел"] == "Залоги"],
+                         [0, 1000, 700, 1300])
+        export = reverse("owner_download_export", args=[self.cottage.organization_id, "deposits"])
+        response = self.client.get(export)
+        rows = list(csv.DictReader(StringIO(b"".join(response.streaming_content).decode("utf-8-sig"))))
+        self.assertEqual([row["Операция"] for row in rows], ["Получение", "Удержание", "Возврат"])
+        self.assertRedirects(
+            self.client.post(url, {**refund, "amount": 1300, "request_key": uuid4()}), detail,
+        )
+        self.assertEqual(booking.deposit_balance, 0)
+        self.assertRedirects(self.client.post(anonymize, {"confirmed": "yes"}), detail)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(export).status_code, 404)
+
     def test_owner_report_csv_matches_selected_period_and_current_balance(self):
         today = timezone.localdate()
         selected_day = today - timedelta(days=1)

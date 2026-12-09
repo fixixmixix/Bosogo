@@ -2,7 +2,7 @@ from django import forms
 from django.core.validators import RegexValidator
 from django.utils import timezone
 
-from .models import Booking, BookingPayment, Cottage, CottageBlock, Organization
+from .models import Booking, BookingDepositMovement, BookingPayment, Cottage, CottageBlock, Organization
 
 class BookingForm(forms.Form):
     check_in = forms.DateField(
@@ -156,6 +156,22 @@ class ReportPeriodForm(forms.Form):
             raise forms.ValidationError("Укажите обе даты периода.")
         if start and (start > end or end > timezone.localdate()):
             raise forms.ValidationError("Проверьте порядок дат. Конец периода — сегодня или раньше.")
+        return data
+
+
+class DepositMovementForm(forms.Form):
+    kind = forms.ChoiceField(label="Операция", choices=BookingDepositMovement.Kind.choices)
+    amount = forms.IntegerField(label="Сумма, сом", min_value=1, max_value=2**63 - 1)
+    note = forms.CharField(
+        label="Комментарий", required=False, max_length=250,
+        help_text="Для удержания укажите причину.",
+    )
+    request_key = forms.UUIDField(widget=forms.HiddenInput())
+
+    def clean(self):
+        data = super().clean()
+        if data.get("kind") == BookingDepositMovement.Kind.RETAINED and not data.get("note"):
+            self.add_error("note", "Укажите причину удержания.")
         return data
 
 

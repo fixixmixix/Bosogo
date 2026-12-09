@@ -2,7 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
-from django.db.models import F, Q, Sum
+from django.db.models import BigIntegerField, Case, F, Q, Sum, When
 from django.utils import timezone
 
 
@@ -119,7 +119,11 @@ class Booking(models.Model):
         transfer = getattr(self, "late_transfer", None)
         return (cleaning is None or cleaning.done_at is not None) and (
             transfer is None or transfer.resolved_at is not None
-        )
+        ) and self.deposit_balance == 0
+
+    @property
+    def deposit_balance(self):
+        return self.deposit_movements.aggregate(balance=Sum(BookingDepositMovement.balance_delta(), default=0))["balance"]
 
     @property
     def amount_paid(self):
@@ -149,6 +153,38 @@ class BookingPayment(models.Model):
             models.CheckConstraint(condition=Q(amount__gt=0), name="booking_payment_positive"),
             models.UniqueConstraint(fields=["booking", "request_key"], name="unique_booking_payment_request"),
         ]
+
+
+class BookingDepositMovement(models.Model):
+    class Kind(models.TextChoices):
+        RECEIVED = "received", "Получение"
+        REFUNDED = "refunded", "Возврат"
+        RETAINED = "retained", "Удержание"
+
+    booking = models.ForeignKey(Booking, on_delete=models.PROTECT, related_name="deposit_movements")
+    request_key = models.UUIDField(editable=False)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    amount = models.PositiveBigIntegerField()
+    note = models.CharField(max_length=250, blank=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="deposit_movement_positive"),
+            models.CheckConstraint(
+                condition=Q(kind__in=["received", "refunded", "retained"]), name="deposit_movement_kind",
+            ),
+            models.UniqueConstraint(fields=["booking", "request_key"], name="unique_deposit_movement_request"),
+        ]
+
+    @classmethod
+    def balance_delta(cls):
+        return Case(
+            When(kind=cls.Kind.RECEIVED, then=F("amount")),
+            default=-F("amount"),
+            output_field=BigIntegerField(),
+        )
 
 
 class LateTransfer(models.Model):

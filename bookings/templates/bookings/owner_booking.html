@@ -147,6 +147,26 @@
       </ul>
     </section>
   {% endif %}
+  {% if booking.status == "confirmed" or deposit_movements %}
+    <section class="owner-form">
+      <h2>Залог</h2>
+      <p class="intro">Остаток залога {{ deposit_balance }} сом</p>
+      {% if booking.status == "confirmed" or deposit_balance > 0 %}
+        <a class="nav-link" href="{% url 'owner_add_deposit_movement' booking.reference %}">Записать операцию по залогу</a>
+      {% endif %}
+      {% if deposit_movements %}
+        <ul class="booking-list">
+          {% for movement in deposit_movements %}
+            <li class="member-row">
+              <span><strong>{{ movement.recorded_at|date:"j E Y, H:i" }}</strong><small>{{ movement.recorded_by.get_username|default:"Пользователь удалён" }}</small></span>
+              <span>{{ movement.get_kind_display }}{% if movement.note %}<small>{{ movement.note }}</small>{% endif %}</span>
+              <span>{{ movement.amount }} сом</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </section>
+  {% endif %}
   {% if date_changes %}
     <section class="owner-form">
       <h2>История переносов</h2>
