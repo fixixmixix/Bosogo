@@ -18,6 +18,26 @@ def web_sentry_client():
     )
 
 
+def web_error_event(route, status, exception=None):
+    status = str(status)
+    event = {"level": "error", "tags": {"service": "web", "route": route, "status": status}}
+    if exception is None:
+        event["message"] = f"BosoGo web returned HTTP {status}"
+        event["fingerprint"] = ["web-status", route, status]
+    else:
+        frames = []
+        for frame, line in walk_tb(exception.__traceback__):
+            module = frame.f_globals.get("__name__", "")
+            if module.startswith(("bookings.", "config.")):
+                frames.append({"module": module, "function": frame.f_code.co_name, "lineno": line})
+        value = {"type": type(exception).__name__}
+        if frames:
+            value["stacktrace"] = {"frames": frames}
+        event["exception"] = {"values": [value]}
+        event["fingerprint"] = ["web-exception", route, value["type"]]
+    return event
+
+
 class WebErrorMonitoring(MiddlewareMixin):
     def __init__(self, get_response):
         super().__init__(get_response)
@@ -31,25 +51,9 @@ class WebErrorMonitoring(MiddlewareMixin):
         if self.client is None or response.status_code < 500:
             return response
         route = request.resolver_match.view_name if request.resolver_match else "unresolved"
-        tags = {"service": "web", "route": route, "status": str(response.status_code)}
-        event = {"level": "error", "tags": tags}
         exception = getattr(request, "_bosogo_web_exception", None)
-        if exception is None:
-            event["message"] = f"BosoGo web returned HTTP {response.status_code}"
-            event["fingerprint"] = ["web-status", route, tags["status"]]
-        else:
-            frames = []
-            for frame, line in walk_tb(exception.__traceback__):
-                module = frame.f_globals.get("__name__", "")
-                if module.startswith(("bookings.", "config.")):
-                    frames.append({"module": module, "function": frame.f_code.co_name, "lineno": line})
-            value = {"type": type(exception).__name__}
-            if frames:
-                value["stacktrace"] = {"frames": frames}
-            event["exception"] = {"values": [value]}
-            event["fingerprint"] = ["web-exception", route, value["type"]]
         try:
-            self.client.capture_event(event)
+            self.client.capture_event(web_error_event(route, response.status_code, exception))
         except Exception:
             logger.warning("Could not report a BosoGo web error to Sentry.")
         return response
