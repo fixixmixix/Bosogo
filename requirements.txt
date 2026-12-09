@@ -1,0 +1,7 @@
+aiogram==3.34.0
+Django==5.2.20
+gunicorn>=23,<27
+Pillow>=13,<14
+psycopg[binary]>=3.2,<4
+sentry-sdk>=2.47,<3
+whitenoise>=6.8,<7

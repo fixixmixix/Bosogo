@@ -1,0 +1,51 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Новая бронь · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap receipt">
+  <a class="nav-link" href="{% url 'owner_home' %}">← Все брони</a>
+  <section class="booking-panel" aria-labelledby="manual-booking-title">
+    <h1 id="manual-booking-title">Новая бронь</h1>
+    <p class="intro">Сохранённая бронь сразу займёт даты в календаре.</p>
+    <form class="owner-form manual-form" method="post" action="{% url 'owner_add_booking' %}">
+      {% csrf_token %}
+      {{ form.request_key }}
+      {% if form.non_field_errors or form.request_key.errors %}
+        <div class="form-notice" role="alert" tabindex="-1" data-errors>
+          {{ form.non_field_errors }}
+          {% if form.request_key.errors %}<p>Откройте форму заново и повторите действие.</p>{% endif %}
+        </div>
+      {% endif %}
+      <div class="form-fields">
+        {% for field in form.visible_fields %}
+          <div class="field">
+            {{ field.label_tag }}
+            {{ field }}
+            {{ field.errors }}
+          </div>
+        {% endfor %}
+      </div>
+      {% if result %}
+        <dl class="receipt-details">
+          <div><dt>Выполнимость</dt><dd>{{ result.status }}</dd></div>
+          <div><dt>Готовность по плану</dt><dd>{{ result.estimated_ready_at|date:"j E H:i" }}</dd></div>
+          <div><dt>Дедлайн</dt><dd>{{ result.deadline|date:"j E H:i" }}</dd></div>
+          <div><dt>Запас</dt><dd>{{ result.slack_minutes }} мин</dd></div>
+        </dl>
+        {% if result.reasons %}
+          <ul>{% for code, reason in result.reasons %}<li>{{ reason }} <small>{{ code }}</small></li>{% endfor %}</ul>
+        {% endif %}
+        {% if result.alternatives %}
+          <h2>Варианты для отдельных услуг</h2>
+          <ul>{% for slot in result.alternatives %}<li>{{ slot.resource.get_kind_display }} · {{ slot.resource.name }} · {{ slot.start_at|date:"j E H:i" }}–{{ slot.end_at|date:"H:i" }}</li>{% endfor %}</ul>
+        {% endif %}
+      {% endif %}
+      {% if promise_enabled %}
+        <button class="button" type="submit" name="action" value="evaluate">Проверить выполнимость</button>
+        <button class="nav-link owner-logout" type="submit" name="action" value="hold">Создать резерв на 30 минут</button>
+      {% endif %}
+      <button class="button" type="submit" name="action" value="save">Сохранить бронь</button>
+    </form>
+  </section>
+</main>
+{% endblock %}

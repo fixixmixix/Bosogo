@@ -1,0 +1,50 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Журнал доставки Telegram · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <a class="nav-link" href="{% url 'owner_telegram' %}">← Telegram</a>
+  <h1>Журнал доставки</h1>
+  {% for message in messages %}
+    <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
+  {% endfor %}
+  {% if page.object_list %}
+    <ul class="booking-list">
+      {% for notice in page %}
+        <li class="booking-panel">
+          <h2>
+            {% if notice.incident_id %}
+              <a href="{% url 'owner_incident' notice.incident_id %}">{{ notice.get_kind_display }} · {{ notice.incident.resource.name }}</a>
+            {% else %}
+              <a href="{% url 'owner_booking' notice.booking.reference %}">{{ notice.get_kind_display }} · {{ notice.booking.cottage.name }}</a>
+            {% endif %}
+          </h2>
+          <dl class="receipt-details">
+            <div><dt>Получатель</dt><dd>{{ notice.recipient.user.get_username }}</dd></div>
+            <div><dt>Статус</dt><dd>{% if notice.sent_at %}Отправлено{% elif notice.failed_at %}Доставка остановлена{% elif notice.skipped_at %}Пропущено{% else %}В очереди{% endif %}</dd></div>
+            <div><dt>Попыток</dt><dd>{{ notice.attempts }}</dd></div>
+            {% if notice.last_attempt_at %}<div><dt>Последняя попытка</dt><dd>{{ notice.last_attempt_at|date:"j E Y, H:i:s" }}</dd></div>{% endif %}
+            {% if notice.delivery_delay != None %}<div><dt>От создания до текущего статуса</dt><dd>{{ notice.delivery_delay }} сек.</dd></div>{% endif %}
+            {% if notice.last_error and not notice.sent_at %}<div><dt>Последняя ошибка</dt><dd>{{ notice.get_last_error_display }}</dd></div>{% endif %}
+          </dl>
+          {% if notice.failed_at %}
+            <form method="post" action="{% url 'owner_retry_telegram_delivery' notice.pk %}">
+              {% csrf_token %}
+              <button class="button" type="submit">Повторить доставку</button>
+            </form>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+    {% if page.paginator.num_pages > 1 %}
+      <nav class="page-nav" aria-label="Страницы журнала">
+        {% if page.has_previous %}<a class="nav-link" href="?page={{ page.previous_page_number }}">Назад</a>{% endif %}
+        <span>{{ page.number }} из {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a class="nav-link" href="?page={{ page.next_page_number }}">Дальше</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <p class="intro">Уведомлений пока нет.</p>
+  {% endif %}
+</main>
+{% endblock %}

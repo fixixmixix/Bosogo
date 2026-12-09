@@ -1,0 +1,590 @@
+import uuid
+
+from django.conf import settings
+from django.contrib.postgres.constraints import ExclusionConstraint
+from django.contrib.postgres.fields import DateTimeRangeField, RangeOperators
+from django.db import models
+from django.db.models import BigIntegerField, Case, F, Func, Q, Sum, When
+from django.utils import timezone
+
+
+class Organization(models.Model):
+    name = models.CharField(max_length=120)
+    slug = models.SlugField(unique=True)
+
+    def __str__(self):
+        return self.name
+
+
+class Membership(models.Model):
+    class Role(models.TextChoices):
+        OWNER = "owner", "Владелец"
+        MANAGER = "manager", "Менеджер"
+        CLEANER = "cleaner", "Смотритель"
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    role = models.CharField(max_length=10, choices=Role.choices)
+    telegram_chat_id = models.BigIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "user"], name="unique_organization_member"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.organization} · {self.user} ({self.get_role_display()})"
+
+
+class Cottage(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    cleaner = models.ForeignKey(
+        Membership, null=True, blank=True, on_delete=models.SET_NULL,
+        limit_choices_to={"role": Membership.Role.CLEANER},
+    )
+    name = models.CharField(max_length=120)
+    slug = models.SlugField(unique=True)
+    location = models.CharField(max_length=120)
+    description = models.TextField()
+    weekday_price = models.PositiveIntegerField()
+    weekend_price = models.PositiveIntegerField()
+    is_published = models.BooleanField(default=False)
+    is_demo = models.BooleanField(default=False)
+
+    def __str__(self):
+        return self.name
+
+
+class Booking(models.Model):
+    class Source(models.TextChoices):
+        UNKNOWN = "", "Не указан"
+        STOREFRONT = "storefront", "Витрина"
+        PHONE = "phone", "Телефон"
+        WHATSAPP = "whatsapp", "WhatsApp"
+        INSTAGRAM = "instagram", "Instagram"
+        PARTNER = "partner", "Партнёр"
+        OTHER = "other", "Другой источник"
+
+    class Status(models.TextChoices):
+        HOLD = "hold", "Ожидает предоплату"
+        CONFIRMED = "confirmed", "Подтверждена"
+        CANCELLED = "cancelled", "Отменена"
+        COMPLETED = "completed", "Завершена"
+
+    cottage = models.ForeignKey(Cottage, on_delete=models.PROTECT)
+    reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    request_key = models.UUIDField(editable=False)
+    source = models.CharField(max_length=12, choices=Source.choices, blank=True, default=Source.UNKNOWN)
+    guest_name = models.CharField(max_length=100)
+    guest_phone = models.CharField(max_length=25)
+    guest_count = models.PositiveSmallIntegerField(null=True, blank=True)
+    planned_cleaning_start = models.DateTimeField(null=True, blank=True)
+    guest_anonymized_at = models.DateTimeField(null=True, blank=True)
+    guest_anonymized_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    check_in = models.DateField()
+    check_out = models.DateField()
+    total_price = models.PositiveBigIntegerField()
+    prepayment_amount = models.PositiveBigIntegerField(null=True, blank=True)
+    prepaid_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.HOLD)
+    hold_expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(check_out__gt=F("check_in")), name="booking_dates_in_order"
+            ),
+            models.CheckConstraint(
+                condition=Q(prepayment_amount__lte=F("total_price")),
+                name="prepayment_within_total",
+            ),
+            models.UniqueConstraint(
+                fields=["cottage", "request_key"], name="unique_cottage_booking_request"
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["cottage", "status", "check_in"], name="booking_availability_idx"),
+        ]
+
+    @property
+    def hold_expired(self):
+        return self.status == self.Status.HOLD and self.hold_expires_at <= timezone.now()
+
+    @property
+    def can_anonymize_guest(self):
+        if self.guest_anonymized_at or self.status not in (self.Status.CANCELLED, self.Status.COMPLETED):
+            return False
+        cleaning = getattr(self, "cleaning_task", None)
+        transfer = getattr(self, "late_transfer", None)
+        return (cleaning is None or cleaning.done_at is not None) and (
+            transfer is None or transfer.resolved_at is not None
+        ) and self.deposit_balance == 0
+
+    @property
+    def deposit_balance(self):
+        return self.deposit_movements.aggregate(balance=Sum(BookingDepositMovement.balance_delta(), default=0))["balance"]
+
+    @property
+    def amount_paid(self):
+        supplements = self.payments.aggregate(total=Sum("amount", default=0))["total"]
+        return (self.prepayment_amount or 0) + supplements
+
+    @property
+    def amount_due(self):
+        return self.total_price - self.amount_paid
+
+
+class BookingPayment(models.Model):
+    class Method(models.TextChoices):
+        CASH = "cash", "Наличные"
+        TRANSFER = "transfer", "Перевод"
+        OTHER = "other", "Другой способ"
+
+    booking = models.ForeignKey(Booking, on_delete=models.PROTECT, related_name="payments")
+    request_key = models.UUIDField(editable=False)
+    amount = models.PositiveBigIntegerField()
+    method = models.CharField(max_length=10, choices=Method.choices)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="booking_payment_positive"),
+            models.UniqueConstraint(fields=["booking", "request_key"], name="unique_booking_payment_request"),
+        ]
+
+
+class BookingDepositMovement(models.Model):
+    class Kind(models.TextChoices):
+        RECEIVED = "received", "Получение"
+        REFUNDED = "refunded", "Возврат"
+        RETAINED = "retained", "Удержание"
+
+    booking = models.ForeignKey(Booking, on_delete=models.PROTECT, related_name="deposit_movements")
+    request_key = models.UUIDField(editable=False)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    amount = models.PositiveBigIntegerField()
+    note = models.CharField(max_length=250, blank=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="deposit_movement_positive"),
+            models.CheckConstraint(
+                condition=Q(kind__in=["received", "refunded", "retained"]), name="deposit_movement_kind",
+            ),
+            models.UniqueConstraint(fields=["booking", "request_key"], name="unique_deposit_movement_request"),
+        ]
+
+    @classmethod
+    def balance_delta(cls):
+        return Case(
+            When(kind=cls.Kind.RECEIVED, then=F("amount")),
+            default=-F("amount"),
+            output_field=BigIntegerField(),
+        )
+
+
+class LateTransfer(models.Model):
+    booking = models.OneToOneField(Booking, on_delete=models.PROTECT, related_name="late_transfer")
+    amount = models.PositiveBigIntegerField()
+    reason = models.CharField(max_length=250)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    replacement = models.OneToOneField(
+        Booking, null=True, blank=True, on_delete=models.PROTECT, related_name="applied_late_transfer",
+    )
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="late_transfer_positive"),
+            models.CheckConstraint(
+                condition=Q(replacement__isnull=True) | Q(resolved_at__isnull=False),
+                name="late_transfer_replacement_resolved",
+            ),
+        ]
+
+    @property
+    def refunded(self):
+        return self.resolved_at is not None and self.replacement_id is None
+
+
+class CottageBlock(models.Model):
+    class Reason(models.TextChoices):
+        MAINTENANCE = "maintenance", "Ремонт или обслуживание"
+        PERSONAL = "personal", "Личное использование"
+        OTHER = "other", "Другая причина"
+
+    cottage = models.ForeignKey(Cottage, on_delete=models.PROTECT)
+    check_in = models.DateField()
+    check_out = models.DateField()
+    reason = models.CharField(max_length=12, choices=Reason.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reopened_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(check_out__gt=F("check_in")), name="cottage_block_dates_in_order",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["cottage", "check_in"], name="cottage_block_available_idx"),
+        ]
+
+
+class Resource(models.Model):
+    DEFAULT_CLEANING_MINUTES = 80
+    DEFAULT_INSPECTION_MINUTES = 15
+
+    class Kind(models.TextChoices):
+        COTTAGE = "cottage", "Домик"
+        SAUNA = "sauna", "Баня"
+        STAFF = "staff", "Сотрудник"
+        TRANSPORT = "transport", "Транспорт"
+        EQUIPMENT = "equipment", "Оборудование"
+        OTHER = "other", "Другой ресурс"
+
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    cottage = models.OneToOneField(Cottage, null=True, blank=True, on_delete=models.PROTECT)
+    staff_member = models.OneToOneField(
+        Membership, null=True, blank=True, on_delete=models.SET_NULL, related_name="staff_resource",
+    )
+    name = models.CharField(max_length=120)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    guest_capacity = models.PositiveSmallIntegerField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    weekly_hours = models.JSONField(null=True, blank=True, default=None)
+    cleaning_minutes = models.PositiveSmallIntegerField(default=DEFAULT_CLEANING_MINUTES)
+    inspection_minutes = models.PositiveSmallIntegerField(default=DEFAULT_INSPECTION_MINUTES)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(kind="cottage", cottage__isnull=False)
+                           | (~Q(kind="cottage") & Q(cottage__isnull=True))),
+                name="resource_cottage_matches_kind",
+            ),
+            models.CheckConstraint(
+                condition=Q(guest_capacity__isnull=True) | Q(guest_capacity__gt=0),
+                name="resource_positive_guest_capacity",
+            ),
+            models.CheckConstraint(
+                condition=Q(staff_member__isnull=True) | Q(kind="staff"), name="resource_staff_link_kind",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class ResourceReservation(models.Model):
+    class Status(models.TextChoices):
+        HELD = "held", "Резерв"
+        CONFIRMED = "confirmed", "Подтверждено"
+        CANCELLED = "cancelled", "Отменено"
+        EXPIRED = "expired", "Истёк"
+
+    class Source(models.TextChoices):
+        BOOKING = "booking", "Бронь"
+        MANUAL_BLOCK = "manual_block", "Закрытие дат"
+        MAINTENANCE = "maintenance", "Обслуживание"
+
+    resource = models.ForeignKey(Resource, on_delete=models.PROTECT)
+    booking = models.ForeignKey(Booking, null=True, blank=True, on_delete=models.CASCADE, related_name="resource_reservations")
+    cottage_block = models.OneToOneField(CottageBlock, null=True, blank=True, on_delete=models.CASCADE)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    start_at = models.DateTimeField()
+    end_at = models.DateTimeField()
+    status = models.CharField(max_length=12, choices=Status.choices)
+    source = models.CharField(max_length=12, choices=Source.choices)
+    hold_expires_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["resource", "start_at", "end_at", "status"], name="resource_slot_lookup")]
+        constraints = [
+            models.CheckConstraint(condition=Q(end_at__gt=F("start_at")), name="resource_slot_order"),
+            models.CheckConstraint(
+                condition=~Q(status="held") | Q(hold_expires_at__isnull=False),
+                name="held_resource_has_expiry",
+            ),
+            models.CheckConstraint(
+                condition=Q(source="booking", booking__isnull=False)
+                | (~Q(source="booking") & Q(booking__isnull=True)),
+                name="resource_slot_source_matches_booking",
+            ),
+            ExclusionConstraint(
+                name="resource_confirmed_slots_do_not_overlap",
+                expressions=[
+                    ("resource", RangeOperators.EQUAL),
+                    (Func("start_at", "end_at", function="TSTZRANGE",
+                          output_field=DateTimeRangeField()), RangeOperators.OVERLAPS),
+                ],
+                condition=Q(status="confirmed"),
+            ),
+        ]
+
+
+class Promise(models.Model):
+    class Kind(models.TextChoices):
+        CLEANLINESS = "cleanliness", "Чистота"
+        HOT_WATER = "hot_water", "Горячая вода"
+        HEATING = "heating", "Отопление"
+        WIFI = "wifi", "Wi-Fi"
+        SAUNA = "sauna", "Баня"
+        TRANSFER = "transfer", "Трансфер"
+        ACCESS = "access", "Доступ в домик"
+        OTHER = "other", "Другая услуга"
+
+    class State(models.TextChoices):
+        PLANNED = "planned", "Запланировано"
+        AT_RISK = "at_risk", "Под риском"
+        READY = "ready", "Готово"
+        BLOCKED = "blocked", "Заблокировано"
+        UNAVAILABLE = "unavailable", "Недоступно"
+        FULFILLED = "fulfilled", "Выполнено"
+        WAIVED = "waived", "Снято"
+
+    class Verification(models.TextChoices):
+        STAFF_CHECK = "staff_check", "Проверка сотрудником"
+        PHOTO = "photo", "Фото"
+        DEVICE = "device", "Устройство"
+        MANUAL = "manual", "Ручная проверка"
+        NONE = "none", "Проверка не предусмотрена"
+
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="promises")
+    resources = models.ManyToManyField(Resource, related_name="promises")
+    title = models.CharField(max_length=120)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    due_at = models.DateTimeField()
+    state = models.CharField(max_length=12, choices=State.choices, default=State.PLANNED)
+    required = models.BooleanField(default=True)
+    verification_policy = models.CharField(max_length=12, choices=Verification.choices, default=Verification.STAFF_CHECK)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    verification_valid_until = models.DateTimeField(null=True, blank=True)
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["booking", "state"], name="booking_promise_state_idx")]
+        constraints = [models.UniqueConstraint(fields=["booking", "kind"], name="booking_promise_kind_unique")]
+
+
+class Incident(models.Model):
+    resource = models.ForeignKey(Resource, on_delete=models.PROTECT, related_name="outages")
+    request_key = models.UUIDField(editable=False)
+    description = models.CharField(max_length=500)
+    reported_at = models.DateTimeField(default=timezone.now)
+    expected_end = models.DateTimeField(null=True, blank=True)
+    reported_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+",
+    )
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["resource", "reported_at"], condition=Q(resolved_at__isnull=True),
+                         name="open_resource_incident"),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=["resource", "request_key"], name="resource_incident_request"),
+            models.CheckConstraint(
+                condition=Q(expected_end__isnull=True) | Q(expected_end__gt=F("reported_at")),
+                name="incident_end_after_report",
+            ),
+        ]
+
+
+class IncidentImpact(models.Model):
+    incident = models.ForeignKey(Incident, on_delete=models.CASCADE, related_name="impacts")
+    reservation = models.ForeignKey(ResourceReservation, on_delete=models.PROTECT)
+    promise = models.ForeignKey(Promise, null=True, on_delete=models.PROTECT, related_name="incident_impacts")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["incident", "reservation", "promise"], nulls_distinct=False,
+                                    name="unique_incident_impact"),
+        ]
+
+
+class BookingDateChange(models.Model):
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="date_changes")
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    changed_at = models.DateTimeField(auto_now_add=True)
+    old_check_in = models.DateField()
+    old_check_out = models.DateField()
+    old_total = models.PositiveBigIntegerField()
+    new_check_in = models.DateField()
+    new_check_out = models.DateField()
+    new_total = models.PositiveBigIntegerField()
+
+
+class CleaningTask(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Не назначена"
+        ASSIGNED = "assigned", "Ожидает начала"
+        IN_PROGRESS = "in_progress", "В работе"
+        DONE = "done", "Завершена"
+
+    booking = models.OneToOneField(Booking, on_delete=models.PROTECT, related_name="cleaning_task")
+    cleaner = models.ForeignKey(Membership, null=True, blank=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    done_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(done_at__isnull=True) | Q(started_at__isnull=True) | Q(done_at__gte=F("started_at")),
+                name="cleaning_task_completion_after_start",
+            ),
+        ]
+
+    @property
+    def status(self):
+        if self.done_at is not None:
+            return self.Status.DONE
+        if self.started_at is not None:
+            return self.Status.IN_PROGRESS
+        return self.Status.ASSIGNED if self.cleaner_id else self.Status.PENDING
+
+
+class CleaningIncident(models.Model):
+    task = models.ForeignKey(CleaningTask, on_delete=models.PROTECT, related_name="incidents")
+    cleaner = models.ForeignKey(Membership, null=True, on_delete=models.SET_NULL)
+    submission_key = models.UUIDField(unique=True, editable=False)
+    comment = models.CharField(max_length=500)
+    photo = models.BinaryField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class Evidence(models.Model):
+    class Kind(models.TextChoices):
+        CHECKBOX = "checkbox", "Чек-лист"
+        PHOTO = "photo", "Фото JPEG"
+
+    promise = models.ForeignKey(Promise, on_delete=models.PROTECT, related_name="evidence")
+    task = models.ForeignKey(CleaningTask, null=True, blank=True, on_delete=models.SET_NULL)
+    promise_version = models.PositiveIntegerField()
+    verification_policy = models.CharField(max_length=12, choices=Promise.Verification.choices)
+    request_key = models.UUIDField(editable=False)
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(default=timezone.now)
+    valid_until = models.DateTimeField()
+    description = models.CharField(max_length=500, blank=True)
+    photo = models.BinaryField(null=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["promise", "-created_at", "-id"], name="promise_evidence_latest"),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=["promise", "request_key"], name="promise_evidence_request"),
+            models.CheckConstraint(condition=Q(valid_until__gt=F("created_at")), name="evidence_validity_order"),
+            models.CheckConstraint(condition=Q(photo__isnull=True) | Q(kind="photo"), name="evidence_photo_kind"),
+        ]
+
+
+class StorefrontAttempt(models.Model):
+    window_start = models.DateTimeField()
+    network_key = models.CharField(max_length=64)
+    attempts = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["window_start", "network_key"], name="unique_storefront_attempt_window"),
+        ]
+
+
+class ProductEvent(models.Model):
+    class Name(models.TextChoices):
+        HOLD_CREATED = "hold_created", "Резервы с витрины"
+        BOOKING_CONFIRMED = "booking_confirmed", "Подтверждённые брони"
+        CHECKOUT_RECORDED = "checkout_recorded", "Оформленные выезды"
+        CLEANING_COMPLETED = "cleaning_completed", "Завершённые уборки"
+        BOOKING_CANCELLED = "booking_cancelled", "Отмены"
+
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE)
+    name = models.CharField(max_length=20, choices=Name.choices)
+    occurred_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["booking", "name"], name="unique_booking_product_event"),
+        ]
+
+
+class TelegramInvite(models.Model):
+    membership = models.ForeignKey(Membership, on_delete=models.CASCADE)
+    digest = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True)
+
+
+class TelegramNotice(models.Model):
+    class Kind(models.TextChoices):
+        HOLD_CREATED = "hold", "Новая заявка"
+        CLEANING_CREATED = "cleaning", "Новая уборка"
+        INCIDENT_OPENED = "incident", "Сбой ресурса"
+
+    class DeliveryError(models.TextChoices):
+        API = "api", "Ошибка Telegram"
+        RATE_LIMIT = "rate_limit", "Ограничение частоты Telegram"
+        LEASE_EXPIRED = "lease_expired", "Попытка прервана"
+
+    booking = models.ForeignKey(Booking, null=True, on_delete=models.CASCADE)
+    incident = models.ForeignKey(Incident, null=True, on_delete=models.CASCADE)
+    recipient = models.ForeignKey(Membership, on_delete=models.CASCADE)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    attempts = models.PositiveIntegerField(default=0)
+    cycle_start_attempts = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(default=timezone.now, null=True)
+    next_attempt_at = models.DateTimeField(default=timezone.now)
+    last_attempt_at = models.DateTimeField(null=True)
+    last_error = models.CharField(max_length=20, choices=DeliveryError.choices, blank=True)
+    sent_at = models.DateTimeField(null=True)
+    failed_at = models.DateTimeField(null=True)
+    skipped_at = models.DateTimeField(null=True)
+
+    @property
+    def delivery_delay(self):
+        if self.created_at is None:
+            return None
+        end = self.sent_at or self.failed_at or self.skipped_at or timezone.now()
+        return max(0, int((end - self.created_at).total_seconds()))
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["booking", "recipient", "kind"], name="unique_telegram_notice"
+            ),
+            models.UniqueConstraint(fields=["incident", "recipient"], name="unique_incident_notice_recipient"),
+            models.CheckConstraint(
+                condition=(
+                    Q(kind="incident", booking__isnull=True, incident__isnull=False)
+                    | Q(kind__in=("hold", "cleaning"), booking__isnull=False, incident__isnull=True)
+                ),
+                name="telegram_notice_matches_subject",
+            ),
+        ]

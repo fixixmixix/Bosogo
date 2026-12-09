@@ -1,0 +1,40 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Перенести бронь · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap receipt">
+  <a class="nav-link" href="{% url 'owner_booking' booking.reference %}">← К карточке брони</a>
+  <section class="booking-panel" aria-labelledby="change-title">
+    <h1 id="change-title">Перенос дат</h1>
+    <p class="intro">{{ booking.cottage.name }} · {{ booking.check_in|date:"j E" }} – {{ booking.check_out|date:"j E" }}</p>
+    {% if issue %}<p class="form-notice" role="alert">{{ issue }}</p>{% endif %}
+    {% if quote %}
+      <dl class="receipt-details">
+        <div><dt>Новый заезд</dt><dd>{{ form.cleaned_data.check_in|date:"j E Y" }}</dd></div>
+        <div><dt>Новый выезд</dt><dd>{{ form.cleaned_data.check_out|date:"j E Y" }}</dd></div>
+        <div><dt>Было</dt><dd>{{ booking.total_price }} сом</dd></div>
+        <div><dt>Новая стоимость</dt><dd>{{ total }} сом</dd></div>
+        <div><dt>Уже получено</dt><dd>{{ booking.amount_paid }} сом</dd></div>
+      </dl>
+      <form class="owner-form" method="post">
+        {% csrf_token %}
+        <input type="hidden" name="quote" value="{{ quote }}">
+        <button class="button" type="submit">Подтвердить перенос</button>
+      </form>
+      <a class="nav-link" href="{% url 'owner_change_dates' booking.reference %}">Выбрать другие даты</a>
+    {% else %}
+      <form class="owner-form" method="post">
+        {% csrf_token %}
+        {% for field in form %}
+          <div class="field">
+            {{ field.label_tag }}
+            {{ field }}
+            {{ field.errors }}
+          </div>
+        {% endfor %}
+        <button class="button" type="submit">Проверить даты и цену</button>
+      </form>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

@@ -1,0 +1,38 @@
+{% extends "bookings/base.html" %}
+{% load l10n %}
+
+{% block title %}Статус заявки · BosoGo{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+
+{% block content %}
+<main id="main" class="wrap receipt">
+  <section class="booking-panel" aria-labelledby="reservation-title">
+    <p class="location">{{ booking.cottage.name }}</p>
+    <h1 id="reservation-title">
+      {% if active_hold %}Даты зарезервированы
+      {% elif booking.status == "hold" %}Резерв истёк
+      {% else %}{{ booking.get_status_display }}{% endif %}
+    </h1>
+    {% if active_hold %}
+      <p class="intro">Резерв действует до {{ booking.hold_expires_at|date:"j E в H:i" }} по Бишкеку.</p>
+      <p class="hold-countdown" data-hold-ms="{{ hold_remaining_ms|unlocalize }}" hidden>
+        <span>Осталось</span> <strong data-hold-time role="timer"></strong>
+      </p>
+    {% elif booking.status == "hold" and booking.cottage.is_published %}
+      <p class="intro">Вернитесь к форме, чтобы проверить доступность дат и создать новую заявку.</p>
+    {% endif %}
+    <dl class="receipt-details">
+      <div><dt>Заезд</dt><dd>{{ booking.check_in|date:"j E Y" }}</dd></div>
+      <div><dt>Выезд</dt><dd>{{ booking.check_out|date:"j E Y" }}</dd></div>
+      <div><dt>Стоимость проживания</dt><dd>{{ booking.total_price }} сом</dd></div>
+      {% for slot in services %}
+        <div><dt>{{ slot.resource.name }}</dt><dd>{{ slot.start_at|date:"j E H:i" }}–{{ slot.end_at|date:"H:i" }}</dd></div>
+      {% endfor %}
+    </dl>
+    {% if booking.cottage.is_demo %}<p class="hint">Это тестовая заявка. Переводить деньги не нужно.</p>{% endif %}
+    {% if booking.cottage.is_published %}
+      <a class="button" href="{% url 'storefront' booking.cottage.slug %}">Вернуться к домику</a>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

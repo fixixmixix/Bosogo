@@ -1,0 +1,29 @@
+name: Django checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait
+      - name: Check Django configuration and migrations
+        run: |
+          docker compose exec -T web python manage.py check
+          docker compose exec -T web python manage.py makemigrations --check --dry-run
+      - name: Run booking tests against PostgreSQL
+        run: docker compose exec -T web python manage.py test
+      - name: Show service logs if a check fails
+        if: failure()
+        run: docker compose logs --no-color

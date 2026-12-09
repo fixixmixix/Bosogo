@@ -1,0 +1,189 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}{{ booking.guest_name }} · Брони BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <a class="nav-link" href="{% url 'owner_home' %}">← Все брони</a>
+  <h1>{{ booking.guest_name }}</h1>
+  <p class="intro">{{ booking.cottage.name }} · {{ booking.check_in|date:"j E" }} – {{ booking.check_out|date:"j E" }}</p>
+  {% for message in messages %}
+    <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
+  {% endfor %}
+  <div class="booking-summary">
+    <section class="booking-panel">
+      <h2>Бронь</h2>
+      <dl class="receipt-details">
+        <div><dt>Статус</dt><dd>{% if booking.hold_expired %}Резерв истёк{% else %}{{ booking.get_status_display }}{% endif %}</dd></div>
+        {% if booking.guest_phone %}
+          <div><dt>Телефон</dt><dd><a href="tel:{{ booking.guest_phone }}">{{ booking.guest_phone }}</a></dd></div>
+        {% elif booking.guest_anonymized_at %}
+          <div><dt>Контакты удалены</dt><dd>{{ booking.guest_anonymized_at|date:"j E Y, H:i" }}</dd></div>
+        {% endif %}
+        <div><dt>Источник</dt><dd>{{ booking.get_source_display }}</dd></div>
+        {% if booking.guest_count %}<div><dt>Гости</dt><dd>{{ booking.guest_count }}</dd></div>{% endif %}
+        <div><dt>Стоимость</dt><dd>{{ booking.total_price }} сом</dd></div>
+        <div><dt>Предоплата</dt><dd>{% if booking.prepayment_amount is None %}—{% else %}{{ booking.prepayment_amount }} сом{% endif %}</dd></div>
+        <div><dt>Всего получено</dt><dd>{{ amount_paid }} сом</dd></div>
+        <div><dt>Остаток</dt><dd>{{ amount_due }} сом</dd></div>
+      </dl>
+      {% if promise_enabled %}
+        <a class="nav-link" href="{% url 'owner_booking_promises' booking.reference %}">Обещания по брони</a>
+      {% endif %}
+      {% if amount_due > 0 and booking.status == "confirmed" or amount_due > 0 and booking.status == "completed" %}
+        <a class="nav-link" href="{% url 'owner_add_payment' booking.reference %}">Внести доплату</a>
+      {% endif %}
+      {% if booking.applied_late_transfer %}
+        <a class="nav-link" href="{% url 'owner_late_transfer' booking.applied_late_transfer.booking.reference %}">Источник предоплаты</a>
+      {% endif %}
+      {% if show_anonymization %}
+        <a class="nav-link" href="{% url 'owner_anonymize_guest' booking.reference %}">Удалить имя и телефон</a>
+      {% endif %}
+      {% if booking.cottage.is_demo %}<p class="hint">Демо-бронь. Суммы используются для проверки сценария.</p>{% endif %}
+    </section>
+    <section class="booking-panel">
+      {% if cleaning %}
+        <h2>Уборка</h2>
+        {% if cleaning.done_at %}
+          <p class="owner-message">Уборка завершена {{ cleaning.done_at|date:"j E в H:i" }}.</p>
+        {% else %}
+          <p class="intro">
+            {% if cleaning.started_at %}Уборка начата {{ cleaning.started_at|date:"j E в H:i" }}.
+            {% else %}Выезд оформлен. Ожидает уборки.{% endif %}
+          </p>
+          {% if notice.failed_at %}
+            <p class="hint">Telegram не смог доставить уведомление.</p>
+          {% elif notice.sent_at %}
+            <p class="hint">Задача отправлена смотрителю в Telegram.</p>
+          {% elif cleaning.cleaner.telegram_chat_id %}
+            <p class="hint">Уведомление в очереди отправки.</p>
+          {% elif cleaning.cleaner_id %}
+            {% if can_manage_cottage_telegram %}
+              <p class="hint">Для отправки задачи подключите <a href="{% url 'owner_telegram' %}">Telegram смотрителя</a>.</p>
+            {% else %}
+              <p class="hint">Владелец может подключить Telegram смотрителя.</p>
+            {% endif %}
+          {% else %}
+            <p class="hint">Смотритель не назначен.</p>
+          {% endif %}
+          {% include "bookings/cleaning_actions.html" with task=cleaning %}
+        {% endif %}
+      {% elif booking.status == "hold" %}
+        <h2>Предоплата</h2>
+        {% if booking.hold_expired %}
+          <p class="intro">Окно резерва закончилось.</p>
+          <a class="nav-link" href="{% url 'owner_late_transfer' booking.reference %}">
+            {% if booking.late_transfer %}Открыть поздний перевод{% else %}Записать поздний перевод{% endif %}
+          </a>
+          {% if form.non_field_errors %}<div class="form-notice" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        {% else %}
+          <p class="intro">Резерв до {{ booking.hold_expires_at|date:"j E в H:i" }} по Бишкеку.</p>
+          <form class="owner-form" method="post" action="{% url 'owner_booking' booking.reference %}">
+            {% csrf_token %}
+            {% if form.non_field_errors %}<div class="form-notice" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+            <div class="field">
+              {{ form.amount.label_tag }}
+              {{ form.amount }}
+              {{ form.amount.errors }}
+            </div>
+            <button class="button" type="submit">Подтвердить предоплату</button>
+          </form>
+        {% endif %}
+      {% else %}
+        <h2>Действия</h2>
+        {% if booking.status == "confirmed" %}
+          {% if booking.check_in >= today %}
+            <a class="nav-link" href="{% url 'owner_change_dates' booking.reference %}">Перенести даты</a>
+          {% endif %}
+          {% if booking.check_in <= today %}
+            <p class="intro">После выезда гостя создайте задачу на подготовку домика.</p>
+            <form action="{% url 'owner_booking_action' booking.reference 'checkout' %}" method="post">
+              {% csrf_token %}
+              <button class="button" type="submit">Гость выехал</button>
+            </form>
+          {% else %}
+            <p class="intro">Выезд можно оформить начиная с даты заезда.</p>
+          {% endif %}
+        {% else %}
+          <p class="intro">{{ booking.get_status_display }}.</p>
+        {% endif %}
+      {% endif %}
+      {% if booking.status == "hold" and not booking.hold_expired or booking.status == "confirmed" %}
+        <form action="{% url 'owner_booking_action' booking.reference 'cancel' %}" method="post">
+          {% csrf_token %}
+          <button class="nav-link owner-logout cancel-link" type="submit">Отменить бронь</button>
+        </form>
+      {% endif %}
+    </section>
+  </div>
+  {% if incident_history %}
+    <section class="owner-form">
+      <h2>Инциденты</h2>
+      <ul class="booking-list">
+        {% for incident, token in incident_history %}
+          <li class="member-row">
+            <span><strong>{{ incident.created_at|date:"j E Y, H:i" }}</strong><small>{{ incident.cleaner.user.get_username|default:"Пользователь удалён" }}</small></span>
+            <span>{{ incident.comment }}</span>
+            <a class="nav-link" href="{% url 'owner_incident_photo' token %}" referrerpolicy="no-referrer">Открыть фото</a>
+          </li>
+        {% endfor %}
+      </ul>
+      <p class="hint">Ссылка действует 5 минут. Чтобы получить новую, обновите карточку.</p>
+    </section>
+  {% endif %}
+  {% if payments or booking.prepayment_amount %}
+    <section class="owner-form">
+      <h2>История поступлений</h2>
+      <ul class="booking-list">
+        {% for payment in payments %}
+          <li class="member-row">
+            <span><strong>{{ payment.recorded_at|date:"j E Y, H:i" }}</strong><small>{{ payment.recorded_by.get_username|default:"Пользователь удалён" }}</small></span>
+            <span>{{ payment.get_method_display }}</span>
+            <span>{{ payment.amount }} сом</span>
+          </li>
+        {% endfor %}
+        {% if booking.prepayment_amount %}
+          <li class="member-row">
+            <span>{{ booking.prepaid_at|date:"j E Y, H:i"|default:"Дата не указана" }}</span>
+            <span>Предоплата</span>
+            <span>{{ booking.prepayment_amount }} сом</span>
+          </li>
+        {% endif %}
+      </ul>
+    </section>
+  {% endif %}
+  {% if booking.status == "confirmed" or deposit_movements %}
+    <section class="owner-form">
+      <h2>Залог</h2>
+      <p class="intro">Остаток залога {{ deposit_balance }} сом</p>
+      {% if booking.status == "confirmed" or deposit_balance > 0 %}
+        <a class="nav-link" href="{% url 'owner_add_deposit_movement' booking.reference %}">Записать операцию по залогу</a>
+      {% endif %}
+      {% if deposit_movements %}
+        <ul class="booking-list">
+          {% for movement in deposit_movements %}
+            <li class="member-row">
+              <span><strong>{{ movement.recorded_at|date:"j E Y, H:i" }}</strong><small>{{ movement.recorded_by.get_username|default:"Пользователь удалён" }}</small></span>
+              <span>{{ movement.get_kind_display }}{% if movement.note %}<small>{{ movement.note }}</small>{% endif %}</span>
+              <span>{{ movement.amount }} сом</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </section>
+  {% endif %}
+  {% if date_changes %}
+    <section class="owner-form">
+      <h2>История переносов</h2>
+      <ul class="booking-list">
+        {% for change in date_changes %}
+          <li class="member-row">
+            <span><strong>{{ change.changed_at|date:"j E Y, H:i" }}</strong><small>{{ change.changed_by.get_username|default:"Пользователь удалён" }}</small></span>
+            <span>{{ change.old_check_in|date:"d.m.Y" }} – {{ change.old_check_out|date:"d.m.Y" }}<br>{{ change.old_total }} сом</span>
+            <span>{{ change.new_check_in|date:"d.m.Y" }} – {{ change.new_check_out|date:"d.m.Y" }}<br>{{ change.new_total }} сом</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+</main>
+{% endblock %}

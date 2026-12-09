@@ -1,0 +1,83 @@
+{% extends "bookings/base.html" %}
+{% load l10n static %}
+
+{% block title %}{{ cottage.name }} · BosoGo{% endblock %}
+{% block metadata %}
+  <meta name="description" content="Тарифы и заявка на бронирование. {{ cottage.location }}.">
+  <meta property="og:title" content="{{ cottage.name }}">
+  <meta property="og:description" content="Выберите даты и отправьте заявку на бронирование.">
+  <meta property="og:type" content="website">
+  {% if cottage.is_demo %}<meta property="og:image" content="{% static 'bookings/valley.jpg' %}">{% endif %}
+  <meta name="twitter:card" content="summary_large_image">
+{% endblock %}
+{% block header_detail %}
+  {% if cottage.is_demo %}
+    <div class="header-actions">
+      <span class="demo-tag">Демо-объект</span>
+      <a class="nav-link" href="{% url 'owner_home' %}">Кабинет</a>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<main id="main">
+  <section class="hero" aria-labelledby="cottage-title" data-enter>
+    <div class="wrap cottage-layout">
+      <div class="cottage-info">
+        <p class="location">{{ cottage.location }}</p>
+        <h1 id="cottage-title">{{ cottage.name }}</h1>
+        {% if cottage.is_demo %}
+          <img class="landscape" src="{% static 'bookings/valley.jpg' %}" width="1280" height="960"
+               alt="Горный пейзаж Кеминского района" fetchpriority="high">
+        {% else %}
+          <p class="description">{{ cottage.description }}</p>
+        {% endif %}
+        <dl class="rates">
+          <div><dt>Воскресенье–четверг</dt><dd>{{ cottage.weekday_price }} сом <span>за ночь</span></dd></div>
+          <div><dt>Пятница и суббота</dt><dd>{{ cottage.weekend_price }} сом <span>за ночь</span></dd></div>
+        </dl>
+      </div>
+
+      <div class="booking-panel" id="booking">
+        <h2>Даты поездки</h2>
+        <p class="intro">После заявки даты будут зарезервированы на 30 минут.</p>
+        <form class="booking-form" method="post" action="{% url 'storefront' cottage.slug %}#booking"
+              data-weekday-price="{{ cottage.weekday_price|unlocalize }}"
+              data-weekend-price="{{ cottage.weekend_price|unlocalize }}">
+          {% csrf_token %}
+          {{ form.request_key }}
+          {{ form.source }}
+          {% if form.non_field_errors or form.request_key.errors %}
+            <div class="form-notice" role="alert" tabindex="-1" data-errors>
+              {{ form.non_field_errors }}
+              {% if form.request_key.errors %}<p>Откройте страницу заново и повторите заявку.</p>{% endif %}
+            </div>
+          {% endif %}
+          <div class="form-fields">
+            {% for field in form.visible_fields %}
+              <div class="field">
+                {{ field.label_tag }}
+                {{ field }}
+                {{ field.errors }}
+              </div>
+            {% endfor %}
+          </div>
+          <div class="estimate" aria-live="polite" data-estimate hidden>
+            <span>Стоимость проживания</span>
+            <output data-estimate-value></output>
+          </div>
+          <button class="button" type="submit">Зарезервировать даты</button>
+          {% if cottage.is_demo %}<p class="hint">Для теста используйте вымышленные имя и телефон.</p>{% endif %}
+        </form>
+      </div>
+    </div>
+  </section>
+</main>
+{% if cottage.is_demo %}
+  <footer class="footer closing">
+    <div class="wrap">
+      <a href="https://commons.wikimedia.org/wiki/File:Kichi-Kemin_valley.jpg">Фото долины · Thermokarst, Wikimedia Commons</a>
+    </div>
+  </footer>
+{% endif %}
+{% endblock %}

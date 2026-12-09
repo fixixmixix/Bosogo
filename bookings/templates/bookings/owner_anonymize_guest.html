@@ -1,0 +1,25 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Удалить контакты гостя · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap receipt">
+  <a class="nav-link" href="{% url 'owner_booking' booking.reference %}">← К карточке брони</a>
+  <section class="booking-panel">
+    <h1>Удалить контакты гостя</h1>
+    {% if error_message %}<p class="form-notice" role="alert">{{ error_message }}</p>{% endif %}
+    {% if booking.guest_anonymized_at %}
+      <p class="intro">Имя и телефон уже удалены.</p>
+    {% elif booking.can_anonymize_guest %}
+      <p class="intro">{{ booking.guest_name }} · {{ booking.cottage.name }}</p>
+      <p>Имя и телефон будут удалены из этой брони без возможности восстановления через кабинет. Даты, суммы и история операций сохранятся.</p>
+      <form class="owner-form" method="post">
+        {% csrf_token %}
+        <label><input type="checkbox" name="confirmed" value="yes" required> Подтверждаю удаление имени и телефона</label>
+        <button class="button" type="submit">Удалить контакты</button>
+      </form>
+    {% else %}
+      <p class="intro">Удаление доступно после закрытия брони и всех открытых операций по ней.</p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

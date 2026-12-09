@@ -1,0 +1,23 @@
+{% extends "bookings/base.html" %}
+{% load static booking_permissions %}
+
+{% block metadata %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'bookings/owner.css' %}">{% endblock %}
+{% block header_detail %}
+  {% if request.user.is_authenticated %}
+    <nav class="header-actions" aria-label="Кабинет">
+      <a class="nav-link" href="{% url 'owner_home' %}">Брони</a>
+      <a class="nav-link" href="{% url 'owner_tasks' %}">Задачи</a>
+      {% is_organization_owner request.user as is_organization_owner %}
+      {% if is_organization_owner %}
+        <a class="nav-link" href="{% url 'owner_setup' %}">Настройка</a>
+        <a class="nav-link" href="{% url 'owner_exports' %}">Экспорт</a>
+        <a class="nav-link" href="{% url 'owner_telegram' %}">Telegram</a>
+      {% endif %}
+      <form method="post" action="{% url 'owner_logout' %}">
+        {% csrf_token %}
+        <button class="nav-link owner-logout" type="submit">Выйти</button>
+      </form>
+    </nav>
+  {% endif %}
+{% endblock %}

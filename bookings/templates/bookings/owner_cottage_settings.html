@@ -1,0 +1,28 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Тариф и публикация · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap receipt">
+  <a class="nav-link" href="{% url 'owner_setup' %}">← Настройка объектов</a>
+  <section class="booking-panel">
+    <h1>Тариф и публикация</h1>
+    <p class="intro">{{ cottage.name }}</p>
+    <form class="owner-form" method="post">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      {% for field in form %}
+        <div class="field">
+          {% if field.name == "is_published" %}
+            <label for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+          {% else %}
+            {{ field.label_tag }}{{ field }}
+          {% endif %}
+          {{ field.errors }}
+        </div>
+      {% endfor %}
+      <p class="hint">Тариф применяется к новым заявкам. Закрытие витрины останавливает новые заявки, существующие остаются в кабинете.</p>
+      <button class="button" type="submit">Сохранить</button>
+    </form>
+  </section>
+</main>
+{% endblock %}

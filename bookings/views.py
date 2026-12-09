@@ -1,0 +1,108 @@
+import math
+import uuid
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import OperationalError, connection
+from django.http import Http404, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_http_methods, require_safe
+
+from .forms import StorefrontBookingForm
+from .models import Booking, Cottage, Resource, ResourceReservation
+from .services import BookingRejected, reserve
+from .storefront_limits import consume_storefront_attempt
+
+
+@require_safe
+def health(request):
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+    except OperationalError:
+        return JsonResponse({"status": "database_unavailable"}, status=503)
+    return JsonResponse({"status": "ok"})
+
+
+@require_GET
+def demo(request):
+    cottage = get_object_or_404(Cottage, slug="chon-kemin", is_published=True, is_demo=True)
+    return redirect("storefront", slug=cottage.slug)
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def storefront(request, slug):
+    cottage = get_object_or_404(Cottage, slug=slug, is_published=True)
+    if request.method == "POST":
+        retry_after = consume_storefront_attempt(request)
+        if retry_after is not None:
+            response = render(
+                request, "bookings/storefront_limited.html", {"cottage": cottage, "retry_after": retry_after},
+                status=429,
+            )
+            response["Retry-After"] = str(retry_after)
+            return response
+    today = timezone.localdate()
+    resources = None
+    if settings.BOSOGO_PROMISE_ENGINE_ENABLED:
+        resources = Resource.objects.filter(
+            organization_id=cottage.organization_id, is_active=True,
+            kind__in=(Resource.Kind.SAUNA, Resource.Kind.TRANSPORT),
+        )
+    form = StorefrontBookingForm(
+        request.POST if request.method == "POST" else None,
+        initial={
+            "request_key": uuid.uuid4(),
+            "source": StorefrontBookingForm.normalize_source(request.GET.get("utm_source", "")),
+        },
+        label_suffix="",
+        resources=resources,
+    )
+    form.fields["check_in"].widget.attrs["min"] = today.isoformat()
+    form.fields["check_out"].widget.attrs["min"] = (today + timedelta(days=1)).isoformat()
+    status = 200
+
+    if request.method == "POST":
+        if form.is_valid():
+            try:
+                booking = reserve(cottage.pk, **form.cleaned_data)
+            except Cottage.DoesNotExist as error:
+                raise Http404 from error
+            except BookingRejected as error:
+                form.add_error(None, str(error))
+                status = 409
+            else:
+                response = redirect("reservation", reference=booking.reference)
+                response.status_code = 303
+                return response
+        else:
+            status = 400
+
+    return render(
+        request, "bookings/storefront.html", {"cottage": cottage, "form": form}, status=status
+    )
+
+
+@never_cache
+@require_safe
+def reservation(request, reference):
+    booking = get_object_or_404(Booking.objects.select_related("cottage"), reference=reference)
+    remaining = booking.hold_expires_at - timezone.now()
+    active_hold = booking.status == Booking.Status.HOLD and remaining > timedelta(0)
+    return render(
+        request,
+        "bookings/reservation.html",
+        {
+            "booking": booking,
+            "active_hold": active_hold,
+            "hold_remaining_ms": math.ceil(remaining / timedelta(milliseconds=1)) if active_hold else 0,
+            "services": booking.resource_reservations.exclude(
+                resource__kind=Resource.Kind.COTTAGE,
+            ).filter(status=ResourceReservation.Status.HELD if active_hold
+                     else ResourceReservation.Status.CONFIRMED).select_related("resource").order_by("start_at", "pk")
+            if active_hold or booking.status == Booking.Status.CONFIRMED else (),
+        },
+    )

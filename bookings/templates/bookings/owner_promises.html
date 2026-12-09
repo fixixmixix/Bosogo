@@ -1,0 +1,59 @@
+{% extends "bookings/owner_base.html" %}
+{% block title %}Обещания по брони · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <a class="nav-link" href="{% url 'owner_booking' booking.reference %}">← К карточке брони</a>
+  <h1>Обещания по брони</h1>
+  <p class="intro">{{ booking.get_status_display }} · {{ booking.cottage.name }}</p>
+  {% if preparation %}
+    <section class="booking-panel">
+      <h2>Подготовка к заезду</h2>
+      <p>Дедлайн {{ preparation.deadline|date:"j E, H:i" }} по Бишкеку.</p>
+      {% if preparation.predicted_at %}
+        <p>Ожидаемое окончание уборки и проверки {{ preparation.predicted_at|date:"j E, H:i" }}.</p>
+        {% if preparation.slack_minutes < 0 %}
+          <p>Уборка и проверка выходят за дедлайн. Запас {{ preparation.slack_minutes }} мин.</p>
+        {% elif preparation.slack_minutes < 20 %}
+          <p>Малый запас времени: {{ preparation.slack_minutes }} мин.</p>
+        {% else %}
+          <p>По графику. Запас {{ preparation.slack_minutes }} мин.</p>
+        {% endif %}
+      {% elif preparation.shift_issue %}
+        <p>{{ preparation.shift_issue }}</p>
+      {% else %}
+        <p>Недостаточно данных для прогноза подготовки.</p>
+      {% endif %}
+      {% if preparation.task %}
+        <a class="nav-link" href="{% url 'owner_booking' preparation.task.booking.reference %}">Предыдущая уборка</a>
+      {% endif %}
+    </section>
+  {% endif %}
+  {% if rows %}
+    <ul class="booking-list">
+      {% for promise, state, reason, evidence in rows %}
+        <li class="member-row">
+          <span><strong>{{ promise.title }}</strong><small>{% for resource in promise.resources.all %}{{ resource.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</small></span>
+          <span>К {{ promise.due_at|date:"j E H:i" }}<br>{{ promise.get_verification_policy_display }}</span>
+          <span>
+            <strong>{{ state }}</strong>
+            {% if reason %}<small>{{ reason }}</small><br>{% endif %}
+            {% if evidence %}<small>{{ evidence.get_kind_display }} · {{ evidence.created_at|date:"j E, H:i" }}</small><br>{% endif %}
+            <a class="nav-link" href="{% url 'owner_promise_check' booking.reference promise.pk %}">Проверки</a>
+          </span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="intro">У этой записи нет сохранённых обещаний.</p>
+  {% endif %}
+  {% if slots %}
+    <section class="owner-form">
+      <h2>Занятость ресурсов</h2>
+      <ul class="booking-list">{% for slot in slots %}<li class="member-row">
+        <span>{{ slot.resource.name }}</span><span>{{ slot.start_at|date:"j E H:i" }} – {{ slot.end_at|date:"j E H:i" }}</span>
+        <span>{% if slot.status == "held" and booking.hold_expires_at <= now %}Истёк{% else %}{{ slot.get_status_display }}{% endif %}</span>
+      </li>{% endfor %}</ul>
+    </section>
+  {% endif %}
+</main>
+{% endblock %}

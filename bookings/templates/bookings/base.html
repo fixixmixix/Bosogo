@@ -1,0 +1,27 @@
+{% load static %}
+<!doctype html>
+<html lang="ru" data-type="place">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3efe5">
+  <meta name="page-type" content="place">
+  <meta name="site-kind" content="other">
+  <meta name="page-kind" content="place">
+  <title>{% block title %}BosoGo{% endblock %}</title>
+  {% block metadata %}{% endblock %}
+  <link rel="stylesheet" href="{% static 'bookings/site.css' %}">
+  {% block styles %}{% endblock %}
+  <script src="{% static 'bookings/booking.js' %}" defer></script>
+</head>
+<body>
+  <header class="site-header nav">
+    <a class="skip-link" href="#main">К содержанию</a>
+    <div class="wrap header-inner">
+      <a class="wordmark" href="{% url 'demo' %}"><span class="mark" aria-hidden="true"></span>BosoGo</a>
+      {% block header_detail %}{% endblock %}
+    </div>
+  </header>
+  {% block content %}{% endblock %}
+</body>
+</html>
