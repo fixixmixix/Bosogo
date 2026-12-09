@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from django import forms
 from django.contrib import messages
@@ -16,12 +16,14 @@ from icalendar import Calendar
 from .calendar_network import CalendarDownloadError, MAX_FILE_BYTES, SYNC_INTERVAL_MINUTES, download_calendar
 from .dashboard import owned_cottages
 from .models import Booking, CottageBlock, CottageCalendarSource
+from .promises import LOCAL, local_time
 from .services import blocking_bookings, reopen_cottage_blocks, save_cottage_blocks
 
 
 MAX_EVENTS = 1000
 PREVIEW_SALT = "bookings.ical-import-preview"
 PREVIEW_TTL_SECONDS = 15 * 60
+ONE_DAY = timedelta(days=1)
 DateSpan = tuple[date, date]
 
 
@@ -33,6 +35,35 @@ def merge_spans(spans):
         else:
             merged.append((start, end))
     return merged
+
+
+def local_calendar_datetime(property_value):
+    value = property_value.dt
+    if timezone.is_naive(value):
+        if "TZID" in property_value.params:
+            raise forms.ValidationError("Не удалось определить часовой пояс события.")
+        value = timezone.make_aware(value, LOCAL)
+    return timezone.localtime(value, LOCAL)
+
+
+def timed_event_span(event, start, end):
+    if not isinstance(start, datetime) or not isinstance(end, datetime):
+        raise forms.ValidationError("Для события со временем укажите дату и время начала и окончания.")
+    try:
+        begins = local_calendar_datetime(event["DTSTART"])
+        ends = local_calendar_datetime(event["DTEND"])
+        if ends.astimezone(UTC) <= begins.astimezone(UTC):
+            raise forms.ValidationError("Время окончания события должно быть позже начала.")
+        first_night = begins.date()
+        if begins < local_time(first_night, 12):
+            first_night -= ONE_DAY
+        last_boundary = ends.date()
+        if ends > local_time(last_boundary, 14):
+            last_boundary += ONE_DAY
+        # A daytime closure still has to block stays that continue through the turnover gap.
+        return first_night, max(last_boundary, first_night + ONE_DAY)
+    except OverflowError as error:
+        raise forms.ValidationError("Событие выходит за диапазон дат.") from error
 
 
 def read_ical(content):
@@ -58,12 +89,15 @@ def read_ical(content):
             raise forms.ValidationError("Загрузите календарь с отдельными датами без повторяющихся событий.")
         start = getattr(event.get("DTSTART"), "dt", None)
         end = getattr(event.get("DTEND"), "dt", None)
-        if type(start) is not date or ("DTEND" in event and type(end) is not date):
-            raise forms.ValidationError("Импорт поддерживает события на весь день. Уберите время у событий.")
         if "DTEND" in event and "DURATION" in event:
             raise forms.ValidationError("У события должен быть один способ указать окончание.")
+        if isinstance(start, datetime) or isinstance(end, datetime):
+            spans.append(timed_event_span(event, start, end))
+            continue
+        if type(start) is not date or ("DTEND" in event and type(end) is not date):
+            raise forms.ValidationError("Укажите дату начала и проверьте формат окончания события.")
         if end is None:
-            duration = getattr(event.get("DURATION"), "dt", timedelta(days=1))
+            duration = getattr(event.get("DURATION"), "dt", ONE_DAY)
             if not isinstance(duration, timedelta) or duration.days < 1 or duration.seconds or duration.microseconds:
                 raise forms.ValidationError("Укажите длительность события в целых днях.")
             try:

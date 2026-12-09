@@ -37,24 +37,33 @@ class CalendarImportTests(TestCase):
     def day(self, days):
         return self.today + timedelta(days=days)
 
-    def calendar_file(self, *spans, extra=""):
+    def serialize_calendar(self, events):
         lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Test//iCal//EN"]
-        for number, (start, end) in enumerate(spans):
+        for number, fields in enumerate(events):
             lines.extend([
                 "BEGIN:VEVENT", f"UID:calendar-{number}@example.test", "DTSTAMP:20260101T000000Z",
-                f"DTSTART;VALUE=DATE:{self.day(start):%Y%m%d}",
+                *fields, "SUMMARY:Private note", "END:VEVENT",
             ])
-            if end is not None:
-                lines.append(f"DTEND;VALUE=DATE:{self.day(end):%Y%m%d}")
-            if extra:
-                lines.append(extra)
-            lines.extend(["SUMMARY:Private note", "END:VEVENT"])
         lines.extend(["END:VCALENDAR", ""])
         return "\r\n".join(lines).encode()
 
+    def calendar_file(self, *spans, extra=""):
+        events = []
+        for start, end in spans:
+            fields = [f"DTSTART;VALUE=DATE:{self.day(start):%Y%m%d}"]
+            if end is not None:
+                fields.append(f"DTEND;VALUE=DATE:{self.day(end):%Y%m%d}")
+            if extra:
+                fields.append(extra)
+            events.append(fields)
+        return self.serialize_calendar(events)
+
     def preview(self, *spans, extra=""):
+        return self.preview_file(self.calendar_file(*spans, extra=extra))
+
+    def preview_file(self, content):
         return self.client.post(self.url, {
-            "action": "preview", "calendar": SimpleUploadedFile("busy.ics", self.calendar_file(*spans, extra=extra)),
+            "action": "preview", "calendar": SimpleUploadedFile("busy.ics", content),
         })
 
     def apply(self, token):
@@ -117,6 +126,38 @@ class CalendarImportTests(TestCase):
         imported.refresh_from_db()
         self.assertIsNone(imported.reopened_at)
 
+    def test_timed_events_use_bishkek_nights_for_utc_local_and_zoned_times(self):
+        content = self.serialize_calendar([
+            (f"DTSTART:{self.day(2):%Y%m%d}T080000Z", f"DTEND:{self.day(4):%Y%m%d}T060000Z"),
+            (f"DTSTART:{self.day(6):%Y%m%d}T110000", f"DTEND:{self.day(6):%Y%m%d}T120000"),
+            (f"DTSTART;TZID=Europe/Istanbul:{self.day(8):%Y%m%d}T110000",
+             f"DTEND;TZID=Europe/Istanbul:{self.day(9):%Y%m%d}T090000"),
+            (f"DTSTART:{self.day(10):%Y%m%d}T123000", f"DTEND:{self.day(10):%Y%m%d}T140000"),
+        ])
+        result = self.preview_file(content)
+        self.assertContains(result, "Закрыть периоды")
+        self.assertRedirects(self.apply(result.context["preview"]), self.url)
+        self.assertEqual(
+            list(CottageBlock.objects.order_by("check_in").values_list("check_in", "check_out")),
+            [(self.day(start), self.day(end)) for start, end in ((2, 4), (5, 6), (8, 9), (10, 11))],
+        )
+        self.assertEqual(self.book(4, 5).status, Booking.Status.HOLD)
+        self.assertEqual(self.book(9, 10).status, Booking.Status.HOLD)
+
+    def test_invalid_timed_events_do_not_create_a_preview(self):
+        day = self.day(2).strftime("%Y%m%d")
+        for start, end in (
+            (f"DTSTART:{day}T140000", f"DTEND;VALUE=DATE:{day}"),
+            (f"DTSTART:{day}T140000", f"DTEND:{day}T135900"),
+            (f"DTSTART;TZID=Unknown/Nowhere:{day}T140000", f"DTEND:{day}T160000"),
+            (f"DTSTART:{day}T140000", "DURATION:PT2H"),
+        ):
+            with self.subTest(start=start, end=end):
+                response = self.preview_file(self.serialize_calendar([(start, end)]))
+                self.assertEqual(response.status_code, 400)
+                self.assertFalse(response.context["preview"])
+        self.assertFalse(CottageBlock.objects.exists())
+
     def preview_source(self, *spans):
         source_url = "https://calendar.example.test/busy.ics?key=private-token"
         with patch("bookings.calendar_imports.download_calendar", return_value=self.calendar_file(*spans)) as download:
@@ -152,7 +193,10 @@ class CalendarImportTests(TestCase):
             call_command("sync_ical_calendars", stdout=StringIO())
             source.refresh_from_db()
 
-        with patch("bookings.calendar_sync.download_calendar", return_value=self.calendar_file((5, 7))) as download:
+        timed = self.serialize_calendar([
+            (f"DTSTART:{self.day(5):%Y%m%d}T140000", f"DTEND:{self.day(7):%Y%m%d}T120000"),
+        ])
+        with patch("bookings.calendar_sync.download_calendar", return_value=timed) as download:
             check_due_source()
             call_command("sync_ical_calendars", stdout=StringIO())
             download.assert_called_once_with(source.url)
