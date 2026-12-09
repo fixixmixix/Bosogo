@@ -27,6 +27,7 @@ export default defineRailway((ctx) => {
     env: {
       ...shared,
       TELEGRAM_BOT_TOKEN: ctx.shared.TELEGRAM_BOT_TOKEN,
+      TELEGRAM_BOT_USERNAME: ctx.shared.TELEGRAM_BOT_USERNAME,
     },
   });
 

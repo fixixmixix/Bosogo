@@ -42,6 +42,7 @@ services:
     environment:
       <<: *django-environment
       TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_BOT_USERNAME: "${TELEGRAM_BOT_USERNAME:-}"
       SENTRY_DSN: "${SENTRY_DSN:-}"
       BOSOGO_PROMISE_ENGINE_ENABLED: "${BOSOGO_PROMISE_ENGINE_ENABLED:-1}"
     depends_on:
