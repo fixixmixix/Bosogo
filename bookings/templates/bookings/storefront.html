@@ -46,6 +46,7 @@
               data-weekend-price="{{ cottage.weekend_price|unlocalize }}">
           {% csrf_token %}
           {{ form.request_key }}
+          {{ form.source }}
           {% if form.non_field_errors or form.request_key.errors %}
             <div class="form-notice" role="alert" tabindex="-1" data-errors>
               {{ form.non_field_errors }}

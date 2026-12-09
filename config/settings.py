@@ -3,6 +3,8 @@ import re
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
+from django.core.validators import validate_email
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
@@ -29,6 +31,9 @@ if os.getenv("BOSOGO_BEHIND_HTTPS_PROXY") == "1":
 LOGIN_URL = "owner_login"
 LOGIN_REDIRECT_URL = "owner_home"
 LOGOUT_REDIRECT_URL = "owner_login"
+BOSOGO_SUPPORT_EMAIL = os.getenv("BOSOGO_SUPPORT_EMAIL", "").strip()
+if BOSOGO_SUPPORT_EMAIL:
+    validate_email(BOSOGO_SUPPORT_EMAIL)
 TELEGRAM_BOT_USERNAME = os.getenv("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@")
 if TELEGRAM_BOT_USERNAME and not re.fullmatch(r"[a-zA-Z0-9_]{5,32}", TELEGRAM_BOT_USERNAME):
     raise ValueError("TELEGRAM_BOT_USERNAME must contain 5–32 letters, digits or underscores.")

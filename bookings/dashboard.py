@@ -8,19 +8,31 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.paginator import Paginator
-from django.db.models import Count
-from django.http import Http404
+from django.db import transaction
+from django.db.models import Exists, OuterRef
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .forms import BookingPaymentForm, CottageBlockForm, DateChangeForm, ManualBookingForm
-from .models import Booking, CleaningTask, Cottage, CottageBlock, Membership, ProductEvent, TelegramNotice
-from .notifications import issue_invite
+from .exports import (
+    BOOKING_COLUMNS, DEPOSIT_COLUMNS, PAYMENT_COLUMNS, booking_rows, csv_response, deposit_rows,
+    payment_rows, report_rows,
+)
+from .forms import (
+    BookingPaymentForm, CottageBlockForm, CottageCreateForm, CottageSettingsForm, DateChangeForm,
+    DepositMovementForm, LateTransferForm,
+    ManualBookingForm, ReportPeriodForm, StorefrontBookingForm,
+)
+from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
+from .models import Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, Organization, TelegramInvite, TelegramNotice
+from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
+from .reporting import pilot_report
 from .services import (
     BookingRejected,
     active_blocks,
+    anonymize_booking_guest,
     block_dates,
     blocking_bookings,
     cancel_booking,
@@ -28,13 +40,17 @@ from .services import (
     create_manual_booking,
     date_change_quote,
     date_change_snapshot,
-    finish_cleaning_as_owner,
-    owner_bookings,
-    owner_cottages,
+    finish_cleaning_from_dashboard,
+    managed_bookings,
+    managed_cottages,
+    management_memberships,
     record_booking_payment,
     record_checkout,
+    record_deposit_movement,
+    record_late_transfer,
     reopen_dates,
     reschedule_booking,
+    resolve_late_transfer,
 )
 
 
@@ -43,30 +59,157 @@ class PrepaymentForm(forms.Form):
 
 
 def owner_memberships(user):
-    return Membership.objects.filter(user=user, role=Membership.Role.OWNER)
+    return Membership.objects.filter(user=user, user__is_active=True, role=Membership.Role.OWNER)
 
 
 @never_cache
 @login_required
 @require_safe
 def home(request):
-    memberships = owner_memberships(request.user)
-    if not memberships.exists():
+    if not management_memberships(request.user.pk).exists():
         raise Http404
     bookings = (
-        owner_bookings(request.user.pk)
+        managed_bookings(request.user.pk)
         .select_related("cottage", "cleaning_task")
         .order_by("-created_at", "-pk")
     )
+    pending_cleaning = request.GET.get("cleaning") == "pending"
+    if pending_cleaning:
+        bookings = bookings.filter(cleaning_task__isnull=False, cleaning_task__done_at__isnull=True)
     page = Paginator(bookings, 20).get_page(request.GET.get("page"))
-    return render(request, "bookings/owner_home.html", {"page": page})
+    return render(request, "bookings/owner_home.html", {
+        "page": page, "pending_cleaning": pending_cleaning,
+    })
+
+
+def owned_organizations(user):
+    return Organization.objects.filter(
+        pk__in=owner_memberships(user).values("organization_id"),
+    ).order_by("name", "pk")
+
+
+def owned_cottages(user):
+    return Cottage.objects.filter(
+        organization_id__in=owner_memberships(user).values("organization_id"),
+    )
+
+
+@never_cache
+@login_required
+@require_safe
+def owner_exports(request):
+    organizations = owned_organizations(request.user)
+    if not organizations.exists():
+        raise Http404
+    return render(request, "bookings/owner_exports.html", {"organizations": organizations})
+
+
+@never_cache
+@login_required
+@require_safe
+def download_owner_export(request, organization_id, report):
+    if not 0 < organization_id <= 2**63 - 1:
+        raise Http404
+    organization = get_object_or_404(owner_memberships(request.user), organization_id=organization_id)
+    bookings = Booking.objects.filter(cottage__organization_id=organization.organization_id)
+    if report == "bookings":
+        return csv_response(f"bosogo-{organization_id}-bookings.csv", BOOKING_COLUMNS, booking_rows(bookings))
+    if report == "payments":
+        return csv_response(f"bosogo-{organization_id}-payments.csv", PAYMENT_COLUMNS, payment_rows(bookings))
+    if report == "deposits":
+        return csv_response(f"bosogo-{organization_id}-deposits.csv", DEPOSIT_COLUMNS, deposit_rows(bookings))
+    raise Http404
+
+
+@never_cache
+@login_required
+@require_safe
+def owner_setup(request):
+    if not owner_memberships(request.user).exists():
+        raise Http404
+    cottages = owned_cottages(request.user).select_related("organization")
+    return render(request, "bookings/owner_setup.html", {
+        "cottages": cottages.order_by("organization__name", "name", "pk"),
+        "support_email": settings.BOSOGO_SUPPORT_EMAIL,
+        "tagged_sources": StorefrontBookingForm.tagged_sources,
+    })
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def add_cottage(request):
+    organizations = owned_organizations(request.user)
+    organization_ids = list(organizations.values_list("pk", flat=True)[:2])
+    if not organization_ids:
+        raise Http404
+    form = CottageCreateForm(
+        request.POST if request.method == "POST" else None,
+        organizations=organizations,
+        initial={
+            "request_key": uuid.uuid4(),
+            "organization": organization_ids[0] if len(organization_ids) == 1 else None,
+        },
+        label_suffix="",
+    )
+    status = 200
+    if request.method == "POST":
+        status = 400
+        if form.is_valid():
+            fields = form.cleaned_data.copy()
+            request_key = fields.pop("request_key")
+            organization = fields.pop("organization")
+            with transaction.atomic():
+                get_object_or_404(
+                    owner_memberships(request.user).select_for_update(of=("self",)),
+                    organization=organization,
+                )
+                cottage, created = Cottage.objects.get_or_create(
+                    slug=f"cottage-{request_key.hex}",
+                    defaults={"organization": organization, **fields},
+                )
+            if cottage.organization_id != organization.pk or any(
+                getattr(cottage, name) != value for name, value in fields.items()
+            ):
+                form.add_error(None, "Эта форма уже использована. Откройте новую форму для другого объекта.")
+                status = 409
+            else:
+                if created:
+                    messages.success(request, "Объект добавлен. Перед публикацией внесите занятые даты.")
+                return redirect("owner_setup")
+    return render(request, "bookings/owner_add_cottage.html", {"form": form}, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def cottage_settings(request, cottage_id):
+    if not 0 < cottage_id <= 2**63 - 1:
+        raise Http404
+    cottages = owned_cottages(request.user)
+    if request.method == "POST":
+        with transaction.atomic():
+            cottage = get_object_or_404(cottages.select_for_update(), pk=cottage_id)
+            form = CottageSettingsForm(request.POST, instance=cottage, label_suffix="")
+            if form.is_valid():
+                form.save()
+                messages.success(request, "Тариф и видимость витрины сохранены.")
+                return redirect("owner_setup")
+        status = 400
+    else:
+        cottage = get_object_or_404(cottages, pk=cottage_id)
+        form = CottageSettingsForm(instance=cottage, label_suffix="")
+        status = 200
+    return render(request, "bookings/owner_cottage_settings.html", {
+        "cottage": cottage, "form": form,
+    }, status=status)
 
 
 @never_cache
 @login_required
 @require_safe
 def calendar(request):
-    if not owner_memberships(request.user).exists():
+    if not management_memberships(request.user.pk).exists():
         raise Http404
     window = timedelta(days=14)
     now = timezone.now()
@@ -80,9 +223,9 @@ def calendar(request):
     days = [start + timedelta(days=offset) for offset in range(window.days)]
     occupied = {}
     bookings = blocking_bookings(
-        owner_bookings(request.user.pk), check_in=start, check_out=end, now=now,
+        managed_bookings(request.user.pk), check_in=start, check_out=end, now=now,
     ).order_by("status", "pk")
-    cottages = owner_cottages(request.user.pk)
+    cottages = managed_cottages(request.user.pk)
     blocks = active_blocks(CottageBlock.objects.filter(cottage__in=cottages), check_in=start, check_out=end)
     for occupancy in chain(bookings, blocks):
         first = max(start, occupancy.check_in)
@@ -106,9 +249,9 @@ def calendar(request):
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def calendar_blocks(request):
-    if not owner_memberships(request.user).exists():
+    if not management_memberships(request.user.pk).exists():
         raise Http404
-    cottages = owner_cottages(request.user.pk)
+    cottages = managed_cottages(request.user.pk)
     today = timezone.localdate()
     form = CottageBlockForm(
         request.POST if request.method == "POST" else None, cottages=cottages,
@@ -157,40 +300,36 @@ def reopen_calendar_block(request, block_id):
 @login_required
 @require_safe
 def statistics(request):
-    if not owner_memberships(request.user).exists():
+    if not management_memberships(request.user.pk).exists():
         raise Http404
     include_demo = request.GET.get("demo") == "1"
-    bookings = owner_bookings(request.user.pk)
+    cottages = managed_cottages(request.user.pk)
     if not include_demo:
-        bookings = bookings.filter(cottage__is_demo=False)
-    events = ProductEvent.objects.filter(
-        booking__in=bookings, occurred_at__gte=timezone.now() - timedelta(days=30),
-    )
-    totals = dict(events.values_list("name").annotate(total=Count("pk")))
-    confirmed = events.filter(name=ProductEvent.Name.BOOKING_CONFIRMED)
-    by_source = dict(confirmed.values_list("booking__source").annotate(total=Count("pk")))
-    return render(
-        request,
-        "bookings/owner_statistics.html",
-        {
-            "include_demo": include_demo,
-            "metrics": [(label, totals.get(name, 0)) for name, label in ProductEvent.Name.choices],
-            "sources": [(label, by_source[source]) for source, label in Booking.Source.choices
-                        if source in by_source],
-        },
-    )
+        cottages = cottages.filter(is_demo=False)
+    form = ReportPeriodForm(request.GET, label_suffix="")
+    context = {"include_demo": include_demo, "period_form": form}
+    if not form.is_valid():
+        return render(request, "bookings/owner_statistics.html", context, status=400)
+    report = pilot_report(cottages, **form.cleaned_data)
+    if request.GET.get("format") == "csv":
+        return csv_response(
+            "bosogo-owner-report.csv",
+            ("Раздел", "Показатель", "Значение"),
+            report_rows(report, include_demo),
+        )
+    return render(request, "bookings/owner_statistics.html", {**context, **report})
 
 
 @never_cache
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def add_booking(request):
-    if not owner_memberships(request.user).exists():
+    if not management_memberships(request.user.pk).exists():
         raise Http404
     today = timezone.localdate()
     form = ManualBookingForm(
         request.POST if request.method == "POST" else None,
-        cottages=owner_cottages(request.user.pk), initial={"request_key": uuid.uuid4()},
+        cottages=managed_cottages(request.user.pk), initial={"request_key": uuid.uuid4()},
         label_suffix="",
     )
     form.fields["check_in"].widget.attrs["min"] = today.isoformat()
@@ -218,7 +357,7 @@ def add_booking(request):
 @require_http_methods(["GET", "HEAD", "POST"])
 def booking_detail(request, reference):
     booking = get_object_or_404(
-        owner_bookings(request.user.pk).select_related("cottage", "cleaning_task__cleaner"),
+        managed_bookings(request.user.pk).select_related("cottage", "cleaning_task__cleaner"),
         reference=reference,
     )
     form = PrepaymentForm(
@@ -256,11 +395,24 @@ def booking_detail(request, reference):
         {
             "booking": booking,
             "form": form,
+            "show_anonymization": booking.can_anonymize_guest and owner_memberships(request.user).filter(
+                organization_id=booking.cottage.organization_id,
+            ).exists(),
             "cleaning": cleaning,
+            "incident_history": [
+                (incident, signing.dumps([incident.pk, request.user.pk], salt=PHOTO_LINK_SALT))
+                for incident in cleaning.incidents.defer("photo")
+                .select_related("cleaner__user").order_by("-created_at", "-pk")
+            ] if cleaning else [],
             "notice": notice,
+            "can_manage_cottage_telegram": owner_memberships(request.user).filter(
+                organization_id=booking.cottage.organization_id,
+            ).exists() if cleaning and cleaning.cleaner_id else False,
             "today": timezone.localdate(),
             "amount_paid": amount_paid,
             "amount_due": booking.total_price - amount_paid,
+            "deposit_balance": booking.deposit_balance,
+            "deposit_movements": booking.deposit_movements.select_related("recorded_by").order_by("-recorded_at", "-pk"),
             "payments": booking.payments.select_related("recorded_by").order_by("-recorded_at", "-pk"),
             "date_changes": booking.date_changes.select_related("changed_by").order_by("-changed_at", "-pk"),
         },
@@ -271,9 +423,59 @@ def booking_detail(request, reference):
 @never_cache
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
+def anonymize_guest(request, reference):
+    booking = get_object_or_404(
+        Booking.objects.filter(cottage__in=owned_cottages(request.user)), reference=reference,
+    )
+    status = 200
+    error_message = ""
+    if request.method == "POST":
+        if request.POST.get("confirmed") != "yes":
+            error_message = "Подтвердите удаление контактов."
+            status = 400
+        else:
+            try:
+                anonymize_booking_guest(request.user.pk, reference)
+            except Booking.DoesNotExist as error:
+                raise Http404 from error
+            except BookingRejected as error:
+                error_message = str(error)
+                status = 409
+            else:
+                messages.success(request, "Имя и телефон удалены из брони.")
+                return redirect("owner_booking", reference=reference)
+    return render(request, "bookings/owner_anonymize_guest.html", {
+        "booking": booking, "error_message": error_message,
+    }, status=status)
+
+
+@never_cache
+@login_required
+@require_safe
+def incident_photo(request, token):
+    try:
+        incident_id, user_id = signing.loads(token, salt=PHOTO_LINK_SALT, max_age=PHOTO_LINK_SECONDS)
+    except signing.BadSignature as error:
+        raise Http404 from error
+    if user_id != request.user.pk:
+        raise Http404
+    incident = get_object_or_404(
+        CleaningIncident.objects.filter(task__booking__in=managed_bookings(request.user.pk)).only("photo"),
+        pk=incident_id,
+    )
+    response = HttpResponse(bytes(incident.photo), content_type="image/jpeg")
+    response.headers["Content-Disposition"] = 'inline; filename="incident.jpg"'
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
 def add_payment(request, reference):
     booking = get_object_or_404(
-        owner_bookings(request.user.pk).select_related("cottage"), reference=reference,
+        managed_bookings(request.user.pk).select_related("cottage"), reference=reference,
     )
     amount_due = booking.amount_due
     form = BookingPaymentForm(
@@ -305,9 +507,88 @@ def add_payment(request, reference):
 @never_cache
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
+def add_deposit_movement(request, reference):
+    booking = get_object_or_404(
+        managed_bookings(request.user.pk).select_related("cottage"), reference=reference,
+    )
+    form = DepositMovementForm(
+        request.POST if request.method == "POST" else None,
+        initial={"request_key": uuid.uuid4()}, label_suffix="",
+    )
+    status = 200
+    if request.method == "POST":
+        status = 400
+        if form.is_valid():
+            try:
+                record_deposit_movement(request.user.pk, reference, **form.cleaned_data)
+            except Booking.DoesNotExist as error:
+                raise Http404 from error
+            except BookingRejected as error:
+                form.add_error(None, str(error))
+                status = 409
+            else:
+                messages.success(request, "Операция по залогу сохранена.")
+                return redirect("owner_booking", reference=reference)
+    balance = booking.deposit_balance
+    return render(request, "bookings/owner_deposit_movement.html", {
+        "booking": booking, "form": form, "deposit_balance": balance,
+        "eligible": booking.status == Booking.Status.CONFIRMED or balance > 0,
+    }, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def late_transfer(request, reference):
+    booking = get_object_or_404(
+        managed_bookings(request.user.pk).select_related("cottage", "late_transfer__replacement"),
+        reference=reference,
+    )
+    transfer = getattr(booking, "late_transfer", None)
+    if transfer is None and not booking.hold_expired:
+        raise Http404
+    status = 200
+    action = request.POST.get("action") if request.method == "POST" else None
+    if request.method == "POST" and action not in ("record", "replace", "refund"):
+        raise Http404
+    refund = action == "refund"
+    use_dates = action == "replace" or (transfer is not None and action != "record")
+    form_class = DateChangeForm if use_dates else LateTransferForm
+    if refund:
+        form_class = forms.Form
+    form = form_class(
+        request.POST if request.method == "POST" else None,
+        label_suffix="",
+    )
+    if request.method == "POST":
+        if refund or form.is_valid():
+            try:
+                if refund:
+                    resolve_late_transfer(request.user.pk, reference)
+                elif action == "replace":
+                    resolve_late_transfer(request.user.pk, reference, **form.cleaned_data)
+                else:
+                    record_late_transfer(request.user.pk, reference, **form.cleaned_data)
+            except (Booking.DoesNotExist, LateTransfer.DoesNotExist) as error:
+                raise Http404 from error
+            except BookingRejected as error:
+                form.add_error(None, str(error))
+                status = 409
+            else:
+                return redirect("owner_late_transfer", reference=reference)
+        else:
+            status = 400
+    return render(request, "bookings/owner_late_transfer.html", {
+        "booking": booking, "transfer": transfer, "form": form,
+    }, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
 def change_dates(request, reference):
     booking = get_object_or_404(
-        owner_bookings(request.user.pk).select_related("cottage"), reference=reference,
+        managed_bookings(request.user.pk).select_related("cottage"), reference=reference,
     )
     initial = {"check_in": booking.check_in, "check_out": booking.check_out}
     applying = request.method == "POST" and "quote" in request.POST
@@ -365,7 +646,7 @@ def change_dates(request, reference):
 OWNER_ACTIONS = {
     "cancel": (cancel_booking, "Бронь отменена. Даты снова доступны."),
     "checkout": (record_checkout, "Выезд оформлен. Задача на уборку создана."),
-    "cleaned": (finish_cleaning_as_owner, "Уборка завершена."),
+    "cleaned": (finish_cleaning_from_dashboard, "Уборка завершена."),
 }
 
 
@@ -389,6 +670,36 @@ def booking_action(request, reference, action):
 
 @never_cache
 @login_required
+@require_safe
+def telegram_delivery(request):
+    if not owner_memberships(request.user).exists():
+        raise Http404
+    notices = owner_notices(request.user.pk).select_related(
+        "recipient__user", "booking__cottage",
+    ).order_by("-pk")
+    page = Paginator(notices, 20).get_page(request.GET.get("page"))
+    return render(request, "bookings/owner_telegram_delivery.html", {"page": page})
+
+
+@never_cache
+@login_required
+@require_POST
+def retry_telegram_delivery(request, notice_id):
+    if not 0 < notice_id <= 2**63 - 1:
+        raise Http404
+    try:
+        queued = requeue_notice(request.user.pk, notice_id)
+    except TelegramNotice.DoesNotExist as error:
+        raise Http404 from error
+    if queued:
+        messages.success(request, "Уведомление снова в очереди.")
+    else:
+        messages.error(request, "Повтор недоступен. Проверьте привязку Telegram и состояние задачи.")
+    return redirect("owner_telegram_delivery")
+
+
+@never_cache
+@login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def telegram_settings(request):
     owners = owner_memberships(request.user)
@@ -399,16 +710,31 @@ def telegram_settings(request):
         user__is_active=True,
     ).select_related("user", "organization")
     members = (members.filter(pk__in=owners) | members.filter(role=Membership.Role.CLEANER))
+    pending_invites = TelegramInvite.objects.filter(
+        membership_id=OuterRef("pk"), used_at__isnull=True, expires_at__gt=timezone.now(),
+    )
+    members = members.annotate(has_pending_invite=Exists(pending_invites))
     members = members.order_by("organization__name", "role", "pk")
     token_link = None
     if request.method == "POST":
         member_id = request.POST.get("membership", "")
         if not member_id.isascii() or not member_id.isdecimal() or len(member_id) > 18:
             raise Http404
-        member = get_object_or_404(members, pk=member_id)
-        if settings.TELEGRAM_BOT_USERNAME:
-            token = issue_invite(member.pk)
-            token_link = f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}?start={token}"
+        action = request.POST.get("action", "issue")
+        with transaction.atomic():
+            member = get_object_or_404(members.select_for_update(of=("self",)), pk=member_id)
+            if action in ("revoke", "disconnect"):
+                revoke_telegram_access(member.pk, disconnect=action == "disconnect")
+                if action == "disconnect":
+                    messages.success(request, "Telegram отключён. Ожидающие ссылки отозваны.")
+                else:
+                    messages.success(request, "Ссылка отозвана.")
+                return redirect("owner_telegram")
+            if action != "issue":
+                raise Http404
+            if settings.TELEGRAM_BOT_USERNAME:
+                token = issue_invite(member.pk)
+                token_link = f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}?start={token}"
     return render(
         request,
         "bookings/owner_telegram.html",

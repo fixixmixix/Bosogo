@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_safe
 
-from .forms import BookingForm
+from .forms import StorefrontBookingForm
 from .models import Booking, Cottage
 from .services import BookingRejected, reserve
 
@@ -35,9 +35,12 @@ def demo(request):
 def storefront(request, slug):
     cottage = get_object_or_404(Cottage, slug=slug, is_published=True)
     today = timezone.localdate()
-    form = BookingForm(
+    form = StorefrontBookingForm(
         request.POST if request.method == "POST" else None,
-        initial={"request_key": uuid.uuid4()},
+        initial={
+            "request_key": uuid.uuid4(),
+            "source": StorefrontBookingForm.normalize_source(request.GET.get("utm_source", "")),
+        },
         label_suffix="",
     )
     form.fields["check_in"].widget.attrs["min"] = today.isoformat()
