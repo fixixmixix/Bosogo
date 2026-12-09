@@ -349,6 +349,24 @@ class OwnerWorkflowTests(TestCase):
         self.assertContains(completed_setup, detail)
         self.assertNotContains(completed_setup, "Первая заявка ещё не подтверждена.")
 
+    def test_owner_can_edit_or_clear_instructions_without_changing_rates(self):
+        url = reverse("owner_cottage_settings", args=[self.cottage.pk])
+        setup = reverse("owner_setup")
+        rates = {"weekday_price": 6500, "weekend_price": 8500, "is_published": "on"}
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url, {**rates, "prepayment_instructions": "Чужой текст"}).status_code, 404)
+        self.client.force_login(self.owner)
+        text = "  Переведите 1000 сом после согласования.  "
+        self.assertRedirects(self.client.post(url, {**rates, "prepayment_instructions": text}), setup)
+        self.assertRedirects(self.client.post(url, rates), setup)
+        self.cottage.refresh_from_db()
+        self.assertEqual(self.cottage.prepayment_instructions, text.strip())
+        self.assertFalse(self.cottage.rate_changes.exists())
+        self.assertEqual(self.client.post(url, {**rates, "prepayment_instructions": "x" * 501}).status_code, 400)
+        self.assertRedirects(self.client.post(url, {**rates, "prepayment_instructions": ""}), setup)
+        self.cottage.refresh_from_db()
+        self.assertEqual(self.cottage.prepayment_instructions, "")
+
     def test_only_owners_can_change_rates_or_publish_their_organization(self):
         settings_url = reverse("owner_cottage_settings", args=[self.cottage.pk])
         rates = {"weekday_price": 1, "weekend_price": 1, "is_published": "on"}

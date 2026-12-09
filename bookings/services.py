@@ -109,6 +109,7 @@ def create_on_locked_cottage(
         source=source,
         status=status,
         prepayment_amount=prepayment_amount,
+        prepayment_instructions=cottage.prepayment_instructions if status == Booking.Status.HOLD and not cottage.is_demo else "",
         prepaid_at=now if prepayment_amount else None,
         hold_expires_at=now + HOLD_DURATION if status == Booking.Status.HOLD else now,
     )

@@ -176,12 +176,25 @@ class DateChangeForm(forms.Form):
 class CottageSettingsForm(forms.ModelForm):
     class Meta:
         model = Cottage
-        fields = ["weekday_price", "weekend_price", "is_published"]
+        fields = ["weekday_price", "weekend_price", "is_published", "prepayment_instructions"]
         labels = {
             "weekday_price": "Воскресенье–четверг, сом за ночь",
             "weekend_price": "Пятница и суббота, сом за ночь",
             "is_published": "Открыть витрину для новых заявок",
+            "prepayment_instructions": "Инструкция по предоплате для гостя",
         }
+        widgets = {"prepayment_instructions": forms.Textarea(attrs={"rows": 4})}
+        help_texts = {
+            "prepayment_instructions": (
+                "Укажите размер предоплаты и способ перевода или контакты для связи. "
+                "Текст показывается гостю по ссылке активного резерва. Изменения действуют на новые заявки."
+            ),
+        }
+
+    def clean_prepayment_instructions(self):
+        if self.add_prefix("prepayment_instructions") not in self.data:
+            return self.instance.prepayment_instructions
+        return self.cleaned_data["prepayment_instructions"]
 
 
 class CottageWeatherForm(forms.ModelForm):

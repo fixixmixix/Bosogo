@@ -71,6 +71,41 @@ class StorefrontBookingTests(TransactionTestCase):
         self.assertNotContains(receipt, booking.guest_phone)
         self.assertIn("no-store", receipt["Cache-Control"])
 
+    def test_prepayment_instructions_are_snapshotted_for_active_reservations(self):
+        instructions = "Предоплата 1500 сом.\nКонтакт: <b>демо</b>"
+        Cottage.objects.filter(pk=self.cottage.pk).update(prepayment_instructions=instructions)
+        self.assertNotContains(self.client.get(self.url), "Предоплата 1500 сом")
+        data = self.request_data()
+        created = self.client.post(self.url, data)
+        self.assertEqual(created.status_code, 303)
+        receipt = self.client.get(created["Location"])
+        self.assertContains(receipt, "Предоплата 1500 сом")
+        self.assertContains(receipt, "&lt;b&gt;демо&lt;/b&gt;")
+        self.assertEqual(receipt["Referrer-Policy"], "strict-origin")
+
+        Cottage.objects.filter(pk=self.cottage.pk).update(prepayment_instructions="Новая инструкция")
+        self.assertEqual(self.client.post(self.url, data)["Location"], created["Location"])
+        self.assertContains(self.client.get(created["Location"]), "Предоплата 1500 сом")
+        self.assertNotContains(self.client.get(created["Location"]), "Новая инструкция")
+        booking = Booking.objects.get()
+        self.assertEqual(booking.prepayment_instructions, instructions)
+        Booking.objects.filter(pk=booking.pk).update(status=Booking.Status.CONFIRMED)
+        self.assertNotContains(self.client.get(created["Location"]), "Предоплата 1500 сом")
+        Booking.objects.filter(pk=booking.pk).update(
+            status=Booking.Status.HOLD, hold_expires_at=timezone.now() - timedelta(seconds=1),
+        )
+        self.assertNotContains(self.client.get(created["Location"]), "Предоплата 1500 сом")
+
+    def test_demo_and_unconfigured_reservations_offer_safe_next_steps(self):
+        receipt = self.client.post(self.url, self.request_data(), follow=True)
+        self.assertContains(receipt, "Дождитесь сообщения владельца")
+        Cottage.objects.filter(pk=self.cottage.pk).update(is_demo=True, prepayment_instructions="Реальные реквизиты")
+        data = self.request_data()
+        data.update(check_in=self.check_out, check_out=self.check_out + timedelta(days=1))
+        demo_receipt = self.client.post(self.url, data, follow=True)
+        self.assertContains(demo_receipt, "Это тестовая заявка")
+        self.assertNotContains(demo_receipt, "Реальные реквизиты")
+
     def test_expired_hold_releases_dates(self):
         created = self.client.post(self.url, self.request_data())
         Booking.objects.update(hold_expires_at=timezone.now() - timedelta(seconds=1))

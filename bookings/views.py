@@ -96,7 +96,7 @@ def reservation(request, reference):
     booking = get_object_or_404(Booking.objects.select_related("cottage"), reference=reference)
     remaining = booking.hold_expires_at - timezone.now()
     active_hold = booking.status == Booking.Status.HOLD and remaining > timedelta(0)
-    return render(
+    response = render(
         request,
         "bookings/reservation.html",
         {
@@ -110,3 +110,5 @@ def reservation(request, reference):
             if active_hold or booking.status == Booking.Status.CONFIRMED else (),
         },
     )
+    response["Referrer-Policy"] = "strict-origin"
+    return response

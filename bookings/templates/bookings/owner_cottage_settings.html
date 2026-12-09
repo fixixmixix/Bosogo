@@ -21,6 +21,7 @@
             {{ field.label_tag }}{{ field }}
           {% endif %}
           {{ field.errors }}
+          {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
         </div>
       {% endfor %}
       <p class="hint">Тариф применяется к новым заявкам. Закрытие витрины останавливает новые заявки, существующие остаются в кабинете.</p>

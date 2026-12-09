@@ -155,7 +155,7 @@ h2 { font-size: clamp(1.8rem, 3vw, 2.5rem); line-height: 1.1; }
   font-size: .87rem;
   font-weight: 650;
 }
-.field input {
+.field input, .field textarea {
   display: block;
   min-width: 0;
   width: 100%;
@@ -167,6 +167,8 @@ h2 { font-size: clamp(1.8rem, 3vw, 2.5rem); line-height: 1.1; }
   color: var(--ink);
   font: inherit;
 }
+.field textarea { resize: vertical; }
+.copy-action { padding: 0; border: 0; background: none; cursor: pointer; }
 .field input[aria-invalid="true"] { border-color: var(--red); }
 .errorlist { margin: .35rem 0 0; list-style: none; padding: 0; }
 .field .errorlist { color: var(--red); font-size: .83rem; }

@@ -973,7 +973,7 @@ class DemoJourneyTests(TestCase):
 class PromiseBackfillTests(TransactionTestCase):
     def test_existing_booking_and_block_survive_upgrade(self):
         before = [("bookings", "0014_booking_deposit_movements")]
-        after = [("bookings", "0016_cleaning_task_start")]
+        after = MigrationExecutor(connection).loader.graph.leaf_nodes()
         MigrationExecutor(connection).migrate([("bookings", "0007_bookingpayment")])
         self.addCleanup(self.restore_latest_migrations)
         executor = MigrationExecutor(connection)
@@ -1005,6 +1005,7 @@ class PromiseBackfillTests(TransactionTestCase):
         self.assertEqual((current.prepayment_amount, current.total_price, current.reference),
                          (25, 100, booking.reference))
         self.assertEqual(current.deposit_balance, 30)
+        self.assertEqual(current.prepayment_instructions, "")
         task = CleaningTask.objects.get(pk=old_task.pk)
         self.assertIsNone(task.started_at)
         self.assertEqual(task.done_at, done_at)
