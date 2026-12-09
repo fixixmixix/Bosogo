@@ -563,6 +563,33 @@ class OwnerWorkflowTests(TestCase):
         self.client.force_login(self.cleaner.user)
         self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_calendar_paginates_cottages_without_losing_the_selected_period(self):
+        start = timezone.localdate() + timedelta(days=9)
+        Cottage.objects.bulk_create([
+            Cottage(
+                organization=self.cottage.organization, name="A Cottage", slug=f"calendar-cottage-{number}",
+                weekday_price=1000, weekend_price=1000,
+            )
+            for number in range(20)
+        ])
+        booking = self.booking(status=Booking.Status.CONFIRMED, arrival=start)
+        self.client.force_login(self.owner)
+        url = reverse("owner_calendar")
+
+        first = self.client.get(url, {"start": start.isoformat()})
+        self.assertEqual(len(first.context["rows"]), 20)
+        self.assertNotContains(first, reverse("owner_booking", args=[booking.reference]))
+        self.assertContains(first, f"?start={start.isoformat()}&amp;page=2")
+
+        second = self.client.get(url, {"start": start.isoformat(), "page": 2})
+        (cottage, cells), = second.context["rows"]
+        self.assertEqual(cottage, self.cottage)
+        self.assertEqual(cells[:2], [booking, None])
+        self.assertEqual(second.context["days"][0], start)
+        self.assertContains(second, f"?start={(start + timedelta(days=14)).isoformat()}&amp;page=2")
+        self.assertContains(second, f"?start={start.isoformat()}&amp;page=1")
+        self.assertEqual(self.client.get(url, {"page": "invalid"}).context["cottage_page"].number, 1)
+
     def test_late_transfer_keeps_other_booking_and_creates_only_one_replacement(self):
         expired = self.booking(expires=timezone.now() - timedelta(minutes=1))
         competing = self.booking(status=Booking.Status.CONFIRMED)

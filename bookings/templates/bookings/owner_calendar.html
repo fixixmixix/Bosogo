@@ -9,9 +9,9 @@
     <a class="button" href="{% url 'owner_add_booking' %}">Добавить бронь</a>
   </div>
   <nav class="page-nav" aria-label="Период календаря">
-    <a class="nav-link" href="?start={{ previous_date|date:'Y-m-d' }}">← Назад</a>
-    <a class="nav-link" href="{% url 'owner_calendar' %}">Сегодня</a>
-    <a class="nav-link" href="?start={{ next_date|date:'Y-m-d' }}">Дальше →</a>
+    <a class="nav-link" href="{% querystring start=previous_date|date:'Y-m-d' page=cottage_page.number %}">← Назад</a>
+    <a class="nav-link" href="{% querystring start=None page=cottage_page.number %}">Сегодня</a>
+    <a class="nav-link" href="{% querystring start=next_date|date:'Y-m-d' page=cottage_page.number %}">Дальше →</a>
     <a class="nav-link" href="{% url 'owner_calendar_blocks' %}">Закрыть даты</a>
   </nav>
   {% if rows %}
@@ -55,6 +55,13 @@
       </table>
     </div>
     <p class="hint">Ячейка показывает ночь, которая начинается в указанную дату. День выезда уже доступен для следующего заезда.</p>
+    {% if cottage_page.has_other_pages %}
+      <nav class="page-nav" aria-label="Страницы домиков">
+        {% if cottage_page.has_previous %}<a class="nav-link" href="{% querystring page=cottage_page.previous_page_number %}">Предыдущие домики</a>{% endif %}
+        <span>Страница {{ cottage_page.number }} из {{ cottage_page.paginator.num_pages }}</span>
+        {% if cottage_page.has_next %}<a class="nav-link" href="{% querystring page=cottage_page.next_page_number %}">Следующие домики</a>{% endif %}
+      </nav>
+    {% endif %}
   {% else %}
     <p class="intro">Календарь появится после добавления первого домика.</p>
   {% endif %}

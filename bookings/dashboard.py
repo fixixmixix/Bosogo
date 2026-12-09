@@ -342,12 +342,19 @@ def calendar(request):
     start = min(start, date.max - window)
     end = start + window
     days = [start + timedelta(days=offset) for offset in range(window.days)]
+    cottages = managed_cottages(request.user.pk)
+    cottage_page = Paginator(cottages.only("name").order_by("name", "pk"), 20).get_page(request.GET.get("page"))
+    visible_cottages = list(cottage_page)
+    cottage_ids = [cottage.pk for cottage in visible_cottages]
     occupied = {}
     bookings = blocking_bookings(
-        managed_bookings(request.user.pk), check_in=start, check_out=end, now=now,
-    ).order_by("status", "pk")
-    cottages = managed_cottages(request.user.pk)
-    blocks = active_blocks(CottageBlock.objects.filter(cottage__in=cottages), check_in=start, check_out=end)
+        Booking.objects.filter(cottage__in=cottages, cottage_id__in=cottage_ids),
+        check_in=start, check_out=end, now=now,
+    ).only("cottage", "check_in", "check_out", "reference", "guest_name", "status").order_by("status", "pk")
+    blocks = active_blocks(
+        CottageBlock.objects.filter(cottage__in=cottages, cottage_id__in=cottage_ids),
+        check_in=start, check_out=end,
+    ).only("cottage", "check_in", "check_out", "reason")
     for occupancy in chain(bookings, blocks):
         first = max(start, occupancy.check_in)
         nights = (min(end, occupancy.check_out) - first).days
@@ -355,12 +362,13 @@ def calendar(request):
             occupied.setdefault((occupancy.cottage_id, first + timedelta(days=offset)), occupancy)
     rows = [
         (cottage, [occupied.get((cottage.pk, day)) for day in days])
-        for cottage in cottages.order_by("name", "pk")
+        for cottage in visible_cottages
     ]
     return render(request, "bookings/owner_calendar.html", {
         "days": days,
         "today": today,
         "rows": rows,
+        "cottage_page": cottage_page,
         "previous_date": start - min(window, start - date.min),
         "next_date": min(end, date.max - window),
     })
