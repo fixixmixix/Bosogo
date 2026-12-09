@@ -1,12 +1,31 @@
 from datetime import timedelta
 
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_POST
 
 from .calendar_imports import apply_import_plan, plan_import, read_ical
 from .calendar_network import CalendarDownloadError, SYNC_INTERVAL_MINUTES, download_calendar
+from .dashboard import owned_cottages
 from .models import Cottage, CottageCalendarSource, Membership
+
+
+MANUAL_REFRESH_INTERVAL = timedelta(minutes=1)
+
+
+def schedule_next_attempt(source, now):
+    if source is not None:
+        source.last_attempt_at = now
+        source.next_sync_at = now + timedelta(minutes=SYNC_INTERVAL_MINUTES)
+        source.save(update_fields=["last_attempt_at", "next_sync_at"])
+    return source
 
 
 @transaction.atomic
@@ -15,11 +34,38 @@ def claim_calendar():
     source = CottageCalendarSource.objects.filter(next_sync_at__lte=now).order_by(
         "next_sync_at", "pk",
     ).select_for_update(skip_locked=True).first()
-    if source is not None:
-        source.last_attempt_at = now
-        source.next_sync_at = now + timedelta(minutes=SYNC_INTERVAL_MINUTES)
-        source.save(update_fields=["last_attempt_at", "next_sync_at"])
-    return source
+    return schedule_next_attempt(source, now)
+
+
+@transaction.atomic
+def claim_manual_refresh(sources, source_id):
+    now = timezone.now()
+    source = sources.filter(pk=source_id).filter(
+        Q(last_attempt_at__isnull=True) | Q(last_attempt_at__lte=now - MANUAL_REFRESH_INTERVAL),
+    ).select_for_update(skip_locked=True).first()
+    return schedule_next_attempt(source, now)
+
+
+@never_cache
+@login_required
+@require_POST
+def refresh_calendar(request, cottage_id):
+    if not 0 < cottage_id <= 2**63 - 1:
+        raise Http404
+    sources = CottageCalendarSource.objects.filter(
+        cottage__in=owned_cottages(request.user), cottage_id=cottage_id, next_sync_at__isnull=False,
+    )
+    source = get_object_or_404(sources.only("pk"))
+    claim = claim_manual_refresh(sources, source.pk)
+    if claim is None:
+        messages.warning(request, "Подождите минуту перед повторной проверкой календаря.")
+    else:
+        outcome = sync_calendar(claim, actor_id=request.user.pk)
+        if outcome == CottageCalendarSource.State.SYNCED:
+            messages.success(request, "Календарь обновлён.")
+        elif outcome is not None:
+            messages.warning(request, CottageCalendarSource.State(outcome).label + ". Текущая занятость сохранена.")
+    return redirect("owner_cottage_ical_import", cottage_id=cottage_id)
 
 
 def owners_for(source, organization_id):
@@ -29,7 +75,7 @@ def owners_for(source, organization_id):
     )
 
 
-def sync_calendar(claim):
+def sync_calendar(claim, *, actor_id=None):
     state = CottageCalendarSource.State
     intervals = []
     outcome = state.REVOKED
@@ -42,11 +88,11 @@ def sync_calendar(claim):
             outcome = state.INVALID
         else:
             outcome = state.SYNCED
-    return finish_sync(claim, intervals, outcome)
+    return finish_sync(claim, intervals, outcome, actor_id=actor_id)
 
 
 @transaction.atomic
-def finish_sync(claim, intervals, outcome):
+def finish_sync(claim, intervals, outcome, *, actor_id=None):
     state = CottageCalendarSource.State
     cottage = Cottage.objects.select_for_update().filter(pk=claim.cottage_id).first()
     if cottage is None:
@@ -65,7 +111,7 @@ def finish_sync(claim, intervals, outcome):
         if plan.conflicts:
             outcome = state.CONFLICT
         else:
-            apply_import_plan(cottage, plan, now, source.configured_by_id)
+            apply_import_plan(cottage, plan, now, actor_id or source.configured_by_id)
             source.last_success_at = now
     source.state = outcome
     source.save(update_fields=["state", "last_success_at", "next_sync_at"])

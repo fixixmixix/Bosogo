@@ -10,7 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .calendar_network import CalendarDownloadError
+from .calendar_network import CalendarDownloadError, SYNC_INTERVAL_MINUTES
 from .models import Booking, Cottage, CottageBlock, CottageCalendarSource, Membership, Organization, ResourceReservation
 from .services import BookingRejected, block_dates, reserve
 
@@ -256,6 +256,51 @@ class CalendarImportTests(TestCase):
         self.assertEqual(source.state, state.UNAVAILABLE)
         self.assertEqual(source.last_success_at, last_success)
         self.assertEqual(list(active.values_list("check_in", "check_out")), [(self.day(5), self.day(7))])
+
+    def test_owner_can_refresh_a_connected_calendar_without_waiting_for_the_worker(self):
+        self.assertRedirects(self.apply(self.preview_source((2, 4))), self.url)
+        url = reverse("owner_cottage_calendar_refresh", args=[self.cottage.pk])
+        self.assertContains(self.client.get(self.url), "Обновить сейчас")
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url).status_code, 404)
+        Membership.objects.create(organization=self.cottage.organization, user=self.other, role=Membership.Role.OWNER)
+
+        source = CottageCalendarSource.objects.get()
+        now = source.last_attempt_at + timedelta(minutes=2)
+        with (
+            patch("bookings.calendar_sync.download_calendar", return_value=self.calendar_file((5, 7))) as download,
+            patch("django.utils.timezone.now", return_value=now),
+        ):
+            self.assertContains(self.client.post(url, follow=True), "Календарь обновлён.")
+            self.assertContains(self.client.post(url, follow=True), "Подождите минуту")
+            call_command("sync_ical_calendars", stdout=StringIO())
+            download.assert_called_once_with(source.url)
+
+        source.refresh_from_db()
+        self.assertEqual(source.last_success_at, now)
+        self.assertEqual(source.next_sync_at, now + timedelta(minutes=SYNC_INTERVAL_MINUTES))
+        active = CottageBlock.objects.get(reopened_at__isnull=True)
+        self.assertEqual((active.check_in, active.check_out), (self.day(5), self.day(7)))
+        self.assertEqual(ResourceReservation.objects.get(cottage_block=active).actor_id, self.other.pk)
+
+    def test_manual_refresh_reports_conflict_and_keeps_current_dates(self):
+        self.assertRedirects(self.apply(self.preview_source((2, 4))), self.url)
+        source = CottageCalendarSource.objects.get()
+        last_success = source.last_success_at
+        now = source.last_attempt_at + timedelta(minutes=2)
+        self.book(6, 7)
+        url = reverse("owner_cottage_calendar_refresh", args=[self.cottage.pk])
+        with (
+            patch("bookings.calendar_sync.download_calendar", return_value=self.calendar_file((6, 8))),
+            patch("django.utils.timezone.now", return_value=now),
+        ):
+            self.assertContains(self.client.post(url, follow=True), "Текущая занятость сохранена.")
+        source.refresh_from_db()
+        self.assertEqual(source.state, CottageCalendarSource.State.CONFLICT)
+        self.assertEqual(source.last_success_at, last_success)
+        active = CottageBlock.objects.get(reopened_at__isnull=True)
+        self.assertEqual((active.check_in, active.check_out), (self.day(2), self.day(4)))
 
     def test_worker_stops_when_configuring_owner_loses_access(self):
         self.assertRedirects(self.apply(self.preview_source((2, 4))), self.url)

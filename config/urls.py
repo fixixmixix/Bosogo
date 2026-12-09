@@ -4,7 +4,7 @@ from django.urls import path
 from django.views.generic import RedirectView
 
 from bookings import (
-    attention_views, bulk_pricing, calendar_feeds, calendar_imports, dashboard, incident_views, passport,
+    attention_views, bulk_pricing, calendar_feeds, calendar_imports, calendar_sync, dashboard, incident_views, passport,
     promise_views, views,
 )
 
@@ -39,6 +39,8 @@ urlpatterns = [
          name="owner_cottage_calendar_feed"),
     path("owner/cottages/<int:cottage_id>/calendar-import/", calendar_imports.cottage_ical_import,
          name="owner_cottage_ical_import"),
+    path("owner/cottages/<int:cottage_id>/calendar-import/refresh/", calendar_sync.refresh_calendar,
+         name="owner_cottage_calendar_refresh"),
     path("owner/cottages/<int:cottage_id>/weather/", dashboard.cottage_weather, name="owner_cottage_weather"),
     path("owner/calendar/", dashboard.calendar, name="owner_calendar"),
     path("owner/calendar/blocks/", dashboard.calendar_blocks, name="owner_calendar_blocks"),
