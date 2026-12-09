@@ -40,6 +40,23 @@ docker compose up -d --build --wait
 
 Для мониторинга укажите `SENTRY_DSN` в окружении процесса бота. Для локального Compose подходит `.env`, на Railway переменная задаётся у сервиса `bot`. При исчерпании попыток бот пишет ошибку в лог и отправляет в Sentry событие `Telegram notification attempts exhausted`. По названию события можно настроить правило уведомления.
 
+## Резервная копия PostgreSQL
+
+Запустите команды из корня репозитория в PowerShell. Укажите существующую папку вне репозитория с ограниченным доступом. Архив содержит данные бронирований и фото инцидентов.
+
+```powershell
+$archive = Join-Path $env:LOCALAPPDATA 'BosoGoBackups\bosogo-2026-12-08.dump'
+New-Item -ItemType Directory -Path (Split-Path -Parent $archive) -Force | Out-Null
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\postgres-backup.ps1 -Backup -ArchivePath $archive
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\postgres-backup.ps1 -TestRestore -ArchivePath $archive
+```
+
+При создании копии скрипт выводит размер, SHA-256 архива и границы времени снимка в UTC. Используйте новое имя файла для каждого снимка. Если Compose запущен с отдельным именем проекта, добавьте `-ProjectName` с этим именем. Держите копию отдельно от Docker-тома и сохраняйте её контрольную сумму.
+
+Режим `-TestRestore` загружает доверенный архив в новый PostgreSQL без сетевого доступа и удаляет его контейнер и том после проверки. Отчёт показывает время `pg_restore`, время всего прогона, суммы и количество записей по броням, платежам и ролям, а также число фото и контрольную сумму их содержимого. Для сверки сравните поля отчёта с ожидаемыми значениями на момент снимка. [Документация pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html) · [Документация pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html)
+
+Контрольный прогон 8 декабря 2026 года на синтетических данных восстановил 2 брони, предоплату 1 000 сом, доплату 750 сом, поздний перевод 300 сом, по одной записи каждой роли и одно фото с совпавшей контрольной суммой. `pg_restore` занял 0,19 секунды, весь прогон — 2,07 секунды. На момент имитации сбоя с начала снимка прошла 1,01 секунды. Одна запись, внесённая после создания копии, отсутствовала в восстановленной базе. Для рабочего стенда окно возможной потери отсчитывается от последнего успешного снимка, а время восстановления зависит от объёма базы и окружения.
+
 ## Стенд на Railway
 
 Конфигурация [`.railway/railway.ts`](.railway/railway.ts) предназначена для отдельного демостенда. Она описывает PostgreSQL, web и один процесс бота. Оба приложения собираются из `main` репозитория `hatakasichess/BosoGo`. [Railway Infrastructure as Code](https://docs.railway.com/infrastructure-as-code)
