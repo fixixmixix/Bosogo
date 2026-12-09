@@ -8,7 +8,8 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.paginator import Paginator
-from django.db.models import Count
+from django.db import transaction
+from django.db.models import Count, Exists, OuterRef
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -16,8 +17,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .forms import BookingPaymentForm, CottageBlockForm, DateChangeForm, LateTransferForm, ManualBookingForm
-from .models import Booking, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, ProductEvent, TelegramNotice
-from .notifications import issue_invite
+from .models import Booking, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, ProductEvent, TelegramInvite, TelegramNotice
+from .notifications import issue_invite, revoke_telegram_access
 from .services import (
     BookingRejected,
     active_blocks,
@@ -448,16 +449,31 @@ def telegram_settings(request):
         user__is_active=True,
     ).select_related("user", "organization")
     members = (members.filter(pk__in=owners) | members.filter(role=Membership.Role.CLEANER))
+    pending_invites = TelegramInvite.objects.filter(
+        membership_id=OuterRef("pk"), used_at__isnull=True, expires_at__gt=timezone.now(),
+    )
+    members = members.annotate(has_pending_invite=Exists(pending_invites))
     members = members.order_by("organization__name", "role", "pk")
     token_link = None
     if request.method == "POST":
         member_id = request.POST.get("membership", "")
         if not member_id.isascii() or not member_id.isdecimal() or len(member_id) > 18:
             raise Http404
-        member = get_object_or_404(members, pk=member_id)
-        if settings.TELEGRAM_BOT_USERNAME:
-            token = issue_invite(member.pk)
-            token_link = f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}?start={token}"
+        action = request.POST.get("action", "issue")
+        with transaction.atomic():
+            member = get_object_or_404(members.select_for_update(of=("self",)), pk=member_id)
+            if action in ("revoke", "disconnect"):
+                revoke_telegram_access(member.pk, disconnect=action == "disconnect")
+                if action == "disconnect":
+                    messages.success(request, "Telegram отключён. Ожидающие ссылки отозваны.")
+                else:
+                    messages.success(request, "Ссылка отозвана.")
+                return redirect("owner_telegram")
+            if action != "issue":
+                raise Http404
+            if settings.TELEGRAM_BOT_USERNAME:
+                token = issue_invite(member.pk)
+                token_link = f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}?start={token}"
     return render(
         request,
         "bookings/owner_telegram.html",

@@ -9,6 +9,9 @@
   {% else %}
     <p class="intro">Добавьте имя бота в настройку <code>TELEGRAM_BOT_USERNAME</code>, чтобы выдавать ссылки.</p>
   {% endif %}
+  {% for message in messages %}
+    <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
+  {% endfor %}
   {% if token_link %}
     <section class="booking-panel invite-link">
       <h2>Ссылка для подключения</h2>
@@ -21,11 +24,19 @@
       <li class="member-row">
         <span><strong>{{ member.get_role_display }} · {{ member.user.get_username }}</strong><small>{{ member.organization.name }}</small></span>
         <span>{% if member.telegram_chat_id %}Подключён{% else %}Ожидает подключения{% endif %}</span>
-        {% if bot_ready %}
+        {% if bot_ready or member.has_pending_invite or member.telegram_chat_id %}
           <form method="post" action="{% url 'owner_telegram' %}">
             {% csrf_token %}
             <input type="hidden" name="membership" value="{{ member.pk|slugify }}">
-            <button class="nav-link owner-logout" type="submit">Создать ссылку</button>
+            {% if bot_ready %}
+              <button class="nav-link owner-logout" type="submit" name="action" value="issue">Создать ссылку</button>
+            {% endif %}
+            {% if member.has_pending_invite %}
+              <button class="nav-link owner-logout" type="submit" name="action" value="revoke">Отозвать ссылку</button>
+            {% endif %}
+            {% if member.telegram_chat_id %}
+              <button class="nav-link owner-logout" type="submit" name="action" value="disconnect">Отключить Telegram</button>
+            {% endif %}
           </form>
         {% endif %}
       </li>

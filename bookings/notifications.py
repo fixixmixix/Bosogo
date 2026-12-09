@@ -14,13 +14,26 @@ SEND_LEASE = timedelta(seconds=90)
 MAX_ATTEMPTS = 8
 
 
+def invalidate_pending_invites(membership, now):
+    TelegramInvite.objects.filter(
+        membership=membership, used_at__isnull=True, expires_at__gt=now,
+    ).update(used_at=now)
+
+
+@transaction.atomic
+def revoke_telegram_access(membership_id, *, disconnect):
+    membership = Membership.objects.select_for_update().get(pk=membership_id)
+    invalidate_pending_invites(membership, timezone.now())
+    if disconnect and membership.telegram_chat_id is not None:
+        membership.telegram_chat_id = None
+        membership.save(update_fields=["telegram_chat_id"])
+
+
 @transaction.atomic
 def issue_invite(membership_id):
     membership = Membership.objects.select_for_update().get(pk=membership_id)
     now = timezone.now()
-    TelegramInvite.objects.filter(membership=membership, used_at__isnull=True).update(
-        used_at=now
-    )
+    invalidate_pending_invites(membership, now)
     token = secrets.token_urlsafe(24)
     TelegramInvite.objects.create(
         membership=membership, digest=hashlib.sha256(token.encode()).hexdigest(),

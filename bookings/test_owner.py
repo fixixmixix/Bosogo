@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from .models import Booking, CleaningTask, Cottage, CottageBlock, Membership, Organization, ProductEvent, TelegramInvite, TelegramNotice
 from .notifications import acknowledge_notice, claim_notice, issue_invite, link_chat, retry_notice
-from .services import reserve
+from .services import finish_cleaning_in_telegram, reserve
 from .telegram import complete_task, send_notice
 
 
@@ -346,6 +346,38 @@ class OwnerWorkflowTests(TestCase):
             self.client.get(reverse("owner_booking", args=[booking.reference])),
             "Домик готов к заезду.",
         )
+
+    def test_owner_can_revoke_invite_and_disconnect_telegram(self):
+        self.assertEqual(link_chat(issue_invite(self.cleaner.pk), 500), self.cottage.organization.name)
+        pending = issue_invite(self.cleaner.pk)
+        booking = self.booking(status=Booking.Status.COMPLETED)
+        task = CleaningTask.objects.create(booking=booking, cleaner=self.cleaner)
+        url = reverse("owner_telegram")
+        member = {"membership": self.cleaner.pk}
+
+        self.client.force_login(self.other)
+        for action in ("revoke", "disconnect"):
+            self.assertEqual(self.client.post(url, {**member, "action": action}).status_code, 404)
+        self.cleaner.refresh_from_db()
+        self.assertEqual(self.cleaner.telegram_chat_id, 500)
+
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get(url), "Отозвать ссылку")
+        self.assertRedirects(self.client.post(url, {**member, "action": "revoke"}), url)
+        self.assertIsNone(link_chat(pending, 501))
+        self.cleaner.refresh_from_db()
+        self.assertEqual(self.cleaner.telegram_chat_id, 500)
+
+        pending = issue_invite(self.cleaner.pk)
+        self.assertContains(self.client.get(url), "Отключить Telegram")
+        self.assertRedirects(self.client.post(url, {**member, "action": "disconnect"}), url)
+        self.assertIsNone(link_chat(pending, 501))
+        self.cleaner.refresh_from_db()
+        self.assertIsNone(self.cleaner.telegram_chat_id)
+        with self.assertRaises(CleaningTask.DoesNotExist):
+            finish_cleaning_in_telegram(task.pk, 500)
+        task.refresh_from_db()
+        self.assertIsNone(task.done_at)
 
     def test_owner_notification_retries_and_invites_are_single_use(self):
         stale = issue_invite(self.owner_member.pk)
