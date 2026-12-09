@@ -11,7 +11,7 @@ from django.test import Client, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Booking, Cottage, Membership, Organization, Promise, Resource, ResourceReservation, TelegramNotice
+from .models import Booking, CleaningTask, Cottage, Membership, Organization, Promise, Resource, ResourceReservation, TelegramNotice
 from .promises import Slot, cottage_resource, evaluate_booking_request, local_time
 from .services import BookingRejected, confirm_prepayment, record_late_transfer, reserve, resolve_late_transfer
 
@@ -199,7 +199,7 @@ class PromiseEngineTests(TransactionTestCase):
 class PromiseBackfillTests(TransactionTestCase):
     def test_existing_booking_and_block_survive_upgrade(self):
         before = [("bookings", "0014_booking_deposit_movements")]
-        after = [("bookings", "0015_merge_promise_engine")]
+        after = [("bookings", "0016_cleaning_task_start")]
         MigrationExecutor(connection).migrate([("bookings", "0007_bookingpayment")])
         self.addCleanup(lambda: MigrationExecutor(connection).migrate(after))
         executor = MigrationExecutor(connection)
@@ -218,6 +218,10 @@ class PromiseBackfillTests(TransactionTestCase):
         legacy.get_model("bookings", "BookingDepositMovement").objects.create(
             booking=booking, request_key=uuid4(), kind="received", amount=30,
         )
+        done_at = timezone.now()
+        old_task = legacy.get_model("bookings", "CleaningTask").objects.create(
+            booking=booking, done_at=done_at,
+        )
         legacy.get_model("bookings", "CottageBlock").objects.create(
             cottage=cottage, reason="maintenance", check_in=start + timedelta(days=1),
             check_out=start + timedelta(days=2),
@@ -227,6 +231,9 @@ class PromiseBackfillTests(TransactionTestCase):
         self.assertEqual((current.prepayment_amount, current.total_price, current.reference),
                          (25, 100, booking.reference))
         self.assertEqual(current.deposit_balance, 30)
+        task = CleaningTask.objects.get(pk=old_task.pk)
+        self.assertIsNone(task.started_at)
+        self.assertEqual(task.done_at, done_at)
         self.assertEqual(current.promises.count(), 2)
         self.assertEqual(ResourceReservation.objects.filter(
             resource__cottage_id=cottage.pk, status="confirmed",

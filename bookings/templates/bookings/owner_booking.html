@@ -44,9 +44,12 @@
       {% if cleaning %}
         <h2>Уборка</h2>
         {% if cleaning.done_at %}
-          <p class="owner-message">Уборка завершена {{ cleaning.done_at|date:"j E в H:i" }}. Домик готов к заезду.</p>
+          <p class="owner-message">Уборка завершена {{ cleaning.done_at|date:"j E в H:i" }}.</p>
         {% else %}
-          <p class="intro">Выезд оформлен. Ожидает уборки.</p>
+          <p class="intro">
+            {% if cleaning.started_at %}Уборка начата {{ cleaning.started_at|date:"j E в H:i" }}.
+            {% else %}Выезд оформлен. Ожидает уборки.{% endif %}
+          </p>
           {% if notice.failed_at %}
             <p class="hint">Telegram не смог доставить уведомление.</p>
           {% elif notice.sent_at %}
@@ -62,10 +65,7 @@
           {% else %}
             <p class="hint">Смотритель не назначен.</p>
           {% endif %}
-          <form action="{% url 'owner_booking_action' booking.reference 'cleaned' %}" method="post">
-            {% csrf_token %}
-            <button class="button" type="submit">Отметить уборку завершённой</button>
-          </form>
+          {% include "bookings/cleaning_actions.html" with task=cleaning %}
         {% endif %}
       {% elif booking.status == "hold" %}
         <h2>Предоплата</h2>

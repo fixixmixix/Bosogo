@@ -246,6 +246,9 @@ class CottageBlock(models.Model):
 
 
 class Resource(models.Model):
+    DEFAULT_CLEANING_MINUTES = 80
+    DEFAULT_INSPECTION_MINUTES = 15
+
     class Kind(models.TextChoices):
         COTTAGE = "cottage", "Домик"
         SAUNA = "sauna", "Баня"
@@ -260,8 +263,8 @@ class Resource(models.Model):
     kind = models.CharField(max_length=12, choices=Kind.choices)
     guest_capacity = models.PositiveSmallIntegerField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
-    cleaning_minutes = models.PositiveSmallIntegerField(default=80)
-    inspection_minutes = models.PositiveSmallIntegerField(default=15)
+    cleaning_minutes = models.PositiveSmallIntegerField(default=DEFAULT_CLEANING_MINUTES)
+    inspection_minutes = models.PositiveSmallIntegerField(default=DEFAULT_INSPECTION_MINUTES)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -390,10 +393,33 @@ class BookingDateChange(models.Model):
 
 
 class CleaningTask(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Не назначена"
+        ASSIGNED = "assigned", "Ожидает начала"
+        IN_PROGRESS = "in_progress", "В работе"
+        DONE = "done", "Завершена"
+
     booking = models.OneToOneField(Booking, on_delete=models.PROTECT, related_name="cleaning_task")
     cleaner = models.ForeignKey(Membership, null=True, blank=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
     done_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(done_at__isnull=True) | Q(started_at__isnull=True) | Q(done_at__gte=F("started_at")),
+                name="cleaning_task_completion_after_start",
+            ),
+        ]
+
+    @property
+    def status(self):
+        if self.done_at is not None:
+            return self.Status.DONE
+        if self.started_at is not None:
+            return self.Status.IN_PROGRESS
+        return self.Status.ASSIGNED if self.cleaner_id else self.Status.PENDING
 
 
 class CleaningIncident(models.Model):

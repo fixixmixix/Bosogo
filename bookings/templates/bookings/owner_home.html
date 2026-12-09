@@ -31,6 +31,7 @@
             <span class="booking-status" data-status="{% if booking.hold_expired %}expired{% else %}{{ booking.status }}{% endif %}">
               {% if booking.hold_expired %}Резерв истёк
               {% elif booking.cleaning_task.done_at %}Уборка завершена
+              {% elif booking.cleaning_task.started_at %}Уборка в работе
               {% elif booking.cleaning_task %}Ожидает уборки
               {% else %}{{ booking.get_status_display }}{% endif %}
             </span>

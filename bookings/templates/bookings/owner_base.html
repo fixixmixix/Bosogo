@@ -7,6 +7,7 @@
   {% if request.user.is_authenticated %}
     <nav class="header-actions" aria-label="Кабинет">
       <a class="nav-link" href="{% url 'owner_home' %}">Брони</a>
+      <a class="nav-link" href="{% url 'owner_tasks' %}">Задачи</a>
       {% is_organization_owner request.user as is_organization_owner %}
       {% if is_organization_owner %}
         <a class="nav-link" href="{% url 'owner_setup' %}">Настройка</a>

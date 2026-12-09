@@ -31,6 +31,7 @@ from .models import (
     Membership, Organization, Resource, ResourceReservation, TelegramInvite, TelegramNotice,
 )
 from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
+from .operations import cleaning_plan, upcoming_cleaning_tasks
 from .promises import evaluate_booking_request
 from .reporting import pilot_report
 from .services import (
@@ -55,6 +56,7 @@ from .services import (
     reopen_dates,
     reschedule_booking,
     resolve_late_transfer,
+    start_cleaning_from_dashboard,
 )
 
 
@@ -84,6 +86,28 @@ def home(request):
     return render(request, "bookings/owner_home.html", {
         "page": page, "pending_cleaning": pending_cleaning,
         "promise_enabled": settings.BOSOGO_PROMISE_ENGINE_ENABLED and owner_memberships(request.user).exists(),
+    })
+
+
+@never_cache
+@login_required
+@require_safe
+def tasks(request):
+    if not management_memberships(request.user.pk).exists():
+        raise Http404
+    completed = request.GET.get("status") == "completed"
+    scope = CleaningTask.objects.filter(
+        booking__in=managed_bookings(request.user.pk),
+    ).select_related("booking__cottage", "cleaner__user")
+    if completed:
+        listing = scope.filter(done_at__isnull=False).order_by("-done_at", "-pk")
+    else:
+        listing = upcoming_cleaning_tasks(scope)
+    page = Paginator(listing, 20).get_page(request.GET.get("page"))
+    return render(request, "bookings/owner_tasks.html", {
+        "page": page,
+        "completed": completed,
+        "rows": [(task, None if completed else cleaning_plan(task)) for task in page],
     })
 
 
@@ -680,6 +704,7 @@ def change_dates(request, reference):
 OWNER_ACTIONS = {
     "cancel": (cancel_booking, "Бронь отменена. Даты снова доступны."),
     "checkout": (record_checkout, "Выезд оформлен. Задача на уборку создана."),
+    "start-cleaning": (start_cleaning_from_dashboard, "Уборка начата."),
     "cleaned": (finish_cleaning_from_dashboard, "Уборка завершена."),
 }
 
@@ -699,6 +724,8 @@ def booking_action(request, reference, action):
         messages.error(request, str(error))
     else:
         messages.success(request, success)
+    if request.POST.get("return_to") == "tasks" and action in ("start-cleaning", "cleaned"):
+        return redirect("owner_tasks")
     return redirect("owner_booking", reference=reference)
 
 

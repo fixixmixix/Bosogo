@@ -2,10 +2,10 @@ from io import BytesIO
 from uuid import NAMESPACE_URL, uuid5
 
 from django.db import transaction
-from django.db.models import F
 from PIL import Image, ImageOps
 
-from .models import CleaningIncident, CleaningTask, Membership
+from .models import CleaningIncident, Membership
+from .operations import cleaning_tasks_for_chat
 
 
 MAX_PHOTO_BYTES = 2 * 1024 * 1024
@@ -42,11 +42,7 @@ def normalize_photo(data):
 
 
 def active_task_for_chat(task_id, chat_id):
-    return CleaningTask.objects.filter(
-        pk=task_id, done_at__isnull=True, cleaner__telegram_chat_id=chat_id,
-        cleaner__role=Membership.Role.CLEANER, cleaner__user__is_active=True,
-        cleaner__organization_id=F("booking__cottage__organization_id"),
-    )
+    return cleaning_tasks_for_chat(chat_id).filter(pk=task_id, done_at__isnull=True)
 
 
 def record_incident(task_id, chat_id, message_id, comment, data):

@@ -14,6 +14,7 @@ urlpatterns = [
     path("cottages/<slug:slug>/", views.storefront, name="storefront"),
     path("reservation/<uuid:reference>/", views.reservation, name="reservation"),
     path("owner/", dashboard.home, name="owner_home"),
+    path("owner/tasks/", dashboard.tasks, name="owner_tasks"),
     path("owner/setup/", dashboard.owner_setup, name="owner_setup"),
     path("owner/exports/", dashboard.owner_exports, name="owner_exports"),
     path("owner/exports/<int:organization_id>/<slug:report>/", dashboard.download_owner_export,

@@ -10,6 +10,7 @@ from .models import (
     Booking, BookingDateChange, BookingDepositMovement, BookingPayment, CleaningTask, Cottage,
     CottageBlock, LateTransfer, Membership, ProductEvent, Promise, Resource, ResourceReservation, TelegramNotice,
 )
+from .operations import cleaning_tasks_for_chat
 from .promises import Slot, cottage_resource, local_time, recheck_slots, reserve_promises
 
 
@@ -482,6 +483,13 @@ def record_checkout(user_id, reference):
     return task
 
 
+def start_cleaning(task):
+    if task.started_at is None and task.done_at is None:
+        task.started_at = timezone.now()
+        task.save(update_fields=["started_at"])
+    return task
+
+
 def finish_cleaning(task):
     if task.done_at is None:
         task.done_at = timezone.now()
@@ -490,17 +498,41 @@ def finish_cleaning(task):
     return task
 
 
+def lock_dashboard_cleaning_task(user_id, reference):
+    _, booking = lock_managed_booking(user_id, reference)
+    return CleaningTask.objects.select_for_update().get(booking=booking)
+
+
+@transaction.atomic
+def start_cleaning_from_dashboard(user_id, reference):
+    task = lock_dashboard_cleaning_task(user_id, reference)
+    if task.done_at is not None:
+        raise BookingRejected("Уборка уже завершена.")
+    return start_cleaning(task)
+
+
 @transaction.atomic
 def finish_cleaning_from_dashboard(user_id, reference):
-    _, booking = lock_managed_booking(user_id, reference)
-    task = CleaningTask.objects.select_for_update().get(booking=booking)
-    return finish_cleaning(task)
+    return finish_cleaning(lock_dashboard_cleaning_task(user_id, reference))
+
+
+def lock_telegram_cleaning_task(task_id, chat_id):
+    task = cleaning_tasks_for_chat(chat_id).select_related("booking__cottage").select_for_update(of=("self",)).get(
+        pk=task_id,
+    )
+    if not Membership.objects.select_for_update(of=("self",)).filter(
+        pk=task.cleaner_id, telegram_chat_id=chat_id, role=Membership.Role.CLEANER, user__is_active=True,
+        organization_id=task.booking.cottage.organization_id,
+    ).exists():
+        raise CleaningTask.DoesNotExist
+    return task
+
+
+@transaction.atomic
+def start_cleaning_in_telegram(task_id, chat_id):
+    return start_cleaning(lock_telegram_cleaning_task(task_id, chat_id))
 
 
 @transaction.atomic
 def finish_cleaning_in_telegram(task_id, chat_id):
-    task = CleaningTask.objects.select_for_update(of=("self",)).get(
-        pk=task_id, cleaner__telegram_chat_id=chat_id, cleaner__role=Membership.Role.CLEANER,
-        cleaner__user__is_active=True, cleaner__organization_id=F("booking__cottage__organization_id"),
-    )
-    return finish_cleaning(task)
+    return finish_cleaning(lock_telegram_cleaning_task(task_id, chat_id))
