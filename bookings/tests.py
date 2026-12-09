@@ -1,0 +1,92 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from threading import Barrier
+from uuid import uuid4
+
+from django.db import connections
+from django.test import Client, TransactionTestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import Booking, Cottage, Organization
+
+
+class StorefrontBookingTests(TransactionTestCase):
+    def setUp(self):
+        organization = Organization.objects.create(name="Demo", slug="demo")
+        self.cottage = Cottage.objects.create(
+            organization=organization,
+            name="Домик",
+            slug="cottage",
+            location="Чон-Кемин",
+            description="",
+            weekday_price=6500,
+            weekend_price=8500,
+            is_published=True,
+        )
+        self.url = reverse("storefront", args=[self.cottage.slug])
+        tomorrow = timezone.localdate() + timedelta(days=1)
+        friday = tomorrow + timedelta(days=(4 - tomorrow.weekday()) % 7)
+        self.check_in = friday
+        self.check_out = friday + timedelta(days=2)
+
+    def request_data(self):
+        return {
+            "check_in": self.check_in.isoformat(),
+            "check_out": self.check_out.isoformat(),
+            "guest_name": "Демо гость",
+            "guest_phone": "+000 000 00 00",
+            "request_key": str(uuid4()),
+        }
+
+    def test_simultaneous_applications_save_only_one_hold(self):
+        barrier = Barrier(2, timeout=10)
+
+        def submit(data):
+            try:
+                barrier.wait()
+                return Client().post(self.url, data).status_code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(submit, self.request_data())
+            second = executor.submit(submit, self.request_data())
+            statuses = sorted([first.result(timeout=15), second.result(timeout=15)])
+
+        self.assertEqual(statuses, [303, 409])
+        self.assertEqual(Booking.objects.filter(status=Booking.Status.HOLD).count(), 1)
+
+    def test_retry_keeps_price_and_reference(self):
+        data = self.request_data()
+        created = self.client.post(self.url, data)
+        replayed = self.client.post(self.url, data)
+        self.assertEqual(created.status_code, 303)
+        self.assertEqual(replayed["Location"], created["Location"])
+        booking = Booking.objects.get()
+        self.assertEqual(booking.total_price, 17000)
+        receipt = self.client.get(created["Location"])
+        self.assertContains(receipt, "Даты зарезервированы")
+        self.assertNotContains(receipt, booking.guest_phone)
+        self.assertIn("no-store", receipt["Cache-Control"])
+
+    def test_expired_hold_releases_dates(self):
+        created = self.client.post(self.url, self.request_data())
+        Booking.objects.update(hold_expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertContains(self.client.get(created["Location"]), "Резерв истёк")
+        self.assertEqual(self.client.post(self.url, self.request_data()).status_code, 303)
+
+    def test_departure_day_can_start_the_next_booking(self):
+        self.assertEqual(self.client.post(self.url, self.request_data()).status_code, 303)
+        next_stay = self.request_data()
+        next_stay.update(
+            check_in=self.check_out.isoformat(),
+            check_out=(self.check_out + timedelta(days=1)).isoformat(),
+        )
+        self.assertEqual(self.client.post(self.url, next_stay).status_code, 303)
+
+    def test_unpublished_cottage_is_not_bookable(self):
+        self.cottage.is_published = False
+        self.cottage.save(update_fields=["is_published"])
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertEqual(self.client.post(self.url, self.request_data()).status_code, 404)

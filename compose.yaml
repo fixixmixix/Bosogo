@@ -1,0 +1,43 @@
+name: bosogo
+
+services:
+  web:
+    build: .
+    ports:
+      - "${BOSOGO_HOST:-127.0.0.1}:${BOSOGO_PORT:-8073}:8000"
+    environment:
+      DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:-django-insecure-bosogo-local-demo}"
+      DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}"
+      POSTGRES_HOST: db
+      POSTGRES_DB: bosogo
+      POSTGRES_USER: bosogo
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-bosogo-local}"
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - python manage.py migrate --noinput && python manage.py seed_demo && exec gunicorn config.wsgi --bind 0.0.0.0:8000 --workers 2
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  db:
+    image: postgres:17.11
+    environment:
+      POSTGRES_DB: bosogo
+      POSTGRES_USER: bosogo
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-bosogo-local}"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U bosogo -d bosogo"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  postgres-data:

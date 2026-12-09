@@ -1,0 +1,76 @@
+import uuid
+from datetime import timedelta
+
+from django.db import OperationalError, connection
+from django.http import Http404, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_http_methods, require_safe
+
+from .forms import BookingForm
+from .models import Booking, Cottage
+from .services import BookingRejected, reserve
+
+
+@require_safe
+def health(request):
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+    except OperationalError:
+        return JsonResponse({"status": "database_unavailable"}, status=503)
+    return JsonResponse({"status": "ok"})
+
+
+@require_GET
+def demo(request):
+    cottage = get_object_or_404(Cottage, slug="chon-kemin", is_published=True, is_demo=True)
+    return redirect("storefront", slug=cottage.slug)
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def storefront(request, slug):
+    cottage = get_object_or_404(Cottage, slug=slug, is_published=True)
+    today = timezone.localdate()
+    form = BookingForm(
+        request.POST if request.method == "POST" else None,
+        initial={"request_key": uuid.uuid4()},
+        label_suffix="",
+    )
+    form.fields["check_in"].widget.attrs["min"] = today.isoformat()
+    form.fields["check_out"].widget.attrs["min"] = (today + timedelta(days=1)).isoformat()
+    status = 200
+
+    if request.method == "POST":
+        if form.is_valid():
+            try:
+                booking = reserve(cottage.pk, **form.cleaned_data)
+            except Cottage.DoesNotExist as error:
+                raise Http404 from error
+            except BookingRejected as error:
+                form.add_error(None, str(error))
+                status = 409
+            else:
+                response = redirect("reservation", reference=booking.reference)
+                response.status_code = 303
+                return response
+        else:
+            status = 400
+
+    return render(
+        request, "bookings/storefront.html", {"cottage": cottage, "form": form}, status=status
+    )
+
+
+@never_cache
+@require_safe
+def reservation(request, reference):
+    booking = get_object_or_404(Booking.objects.select_related("cottage"), reference=reference)
+    active_hold = (
+        booking.status == Booking.Status.HOLD and booking.hold_expires_at > timezone.now()
+    )
+    return render(
+        request, "bookings/reservation.html", {"booking": booking, "active_hold": active_hold}
+    )
