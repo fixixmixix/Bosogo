@@ -120,6 +120,7 @@ class Cottage(models.Model):
     weekend_price = models.PositiveIntegerField()
     is_published = models.BooleanField(default=False)
     is_demo = models.BooleanField(default=False)
+    calendar_feed_key = models.UUIDField(null=True, unique=True, editable=False)
     weather_latitude = models.DecimalField(
         max_digits=7, decimal_places=4, null=True, blank=True,
         validators=[MinValueValidator(-90), MaxValueValidator(90)],

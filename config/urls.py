@@ -3,7 +3,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 from django.views.generic import RedirectView
 
-from bookings import attention_views, dashboard, incident_views, passport, promise_views, views
+from bookings import attention_views, calendar_feeds, dashboard, incident_views, passport, promise_views, views
 
 
 urlpatterns = [
@@ -12,6 +12,7 @@ urlpatterns = [
     path("healthz", views.health, name="health"),
     path("admin/", admin.site.urls),
     path("cottages/<slug:slug>/", views.storefront, name="storefront"),
+    path("calendars/<str:token>.ics", calendar_feeds.cottage_calendar_feed, name="cottage_calendar_feed"),
     path("reservation/<uuid:reference>/", views.reservation, name="reservation"),
     path("passport/<str:token>/", passport.guest_passport, name="guest_passport"),
     path("owner/", dashboard.home, name="owner_home"),
@@ -26,6 +27,8 @@ urlpatterns = [
          name="owner_download_export"),
     path("owner/cottages/new/", dashboard.add_cottage, name="owner_add_cottage"),
     path("owner/cottages/<int:cottage_id>/settings/", dashboard.cottage_settings, name="owner_cottage_settings"),
+    path("owner/cottages/<int:cottage_id>/calendar-feed/", calendar_feeds.cottage_feed_settings,
+         name="owner_cottage_calendar_feed"),
     path("owner/cottages/<int:cottage_id>/weather/", dashboard.cottage_weather, name="owner_cottage_weather"),
     path("owner/calendar/", dashboard.calendar, name="owner_calendar"),
     path("owner/calendar/blocks/", dashboard.calendar_blocks, name="owner_calendar_blocks"),
