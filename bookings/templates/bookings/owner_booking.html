@@ -104,6 +104,21 @@
       {% endif %}
     </section>
   </div>
+  {% if incident_history %}
+    <section class="owner-form">
+      <h2>Инциденты</h2>
+      <ul class="booking-list">
+        {% for incident, token in incident_history %}
+          <li class="member-row">
+            <span><strong>{{ incident.created_at|date:"j E Y, H:i" }}</strong><small>{{ incident.cleaner.user.get_username|default:"Пользователь удалён" }}</small></span>
+            <span>{{ incident.comment }}</span>
+            <a class="nav-link" href="{% url 'owner_incident_photo' token %}" referrerpolicy="no-referrer">Открыть фото</a>
+          </li>
+        {% endfor %}
+      </ul>
+      <p class="hint">Ссылка действует 5 минут. Чтобы получить новую, обновите карточку.</p>
+    </section>
+  {% endif %}
   {% if payments or booking.prepayment_amount %}
     <section class="owner-form">
       <h2>История поступлений</h2>

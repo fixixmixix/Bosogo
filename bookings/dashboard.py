@@ -10,14 +10,15 @@ from django.core import signing
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Exists, OuterRef
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .forms import BookingPaymentForm, CottageBlockForm, DateChangeForm, LateTransferForm, ManualBookingForm
-from .models import Booking, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, ProductEvent, TelegramInvite, TelegramNotice
+from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
+from .models import Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, ProductEvent, TelegramInvite, TelegramNotice
 from .notifications import issue_invite, revoke_telegram_access
 from .services import (
     BookingRejected,
@@ -260,6 +261,11 @@ def booking_detail(request, reference):
             "booking": booking,
             "form": form,
             "cleaning": cleaning,
+            "incident_history": [
+                (incident, signing.dumps([incident.pk, request.user.pk], salt=PHOTO_LINK_SALT))
+                for incident in cleaning.incidents.defer("photo")
+                .select_related("cleaner__user").order_by("-created_at", "-pk")
+            ] if cleaning else [],
             "notice": notice,
             "can_manage_cottage_telegram": owner_memberships(request.user).filter(
                 organization_id=booking.cottage.organization_id,
@@ -272,6 +278,27 @@ def booking_detail(request, reference):
         },
         status=status,
     )
+
+
+@never_cache
+@login_required
+@require_safe
+def incident_photo(request, token):
+    try:
+        incident_id, user_id = signing.loads(token, salt=PHOTO_LINK_SALT, max_age=PHOTO_LINK_SECONDS)
+    except signing.BadSignature as error:
+        raise Http404 from error
+    if user_id != request.user.pk:
+        raise Http404
+    incident = get_object_or_404(
+        CleaningIncident.objects.filter(task__booking__in=managed_bookings(request.user.pk)).only("photo"),
+        pk=incident_id,
+    )
+    response = HttpResponse(bytes(incident.photo), content_type="image/jpeg")
+    response.headers["Content-Disposition"] = 'inline; filename="incident.jpg"'
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @never_cache

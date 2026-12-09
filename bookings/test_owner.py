@@ -1,17 +1,21 @@
 from datetime import timedelta
-from unittest.mock import AsyncMock, Mock
+from io import BytesIO
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
+from django.core import signing
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 
-from .models import Booking, CleaningTask, Cottage, CottageBlock, Membership, Organization, ProductEvent, TelegramInvite, TelegramNotice
+from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
+from .models import Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, Membership, Organization, ProductEvent, TelegramInvite, TelegramNotice
 from .notifications import acknowledge_notice, claim_notice, issue_invite, link_chat, retry_notice
 from .services import finish_cleaning_in_telegram, reserve
-from .telegram import complete_task, send_notice
+from .telegram import complete_task, report_incident, send_notice
 
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
@@ -346,6 +350,78 @@ class OwnerWorkflowTests(TestCase):
             self.client.get(reverse("owner_booking", args=[booking.reference])),
             "Домик готов к заезду.",
         )
+
+    def test_incident_photo_requires_assignment_and_current_organization_access(self):
+        booking = self.booking(status=Booking.Status.COMPLETED)
+        task = CleaningTask.objects.create(booking=booking, cleaner=self.cleaner)
+        self.cleaner.telegram_chat_id = 500
+        self.cleaner.save(update_fields=["telegram_chat_id"])
+        data = BytesIO()
+        Image.new("RGB", (8, 8), "white").save(data, "JPEG", exif=b"Exif\x00\x00")
+
+        async def download(size, *, destination, timeout):
+            destination.write(data.getvalue())
+
+        bot = Mock(download=AsyncMock(side_effect=download))
+        message = Mock(
+            message_id=42, caption=f"#{task.pk} Сломан замок",
+            photo=[Mock(file_size=len(data.getvalue()))], answer=AsyncMock(),
+        )
+        message.chat.id = 501
+        async_to_sync(report_incident)(message, bot)
+        bot.download.assert_not_awaited()
+        message.chat.id = 500
+        bot.download.side_effect = lambda size, *, destination, timeout: destination.write(b"bad image")
+        async_to_sync(report_incident)(message, bot)
+        self.assertFalse(CleaningIncident.objects.exists())
+        bot.download.side_effect = download
+        async_to_sync(report_incident)(message, bot)
+        async_to_sync(report_incident)(message, bot)
+        incident = CleaningIncident.objects.get(task=task)
+        self.assertEqual(incident.comment, "Сломан замок")
+        with Image.open(BytesIO(incident.photo)) as photo:
+            self.assertEqual(photo.format, "JPEG")
+            self.assertNotIn("exif", photo.info)
+
+        task.done_at = timezone.now()
+        task.save(update_fields=["done_at"])
+        bot.download.reset_mock()
+        message.message_id = 43
+        async_to_sync(report_incident)(message, bot)
+        bot.download.assert_not_awaited()
+
+        detail = reverse("owner_booking", args=[booking.reference])
+        self.client.force_login(self.owner)
+        page = self.client.get(detail)
+        self.assertContains(page, "Сломан замок")
+        _, token = page.context["incident_history"][0]
+        photo_url = reverse("owner_incident_photo", args=[token])
+        response = self.client.get(photo_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, bytes(incident.photo))
+        self.assertEqual(response["Content-Type"], "image/jpeg")
+        self.assertIn("no-store", response["Cache-Control"])
+        with patch("django.core.signing.time.time", return_value=timezone.now().timestamp() + PHOTO_LINK_SECONDS + 1):
+            self.assertEqual(self.client.get(photo_url).status_code, 404)
+
+        manager = Membership.objects.create(
+            organization=self.cottage.organization,
+            user=get_user_model().objects.create_user(username="incident-manager"),
+            role=Membership.Role.MANAGER,
+        )
+        self.client.force_login(manager.user)
+        self.assertEqual(self.client.get(photo_url).status_code, 404)
+        _, manager_token = self.client.get(detail).context["incident_history"][0]
+        manager_url = reverse("owner_incident_photo", args=[manager_token])
+        self.assertEqual(self.client.get(manager_url).status_code, 200)
+        manager.role = Membership.Role.CLEANER
+        manager.save(update_fields=["role"])
+        self.assertEqual(self.client.get(manager_url).status_code, 404)
+
+        for user in (self.other, self.cleaner.user):
+            self.client.force_login(user)
+            token = signing.dumps([incident.pk, user.pk], salt=PHOTO_LINK_SALT)
+            self.assertEqual(self.client.get(reverse("owner_incident_photo", args=[token])).status_code, 404)
 
     def test_manager_can_operate_own_bookings_but_cannot_manage_telegram(self):
         membership = Membership.objects.create(

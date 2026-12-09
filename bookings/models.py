@@ -209,6 +209,15 @@ class CleaningTask(models.Model):
     done_at = models.DateTimeField(null=True, blank=True)
 
 
+class CleaningIncident(models.Model):
+    task = models.ForeignKey(CleaningTask, on_delete=models.PROTECT, related_name="incidents")
+    cleaner = models.ForeignKey(Membership, null=True, on_delete=models.SET_NULL)
+    submission_key = models.UUIDField(unique=True, editable=False)
+    comment = models.CharField(max_length=500)
+    photo = models.BinaryField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class ProductEvent(models.Model):
     class Name(models.TextChoices):
         HOLD_CREATED = "hold_created", "Резервы с витрины"

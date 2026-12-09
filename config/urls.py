@@ -18,6 +18,7 @@ urlpatterns = [
     path("owner/calendar/blocks/", dashboard.calendar_blocks, name="owner_calendar_blocks"),
     path("owner/calendar/blocks/<int:block_id>/reopen/", dashboard.reopen_calendar_block,
          name="owner_reopen_block"),
+    path("owner/incidents/photo/<str:token>/", dashboard.incident_photo, name="owner_incident_photo"),
     path("owner/statistics/", dashboard.statistics, name="owner_statistics"),
     path("owner/login/", auth_views.LoginView.as_view(
         template_name="bookings/owner_login.html", redirect_authenticated_user=True,
