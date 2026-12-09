@@ -7,7 +7,7 @@ from django.db.models import F, OuterRef, Subquery
 from django.utils import timezone
 
 from .models import Booking, CleaningTask, Membership, Resource
-from .promises import active_slots, local_time, working_windows
+from .promises import active_slots, local_time, resource_outages, working_windows
 
 
 @dataclass(frozen=True)
@@ -37,9 +37,14 @@ def cleaner_resource(cleaner, cottage):
 def cleaner_blocks(resource, now, horizon):
     if resource is None:
         return []
-    return list(active_slots(now).filter(
+    blocks = list(active_slots(now).filter(
         resource=resource, start_at__lt=horizon, end_at__gt=now,
     ).order_by("start_at", "end_at").values_list("start_at", "end_at"))
+    blocks.extend(
+        (start, end or horizon)
+        for start, end in resource_outages(resource.pk, now, horizon).values_list("reported_at", "expected_end")
+    )
+    return sorted(blocks)
 
 
 def next_cleaning_start(resource, earliest, duration, blocks):

@@ -6,6 +6,9 @@
   <section class="booking-panel">
     <h1>{{ resource.name }}</h1>
     <p class="intro">{{ resource.get_kind_display }} · эксклюзивное использование</p>
+    {% if resource.pk %}
+      <a class="nav-link" href="{% url 'owner_incidents' %}?resource={{ resource.pk }}">Сообщить о сбое</a>
+    {% endif %}
     <form class="owner-form" method="post">
       {% csrf_token %}
       {{ form.non_field_errors }}

@@ -3,7 +3,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 from django.views.generic import RedirectView
 
-from bookings import dashboard, promise_views, views
+from bookings import dashboard, incident_views, promise_views, views
 
 
 urlpatterns = [
@@ -26,6 +26,9 @@ urlpatterns = [
     path("owner/calendar/blocks/<int:block_id>/reopen/", dashboard.reopen_calendar_block,
          name="owner_reopen_block"),
     path("owner/incidents/photo/<str:token>/", dashboard.incident_photo, name="owner_incident_photo"),
+    path("owner/incidents/", incident_views.incidents, name="owner_incidents"),
+    path("owner/incidents/<int:incident_id>/", incident_views.detail, name="owner_incident"),
+    path("owner/incidents/<int:incident_id>/resolve/", incident_views.resolve, name="owner_resolve_incident"),
     path("owner/statistics/", dashboard.statistics, name="owner_statistics"),
     path("owner/resources/", promise_views.resources, name="owner_resources"),
     path("owner/resources/<int:resource_id>/", promise_views.edit_resource, name="owner_resource_edit"),

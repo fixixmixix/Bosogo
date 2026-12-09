@@ -6,7 +6,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import Booking, CleaningTask, Promise, Resource, ResourceReservation
+from .models import Booking, CleaningTask, Incident, Promise, Resource, ResourceReservation
 
 
 LOCAL = ZoneInfo("Asia/Bishkek")
@@ -58,6 +58,12 @@ def overlap(slot, now, booking_id=None):
     if booking_id is not None:
         conflicts = conflicts.exclude(booking_id=booking_id)
     return conflicts.exists()
+
+
+def resource_outages(resource_id, start, end):
+    return Incident.objects.filter(
+        resource_id=resource_id, resolved_at__isnull=True, reported_at__lt=end,
+    ).filter(Q(expected_end__isnull=True) | Q(expected_end__gt=start))
 
 
 def working_windows(hours, start, end):
@@ -119,7 +125,11 @@ def alternative_slots(slot, earliest, latest, guest_count, now, booking_id=None,
             if not minutes and resource.pk == slot.resource.pk:
                 continue
             candidate = Slot(resource, start, end)
-            if within_weekly_hours(resource.weekly_hours, start, end) and not overlap(candidate, now, booking_id):
+            if (
+                within_weekly_hours(resource.weekly_hours, start, end)
+                and not resource_outages(resource.pk, start, end).exists()
+                and not overlap(candidate, now, booking_id)
+            ):
                 hints.append(candidate)
                 if len(hints) == 3:
                     return tuple(hints)
@@ -187,15 +197,18 @@ def evaluate_booking_request(
             hard.append(("INVALID_DATE_RANGE", "Услуга должна занимать действительный интервал между заездом и выездом."))
             continue
         unavailable = not resource.is_active
+        outage = resource.pk is not None and resource_outages(resource.pk, slot.start_at, slot.end_at).exists()
         outside_hours = is_addon and not within_weekly_hours(resource.weekly_hours, slot.start_at, slot.end_at)
         busy = is_addon and overlap(slot, now, booking_id)
         if unavailable:
             hard.append(("RESOURCE_UNAVAILABLE", f"Ресурс «{resource.name}» недоступен."))
+        elif outage:
+            hard.append(("RESOURCE_INCIDENT", f"Ресурс «{resource.name}» закрыт из-за инцидента."))
         elif outside_hours:
             hard.append(("OUTSIDE_RESOURCE_HOURS", f"Ресурс «{resource.name}» не работает в выбранное время."))
         elif busy:
             hard.append(("RESOURCE_BUSY", f"Ресурс «{resource.name}» занят в выбранное время."))
-        if is_addon and include_alternatives and (unavailable or outside_hours or busy):
+        if is_addon and include_alternatives and (unavailable or outage or outside_hours or busy):
             alternatives.extend(alternative_slots(
                 slot, deadline, end_of_stay, guest_count, now, booking_id,
                 resource.pk if unavailable else None,

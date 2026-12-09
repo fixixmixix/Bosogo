@@ -2,13 +2,15 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import Exists, OuterRef, Prefetch, Subquery
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from .incidents import normalize_photo
-from .models import Booking, CleaningIncident, CleaningTask, Evidence, Membership, Promise, Resource
+from .models import Booking, CleaningIncident, CleaningTask, Evidence, IncidentImpact, Membership, Promise, Resource
 from .operations import SHIFT_UNAVAILABLE, cleaner_blocks, cleaner_resource, forecast_cleaners, next_cleaning_start
 from .promises import local_time
+from .resource_incidents import active_impacts
 from .services import BookingRejected, lock_managed_booking, management_memberships
 
 
@@ -71,7 +73,13 @@ def latest_cottage_incident(booking):
 
 
 def with_latest_evidence(promises):
-    return promises.prefetch_related(
+    impacts = IncidentImpact.objects.filter(promise_id=OuterRef("pk"))
+    latest = impacts.annotate(
+        changed_at=Coalesce("incident__resolved_at", "incident__reported_at"),
+    ).order_by("-changed_at").values("changed_at")[:1]
+    return promises.annotate(
+        has_open_incident=Exists(active_impacts(impacts)), incident_changed_at=Subquery(latest),
+    ).prefetch_related(
         "resources",
         Prefetch("evidence", queryset=Evidence.objects.defer("photo").select_related("created_by")
                  .order_by("-created_at", "-pk")[:1], to_attr="latest_checks"),
@@ -84,10 +92,14 @@ def assess(promise, prep, incident_at, now):
     resources = list(promise.resources.all())
     if not can_check(promise.booking, now):
         if promise.booking.status == Booking.Status.HOLD and promise.booking.hold_expires_at > now:
+            if promise.has_open_incident:
+                return "Заблокировано", "Ресурс затронут открытым инцидентом.", evidence
             return "Запланировано", "После подтверждения брони можно записать проверку.", evidence
         return "История", "", evidence
     if promise.state in (State.FULFILLED, State.WAIVED):
         return promise.get_state_display(), "", evidence
+    if promise.has_open_incident:
+        return "Заблокировано", "Ресурс затронут открытым инцидентом.", evidence
     if promise.state in (State.BLOCKED, State.UNAVAILABLE) or any(not r.is_active for r in resources):
         return "Заблокировано", "Ресурс недоступен.", evidence
 
@@ -96,7 +108,9 @@ def assess(promise, prep, incident_at, now):
         evidence.promise_version == promise.version and evidence.verification_policy == promise.verification_policy
     ):
         affected = any(r.cottage_id == promise.booking.cottage_id for r in resources)
-        if affected and incident_at and incident_at >= evidence.created_at:
+        if promise.incident_changed_at and promise.incident_changed_at >= evidence.created_at:
+            issue = "После инцидента нужна повторная проверка."
+        elif affected and incident_at and incident_at >= evidence.created_at:
             issue = "После проверки есть сообщение о поломке. Нужна повторная проверка."
         elif promise.kind == Promise.Kind.CLEANLINESS and prep.task and (
             prep.task.done_at is None or prep.task.done_at > evidence.created_at
@@ -121,7 +135,7 @@ def assess(promise, prep, incident_at, now):
 
 def lock_promise(user_id, reference, promise_id):
     _, booking = lock_managed_booking(user_id, reference)
-    promise = booking.promises.select_for_update().get(pk=promise_id)
+    promise = booking.promises.select_for_update(no_key=True).get(pk=promise_id)
     promise.booking = booking
     return promise
 
@@ -183,6 +197,8 @@ def record_evidence(user_id, reference, promise_id, *, version, request_key, des
     if now + EVIDENCE_TTL <= promise.due_at:
         raise BookingRejected("Запишите проверку менее чем за 24 часа до дедлайна.")
     resources = list(Resource.objects.filter(promises=promise).order_by("pk").select_for_update())
+    if active_impacts(promise.incident_impacts.all()).exists():
+        raise BookingRejected("Сначала устраните инцидент, затронувший это обещание.")
     if not resources or promise.state in (Promise.State.BLOCKED, Promise.State.UNAVAILABLE) or any(
         not resource.is_active for resource in resources
     ):

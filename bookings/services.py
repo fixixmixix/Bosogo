@@ -233,7 +233,7 @@ def lock_managed_booking(user_id, reference):
     scope = managed_bookings(user_id)
     cottage_id = scope.values_list("cottage_id", flat=True).get(reference=reference)
     cottage = Cottage.objects.select_for_update().get(pk=cottage_id)
-    booking = scope.select_for_update(of=("self",)).get(reference=reference, cottage=cottage)
+    booking = scope.select_for_update(of=("self",), no_key=True).get(reference=reference, cottage=cottage)
     return cottage, booking
 
 

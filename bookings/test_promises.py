@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
@@ -12,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import (
-    Booking, CleaningTask, Cottage, Membership, Organization, ProductEvent, Promise, Resource,
+    Booking, CleaningTask, Cottage, Incident, Membership, Organization, ProductEvent, Promise, Resource,
     ResourceReservation, TelegramNotice,
 )
 from .promises import Slot, cottage_resource, evaluate_booking_request, local_time, within_weekly_hours
@@ -45,6 +46,85 @@ class PromiseEngineTests(TransactionTestCase):
             guest_name="Демо", guest_phone="+0000000000", request_key=uuid4(),
             services=(slot or self.slot,),
         )
+
+    def test_shared_sauna_outage_links_both_bookings_and_invalidates_evidence(self):
+        first = self.hold(self.a)
+        second = self.hold(self.b, Slot(self.sauna, local_time(self.day, 21), local_time(self.day, 23)))
+        for booking in (first, second):
+            confirm_prepayment(self.owner.pk, booking.reference, 1000)
+        promise = first.promises.get(kind=Promise.Kind.SAUNA)
+        self.client.force_login(self.owner)
+        check_url = reverse("owner_promise_check", args=[first.reference, promise.pk])
+        graph = reverse("owner_booking_promises", args=[first.reference])
+        report_url = reverse("owner_incidents")
+        with patch("django.utils.timezone.now", return_value=local_time(self.day, 15)) as now:
+            def check():
+                return self.client.post(check_url, {
+                    "action": "record", "version": promise.version, "request_key": uuid4(), "checked": "on",
+                })
+
+            self.assertEqual(check().status_code, 302)
+            self.assertContains(self.client.get(graph), "Готово")
+            now.return_value += timedelta(minutes=5)
+            outage = {
+                "resource": self.sauna.pk, "description": "Неисправна печь", "request_key": uuid4(),
+                "expected_end": local_time(self.day, 23).isoformat(),
+            }
+            report = self.client.post(report_url, outage)
+            self.assertEqual(report.status_code, 302)
+            self.assertEqual(self.client.post(report_url, outage)["Location"], report["Location"])
+            incident = Incident.objects.get()
+            self.assertEqual(incident.impacts.count(), 2)
+            self.assertSetEqual(
+                set(incident.impacts.values_list("reservation__booking_id", flat=True)), {first.pk, second.pk},
+            )
+            self.assertContains(self.client.get(report["Location"]), "Затронутые брони и обещания")
+            self.assertContains(self.client.get(graph), "Ресурс затронут открытым инцидентом")
+            self.assertContains(check(), "Сначала устраните инцидент", status_code=409)
+            self.assertEqual(Booking.objects.filter(status=Booking.Status.CONFIRMED).count(), 2)
+            late = Slot(self.sauna, local_time(self.day, 23), local_time(self.out, 1))
+            result = evaluate_booking_request(
+                cottage=self.c, check_in=self.day, check_out=self.out, services=(late,),
+            )
+            self.assertNotIn("RESOURCE_INCIDENT", dict(result.reasons))
+            cancellation = reverse("owner_resolve_incident", args=[incident.pk])
+            now.return_value += timedelta(minutes=5)
+            self.assertEqual(self.client.post(cancellation).status_code, 302)
+            incident.refresh_from_db()
+            resolved_at = incident.resolved_at
+            now.return_value += timedelta(minutes=5)
+            self.assertEqual(self.client.post(cancellation).status_code, 302)
+            incident.refresh_from_db()
+            self.assertEqual(incident.resolved_at, resolved_at)
+            self.assertContains(self.client.get(graph), "После инцидента нужна повторная проверка")
+            self.assertEqual(check().status_code, 302)
+            self.assertContains(self.client.get(graph), "Готово")
+            self.assertEqual(promise.evidence.count(), 2)
+
+    def test_open_ended_outage_stops_new_reserves_and_is_scoped_to_owner(self):
+        hold = self.hold(self.a)
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("owner_incidents"), {
+            "resource": self.sauna.pk, "description": "Неизвестен срок ремонта", "request_key": uuid4(),
+        })
+        self.assertEqual(response.status_code, 302)
+        with self.assertRaisesMessage(BookingRejected, "закрыт из-за инцидента"):
+            confirm_prepayment(self.owner.pk, hold.reference, 1000)
+        pending = Slot(self.sauna, local_time(self.day, 22), local_time(self.day, 23))
+        with self.assertRaisesMessage(BookingRejected, "закрыт из-за инцидента"):
+            self.hold(self.b, pending)
+        self.assertEqual(Booking.objects.count(), 1)
+        self.assertContains(self.owner_page(hold), "Ресурс затронут открытым инцидентом")
+
+        other = get_user_model().objects.create_user(username="incident-outsider")
+        org = Organization.objects.create(name="Чужая", slug="incident-outsider")
+        Membership.objects.create(organization=org, user=other, role=Membership.Role.OWNER)
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(response["Location"]).status_code, 404)
+        self.assertEqual(self.client.post(reverse("owner_resolve_incident", args=[Incident.objects.get().pk])).status_code, 404)
+        self.assertEqual(self.client.post(reverse("owner_incidents"), {
+            "resource": self.sauna.pk, "description": "Чужой ресурс", "request_key": uuid4(),
+        }).status_code, 400)
 
     def test_confirm_works_and_unavailable_resource_is_rechecked(self):
         booking = self.hold(self.a)

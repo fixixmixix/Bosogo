@@ -387,6 +387,46 @@ class Promise(models.Model):
         constraints = [models.UniqueConstraint(fields=["booking", "kind"], name="booking_promise_kind_unique")]
 
 
+class Incident(models.Model):
+    resource = models.ForeignKey(Resource, on_delete=models.PROTECT, related_name="outages")
+    request_key = models.UUIDField(editable=False)
+    description = models.CharField(max_length=500)
+    reported_at = models.DateTimeField(default=timezone.now)
+    expected_end = models.DateTimeField(null=True, blank=True)
+    reported_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+",
+    )
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["resource", "reported_at"], condition=Q(resolved_at__isnull=True),
+                         name="open_resource_incident"),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=["resource", "request_key"], name="resource_incident_request"),
+            models.CheckConstraint(
+                condition=Q(expected_end__isnull=True) | Q(expected_end__gt=F("reported_at")),
+                name="incident_end_after_report",
+            ),
+        ]
+
+
+class IncidentImpact(models.Model):
+    incident = models.ForeignKey(Incident, on_delete=models.CASCADE, related_name="impacts")
+    reservation = models.ForeignKey(ResourceReservation, on_delete=models.PROTECT)
+    promise = models.ForeignKey(Promise, null=True, on_delete=models.PROTECT, related_name="incident_impacts")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["incident", "reservation", "promise"], nulls_distinct=False,
+                                    name="unique_incident_impact"),
+        ]
+
+
 class BookingDateChange(models.Model):
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="date_changes")
     changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)

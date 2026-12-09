@@ -1,0 +1,34 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Инциденты · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <h1>Инциденты</h1>
+  <section class="booking-panel">
+    <h2>Сообщить о сбое ресурса</h2>
+    <form method="post" class="owner-form">
+      {% csrf_token %}
+      {{ form.non_field_errors }}{{ form.request_key }}{{ form.request_key.errors }}
+      {% for field in form.visible_fields %}
+        <div class="field">
+          {{ field.label_tag }}{{ field }}{{ field.errors }}
+          {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
+        </div>
+      {% endfor %}
+      <button class="button" type="submit">Зарегистрировать сбой</button>
+    </form>
+  </section>
+  {% if page %}
+    <ul class="booking-list">
+      {% for incident in page %}
+        <li class="member-row">
+          <a class="nav-link" href="{% url 'owner_incident' incident.pk %}">{{ incident.resource.name }}</a>
+          <span>{{ incident.reported_at|date:"j E H:i" }}</span>
+          <span>{% if incident.resolved_at %}Устранён{% else %}Открыт{% endif %}</span>
+        </li>
+      {% endfor %}
+    </ul>
+    {% include "bookings/incident_pages.html" %}
+  {% endif %}
+</main>
+{% endblock %}
