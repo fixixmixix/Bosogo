@@ -13,12 +13,12 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 from icalendar import Calendar
 
+from .calendar_network import CalendarDownloadError, MAX_FILE_BYTES, SYNC_INTERVAL_MINUTES, download_calendar
 from .dashboard import owned_cottages
-from .models import Booking, CottageBlock
+from .models import Booking, CottageBlock, CottageCalendarSource
 from .services import blocking_bookings, reopen_cottage_blocks, save_cottage_blocks
 
 
-MAX_FILE_BYTES = 1024 * 1024
 MAX_EVENTS = 1000
 PREVIEW_SALT = "bookings.ical-import-preview"
 PREVIEW_TTL_SECONDS = 15 * 60
@@ -86,6 +86,13 @@ class CalendarImportForm(forms.Form):
         return read_ical(upload.read())
 
 
+class CalendarURLForm(forms.Form):
+    url = forms.URLField(
+        label="HTTPS-ссылка на календарь", max_length=2048, assume_scheme="https",
+        widget=forms.URLInput(attrs={"autocomplete": "off"}),
+    )
+
+
 @dataclass(frozen=True)
 class ImportPlan:
     additions: list[DateSpan]
@@ -148,6 +155,17 @@ def plan_import(cottage, intervals, now):
     )
 
 
+def apply_import_plan(cottage, plan, now, actor_id):
+    if plan.removals:
+        reopen_cottage_blocks(plan.removals, now)
+    if plan.additions:
+        save_cottage_blocks(cottage, [
+            CottageBlock(cottage=cottage, check_in=start, check_out=end, imported_from_ical=True,
+                         reason=CottageBlock.Reason.OTHER)
+            for start, end in plan.additions
+        ], actor_id)
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
@@ -157,20 +175,41 @@ def cottage_ical_import(request, cottage_id):
     scope = owned_cottages(request.user)
     cottage = get_object_or_404(scope, pk=cottage_id)
     action = request.POST.get("action")
+    source = getattr(cottage, "calendar_source", None)
     form = CalendarImportForm(
         request.POST if action == "preview" else None, request.FILES if action == "preview" else None,
     )
+    url_form = CalendarURLForm(request.POST if action == "preview-url" else None)
+    source_url = ""
     plan = None
     intervals = []
     issue = ""
     status = 200
     if request.method == "POST":
-        if action == "preview":
-            if form.is_valid():
-                intervals = form.cleaned_data["calendar"]
-                plan = plan_import(cottage, intervals, timezone.now())
+        if action in ("preview", "preview-url"):
+            if source is not None:
+                issue = "Отключите текущий источник перед подключением другого календаря."
+                status = 409
             else:
-                status = 400
+                try:
+                    if action == "preview-url" and url_form.is_valid():
+                        source_url = url_form.cleaned_data["url"]
+                        intervals = read_ical(download_calendar(source_url))
+                        plan = plan_import(cottage, intervals, timezone.now())
+                    elif action == "preview" and form.is_valid():
+                        intervals = form.cleaned_data["calendar"]
+                        plan = plan_import(cottage, intervals, timezone.now())
+                    else:
+                        status = 400
+                except (CalendarDownloadError, forms.ValidationError) as error:
+                    url_form.add_error("url", str(error) if isinstance(error, CalendarDownloadError) else error)
+                    status = 400
+        elif action == "disconnect":
+            with transaction.atomic():
+                cottage = get_object_or_404(scope.select_for_update(of=("self",)), pk=cottage_id)
+                CottageCalendarSource.objects.filter(cottage=cottage).delete()
+            messages.success(request, "Автообновление отключено. Загруженные даты сохранены.")
+            return redirect("owner_cottage_ical_import", cottage_id=cottage.pk)
         elif action == "apply":
             try:
                 token = request.POST.get("preview", "")
@@ -180,40 +219,50 @@ def cottage_ical_import(request, cottage_id):
                 if payload["cottage"] != cottage_id or payload["user"] != request.user.pk:
                     raise signing.BadSignature
                 intervals = [(date.fromisoformat(start), date.fromisoformat(end)) for start, end in payload["intervals"]]
+                source_url = payload.get("url", "")
             except signing.BadSignature:
-                issue = "Предпросмотр устарел или недоступен. Загрузите файл ещё раз."
+                issue = "Предпросмотр устарел или недоступен. Проверьте календарь ещё раз."
                 status = 409
             else:
                 with transaction.atomic():
                     cottage = get_object_or_404(scope.select_for_update(of=("self",)), pk=cottage_id)
                     now = timezone.now()
-                    plan = plan_import(cottage, intervals, now)
-                    if plan.conflicts or (plan.snapshot() != payload["plan"] and (plan.additions or plan.removals)):
-                        issue = "Занятость изменилась. Проверьте обновлённый предпросмотр."
+                    source = CottageCalendarSource.objects.filter(cottage=cottage).first()
+                    if source is not None:
+                        if source_url == source.url and source.configured_by_id == request.user.pk:
+                            return redirect("owner_cottage_ical_import", cottage_id=cottage.pk)
+                        issue = "У домика уже подключён внешний календарь."
                         status = 409
                     else:
-                        if plan.removals:
-                            reopen_cottage_blocks(plan.removals, now)
-                        if plan.additions:
-                            save_cottage_blocks(cottage, [
-                                CottageBlock(cottage=cottage, check_in=start, check_out=end, imported_from_ical=True,
-                                             reason=CottageBlock.Reason.OTHER)
-                                for start, end in plan.additions
-                            ], request.user.pk)
-                        messages.success(request, "Календарь синхронизирован.")
-                        return redirect("owner_cottage_ical_import", cottage_id=cottage.pk)
+                        plan = plan_import(cottage, intervals, now)
+                        if plan.conflicts or (plan.snapshot() != payload["plan"] and (plan.additions or plan.removals)):
+                            issue = "Занятость изменилась. Проверьте обновлённый предпросмотр."
+                            status = 409
+                        else:
+                            apply_import_plan(cottage, plan, now, request.user.pk)
+                            if source_url:
+                                CottageCalendarSource.objects.create(
+                                    cottage=cottage, url=source_url, configured_by=request.user,
+                                    state=CottageCalendarSource.State.SYNCED,
+                                    last_success_at=now, last_attempt_at=now,
+                                    next_sync_at=now + timedelta(minutes=SYNC_INTERVAL_MINUTES),
+                                )
+                            messages.success(request, "Календарь синхронизирован.")
+                            return redirect("owner_cottage_ical_import", cottage_id=cottage.pk)
         else:
             raise Http404
 
     preview = ""
-    if plan and not plan.conflicts and (plan.additions or plan.removals):
+    if plan and not plan.conflicts and (plan.additions or plan.removals or source_url):
         preview = signing.dumps({
             "cottage": cottage_id, "user": request.user.pk, "intervals": encode_spans(intervals),
             "plan": plan.snapshot(),
+            "url": source_url,
         }, salt=PREVIEW_SALT, compress=True)
     imported = CottageBlock.objects.filter(
         cottage=cottage, imported_from_ical=True, reopened_at__isnull=True, check_out__gt=timezone.localdate(),
     ).count()
     return render(request, "bookings/owner_cottage_ical_import.html", {
         "cottage": cottage, "form": form, "plan": plan, "issue": issue, "preview": preview, "imported": imported,
+        "source": source, "url_form": url_form, "connecting": bool(source_url),
     }, status=status)

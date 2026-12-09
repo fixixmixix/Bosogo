@@ -1,13 +1,17 @@
 from datetime import timedelta
+from io import StringIO
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Booking, Cottage, CottageBlock, Membership, Organization, ResourceReservation
+from .calendar_network import CalendarDownloadError
+from .models import Booking, Cottage, CottageBlock, CottageCalendarSource, Membership, Organization, ResourceReservation
 from .services import BookingRejected, block_dates, reserve
 
 
@@ -33,7 +37,7 @@ class CalendarImportTests(TestCase):
     def day(self, days):
         return self.today + timedelta(days=days)
 
-    def preview(self, *spans, extra=""):
+    def calendar_file(self, *spans, extra=""):
         lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Test//iCal//EN"]
         for number, (start, end) in enumerate(spans):
             lines.extend([
@@ -46,8 +50,11 @@ class CalendarImportTests(TestCase):
                 lines.append(extra)
             lines.extend(["SUMMARY:Private note", "END:VEVENT"])
         lines.extend(["END:VCALENDAR", ""])
+        return "\r\n".join(lines).encode()
+
+    def preview(self, *spans, extra=""):
         return self.client.post(self.url, {
-            "action": "preview", "calendar": SimpleUploadedFile("busy.ics", "\r\n".join(lines).encode()),
+            "action": "preview", "calendar": SimpleUploadedFile("busy.ics", self.calendar_file(*spans, extra=extra)),
         })
 
     def apply(self, token):
@@ -109,3 +116,71 @@ class CalendarImportTests(TestCase):
         self.assertEqual(self.apply(empty.context["preview"]).status_code, 404)
         imported.refresh_from_db()
         self.assertIsNone(imported.reopened_at)
+
+    def preview_source(self, *spans):
+        source_url = "https://calendar.example.test/busy.ics?key=private-token"
+        with patch("bookings.calendar_imports.download_calendar", return_value=self.calendar_file(*spans)) as download:
+            response = self.client.post(self.url, {"action": "preview-url", "url": source_url})
+        download.assert_called_once_with(source_url)
+        self.assertContains(response, "Подключить автообновление")
+        return response.context["preview"]
+
+    def test_url_requires_confirmation_and_disconnect_keeps_busy_dates(self):
+        token = self.preview_source((2, 4))
+        self.assertFalse(CottageCalendarSource.objects.exists())
+        self.assertFalse(CottageBlock.objects.exists())
+        self.client.force_login(self.other)
+        self.assertEqual(self.apply(token).status_code, 404)
+        self.client.force_login(self.owner)
+        self.assertRedirects(self.apply(token), self.url)
+        self.assertRedirects(self.apply(token), self.url)
+        self.assertEqual(CottageCalendarSource.objects.count(), 1)
+        self.assertEqual(CottageBlock.objects.count(), 1)
+        self.assertNotContains(self.client.get(self.url), "private-token")
+        self.assertEqual(self.preview((5, 7)).status_code, 409)
+        self.assertRedirects(self.client.post(self.url, {"action": "disconnect"}), self.url)
+        self.assertFalse(CottageCalendarSource.objects.exists())
+        self.assertEqual(CottageBlock.objects.filter(reopened_at__isnull=True).count(), 1)
+
+    def test_worker_refreshes_and_preserves_last_success_on_conflict_or_download_error(self):
+        self.assertRedirects(self.apply(self.preview_source((2, 4))), self.url)
+        source = CottageCalendarSource.objects.get()
+        state = CottageCalendarSource.State
+
+        def check_due_source():
+            CottageCalendarSource.objects.filter(pk=source.pk).update(next_sync_at=timezone.now())
+            call_command("sync_ical_calendars", stdout=StringIO())
+            source.refresh_from_db()
+
+        with patch("bookings.calendar_sync.download_calendar", return_value=self.calendar_file((5, 7))) as download:
+            check_due_source()
+            call_command("sync_ical_calendars", stdout=StringIO())
+            download.assert_called_once_with(source.url)
+        self.assertEqual(source.state, state.SYNCED)
+        last_success = source.last_success_at
+        active = CottageBlock.objects.filter(imported_from_ical=True, reopened_at__isnull=True)
+        self.assertEqual(list(active.values_list("check_in", "check_out")), [(self.day(5), self.day(7))])
+
+        self.book(8, 9)
+        with patch("bookings.calendar_sync.download_calendar", return_value=self.calendar_file((8, 10))):
+            check_due_source()
+        self.assertEqual(source.state, state.CONFLICT)
+        self.assertEqual(source.last_success_at, last_success)
+
+        with patch("bookings.calendar_sync.download_calendar", side_effect=CalendarDownloadError):
+            check_due_source()
+        self.assertEqual(source.state, state.UNAVAILABLE)
+        self.assertEqual(source.last_success_at, last_success)
+        self.assertEqual(list(active.values_list("check_in", "check_out")), [(self.day(5), self.day(7))])
+
+    def test_worker_stops_when_configuring_owner_loses_access(self):
+        self.assertRedirects(self.apply(self.preview_source((2, 4))), self.url)
+        Membership.objects.filter(user=self.owner).delete()
+        CottageCalendarSource.objects.update(next_sync_at=timezone.now())
+        with patch("bookings.calendar_sync.download_calendar") as download:
+            call_command("sync_ical_calendars", stdout=StringIO())
+        download.assert_not_called()
+        source = CottageCalendarSource.objects.get()
+        self.assertIsNone(source.next_sync_at)
+        self.assertEqual(source.state, CottageCalendarSource.State.REVOKED)
+        self.assertEqual(CottageBlock.objects.filter(reopened_at__isnull=True).count(), 1)

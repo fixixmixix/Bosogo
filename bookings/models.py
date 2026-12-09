@@ -313,6 +313,23 @@ class LateTransfer(models.Model):
         return self.resolved_at is not None and self.replacement_id is None
 
 
+class CottageCalendarSource(models.Model):
+    class State(models.TextChoices):
+        SYNCED = "synced", "Обновлено"
+        CONFLICT = "conflict", "Конфликт с бронями или резервами"
+        UNAVAILABLE = "unavailable", "Источник недоступен"
+        INVALID = "invalid", "Файл календаря не поддерживается"
+        REVOKED = "revoked", "Доступ подключившего владельца отозван"
+
+    cottage = models.OneToOneField(Cottage, on_delete=models.CASCADE, related_name="calendar_source")
+    url = models.URLField(max_length=2048)
+    configured_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    state = models.CharField(max_length=12, choices=State.choices)
+    next_sync_at = models.DateTimeField(null=True, db_index=True)
+    last_attempt_at = models.DateTimeField(null=True)
+    last_success_at = models.DateTimeField(null=True)
+
+
 class CottageBlock(models.Model):
     class Reason(models.TextChoices):
         MAINTENANCE = "maintenance", "Ремонт или обслуживание"

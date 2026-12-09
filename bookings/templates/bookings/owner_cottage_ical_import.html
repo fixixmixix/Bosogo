@@ -8,12 +8,27 @@
     <h1>Импорт календаря iCal</h1>
     <p class="intro">{{ cottage.name }} · Периодов из iCal {{ imported }}</p>
     {% for message in messages %}<p class="owner-message" role="status">{{ message }}</p>{% endfor %}
-    <p>Загрузите полный файл одного внешнего календаря. Используйте события на весь день, без повторений.</p>
-    <form class="owner-form" method="post" enctype="multipart/form-data">
-      {% csrf_token %}
-      <div class="field">{{ form.calendar.label_tag }}{{ form.calendar }}{{ form.calendar.errors }}</div>
-      <button class="button" type="submit" name="action" value="preview">Проверить даты</button>
-    </form>
+    {% if source %}
+      <h2>Автообновление</h2>
+      <p>{{ source.get_state_display }}{% if source.last_success_at %} · Последнее обновление {{ source.last_success_at|date:"d.m.Y H:i" }}{% endif %}</p>
+      {% if source.next_sync_at %}<p>Следующая проверка после {{ source.next_sync_at|date:"d.m.Y H:i" }}.</p>{% endif %}
+      <form method="post">
+        {% csrf_token %}
+        <button class="nav-link owner-logout" type="submit" name="action" value="disconnect">Отключить автообновление</button>
+      </form>
+    {% else %}
+      <p>Используйте события на весь день, без повторений.</p>
+      <form class="owner-form" method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <div class="field">{{ form.calendar.label_tag }}{{ form.calendar }}{{ form.calendar.errors }}</div>
+        <button class="button" type="submit" name="action" value="preview">Проверить даты из файла</button>
+      </form>
+      <form class="owner-form" method="post">
+        {% csrf_token %}
+        <div class="field">{{ url_form.url.label_tag }}{{ url_form.url }}{{ url_form.url.errors }}</div>
+        <button class="button" type="submit" name="action" value="preview-url">Проверить даты по ссылке</button>
+      </form>
+    {% endif %}
     {% if issue %}<p class="owner-message error" role="alert">{{ issue }}</p>{% endif %}
   </section>
   {% if plan %}
@@ -37,7 +52,9 @@
         <form method="post">
           {% csrf_token %}
           <input type="hidden" name="preview" value="{{ preview }}">
-          <button class="button" type="submit" name="action" value="apply">Применить эти изменения</button>
+          <button class="button" type="submit" name="action" value="apply">
+            {% if connecting %}Подключить автообновление{% else %}Применить эти изменения{% endif %}
+          </button>
         </form>
       {% else %}
         <p>Занятые даты уже совпадают с файлом.</p>

@@ -49,6 +49,17 @@ services:
     command: ["python", "manage.py", "runbot"]
     restart: on-failure
 
+  calendar-sync:
+    build: .
+    profiles: ["calendar-sync"]
+    environment:
+      <<: *django-environment
+    depends_on:
+      web:
+        condition: service_healthy
+    command: ["python", "manage.py", "sync_ical_calendars", "--watch"]
+    restart: on-failure
+
   db:
     image: postgres:17.11
     environment:
