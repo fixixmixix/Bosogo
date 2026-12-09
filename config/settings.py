@@ -1,5 +1,6 @@
 import os
 import re
+from ipaddress import ip_network
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -30,6 +31,14 @@ if os.getenv("BOSOGO_BEHIND_HTTPS_PROXY") == "1":
 
 LOGIN_URL = "owner_login"
 BOSOGO_PROMISE_ENGINE_ENABLED = os.getenv("BOSOGO_PROMISE_ENGINE_ENABLED", "1") == "1"
+BOSOGO_STOREFRONT_POSTS_PER_MINUTE = int(os.getenv("BOSOGO_STOREFRONT_POSTS_PER_MINUTE", "20"))
+if not 1 <= BOSOGO_STOREFRONT_POSTS_PER_MINUTE <= 2**31 - 1:
+    raise ValueError("BOSOGO_STOREFRONT_POSTS_PER_MINUTE must be a positive PostgreSQL integer.")
+BOSOGO_TRUSTED_PROXY_NETWORKS = tuple(
+    ip_network(network.strip())
+    for network in os.getenv("BOSOGO_TRUSTED_PROXY_NETWORKS", "").split(",")
+    if network.strip()
+)
 LOGIN_REDIRECT_URL = "owner_home"
 LOGOUT_REDIRECT_URL = "owner_login"
 BOSOGO_SUPPORT_EMAIL = os.getenv("BOSOGO_SUPPORT_EMAIL", "").strip()

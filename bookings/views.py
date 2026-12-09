@@ -13,6 +13,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from .forms import StorefrontBookingForm
 from .models import Booking, Cottage, Resource, ResourceReservation
 from .services import BookingRejected, reserve
+from .storefront_limits import consume_storefront_attempt
 
 
 @require_safe
@@ -35,6 +36,15 @@ def demo(request):
 @require_http_methods(["GET", "HEAD", "POST"])
 def storefront(request, slug):
     cottage = get_object_or_404(Cottage, slug=slug, is_published=True)
+    if request.method == "POST":
+        retry_after = consume_storefront_attempt(request)
+        if retry_after is not None:
+            response = render(
+                request, "bookings/storefront_limited.html", {"cottage": cottage, "retry_after": retry_after},
+                status=429,
+            )
+            response["Retry-After"] = str(retry_after)
+            return response
     today = timezone.localdate()
     resources = None
     if settings.BOSOGO_PROMISE_ENGINE_ENABLED:

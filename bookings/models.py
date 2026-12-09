@@ -460,6 +460,17 @@ class Evidence(models.Model):
         ]
 
 
+class StorefrontAttempt(models.Model):
+    window_start = models.DateTimeField()
+    network_key = models.CharField(max_length=64)
+    attempts = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["window_start", "network_key"], name="unique_storefront_attempt_window"),
+        ]
+
+
 class ProductEvent(models.Model):
     class Name(models.TextChoices):
         HOLD_CREATED = "hold_created", "Резервы с витрины"
