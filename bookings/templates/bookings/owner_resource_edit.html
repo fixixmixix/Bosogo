@@ -13,6 +13,18 @@
       <button class="button" type="submit">Сохранить настройки</button>
     </form>
   </section>
+  {% if hours_form %}
+    <section class="booking-panel owner-form">
+      <h2>Рабочие часы по Бишкеку</h2>
+      <p>Пустой день закрыт, если график включён. Когда время окончания раньше начала, смена заканчивается на следующий день.</p>
+      <form class="owner-form" method="post">
+        {% csrf_token %}
+        {{ hours_form.non_field_errors }}
+        {% for field in hours_form %}<div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
+        <button class="button" name="action" value="weekly-hours" type="submit">Сохранить график</button>
+      </form>
+    </section>
+  {% endif %}
   {% if maintenance_form %}
     <section class="booking-panel owner-form">
       <h2>Обслуживание ресурса</h2>

@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import Booking, CleaningTask, Cottage, Membership, Organization, Promise, Resource, ResourceReservation, TelegramNotice
-from .promises import Slot, cottage_resource, evaluate_booking_request, local_time
+from .promises import Slot, cottage_resource, evaluate_booking_request, local_time, within_weekly_hours
 from .services import BookingRejected, confirm_prepayment, record_late_transfer, reserve, resolve_late_transfer
 
 
@@ -93,6 +93,56 @@ class PromiseEngineTests(TransactionTestCase):
             self.hold(self.b)
         self.assertFalse(Booking.objects.filter(cottage=self.b).exists())
         self.assertEqual(ResourceReservation.objects.count(), 2)
+
+    def test_weekly_hours_filter_preview_alternatives_and_confirmation(self):
+        day = str(self.day.weekday())
+        self.sauna.weekly_hours = {day: ["16:00", "19:00"]}
+        self.sauna.save(update_fields=["weekly_hours"])
+        self.backup.weekly_hours = {}
+        self.backup.save(update_fields=["weekly_hours"])
+        result = evaluate_booking_request(cottage=self.a, check_in=self.day, check_out=self.out, services=(self.slot,))
+        self.assertEqual(result.status, "INFEASIBLE")
+        self.assertIn("OUTSIDE_RESOURCE_HOURS", dict(result.reasons))
+        self.assertEqual(
+            result.alternatives,
+            (Slot(self.sauna, local_time(self.day, 17), local_time(self.day, 19)),),
+        )
+        with self.assertRaises(BookingRejected):
+            self.hold(self.a)
+        self.assertFalse(Booking.objects.exists())
+
+        self.sauna.weekly_hours = {day: ["19:00", "21:00"]}
+        self.sauna.save(update_fields=["weekly_hours"])
+        booking = self.hold(self.a)
+        Resource.objects.filter(pk=self.sauna.pk).update(weekly_hours={})
+        with self.assertRaises(BookingRejected):
+            confirm_prepayment(self.owner.pk, booking.reference, 1000)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, Booking.Status.HOLD)
+
+    def test_owner_cannot_set_hours_that_cut_off_active_slot(self):
+        self.hold(self.a)
+        url = reverse("owner_resource_edit", args=[self.sauna.pk])
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get(url), "Рабочие часы по Бишкеку")
+        day = self.day.weekday()
+        fields = {"action": "weekly-hours", "enabled": "on", f"{day}_start": "19:00", f"{day}_end": "20:00"}
+        self.assertContains(self.client.post(url, fields), "пересекается с действующей бронью", status_code=409)
+        self.sauna.refresh_from_db()
+        self.assertIsNone(self.sauna.weekly_hours)
+        self.assertRedirects(self.client.post(url, {**fields, f"{day}_end": "21:00"}), url)
+        self.sauna.refresh_from_db()
+        self.assertEqual(self.sauna.weekly_hours, {str(day): ["19:00", "21:00"]})
+
+    def test_overnight_schedule_accepts_adjacent_windows_and_rejects_gaps(self):
+        day, following = str(self.day.weekday()), str(self.out.weekday())
+        hours = {day: ("22:00", "02:00"), following: ("02:00", "04:00")}
+        start, end = local_time(self.day, 23), local_time(self.out, 4)
+        self.assertTrue(within_weekly_hours(hours, start, end))
+        self.assertTrue(within_weekly_hours(hours, local_time(self.out, 1), end))
+        self.assertFalse(within_weekly_hours(hours, start, end + timedelta(minutes=1)))
+        hours[following] = ("02:01", "04:00")
+        self.assertFalse(within_weekly_hours(hours, start, end))
 
     def test_shared_service_concurrent_public_posts_and_adjacent_intervals(self):
         barrier = Barrier(2, timeout=10)

@@ -263,6 +263,7 @@ class Resource(models.Model):
     kind = models.CharField(max_length=12, choices=Kind.choices)
     guest_capacity = models.PositiveSmallIntegerField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
+    weekly_hours = models.JSONField(null=True, blank=True, default=None)
     cleaning_minutes = models.PositiveSmallIntegerField(default=DEFAULT_CLEANING_MINUTES)
     inspection_minutes = models.PositiveSmallIntegerField(default=DEFAULT_INSPECTION_MINUTES)
     created_at = models.DateTimeField(auto_now_add=True)

@@ -60,6 +60,29 @@ def overlap(slot, now, booking_id=None):
     return conflicts.exists()
 
 
+def within_weekly_hours(hours, start, end):
+    if hours is None:
+        return True
+    if end <= start or end - start >= timedelta(days=7):
+        return False
+    day = start.astimezone(LOCAL).date() - timedelta(days=1)
+    final_day = end.astimezone(LOCAL).date()
+    covered_until = start
+    while day <= final_day:
+        interval = hours.get(str(day.weekday()))
+        if interval:
+            opens, closes = map(time.fromisoformat, interval)
+            opens_at = datetime.combine(day, opens, tzinfo=LOCAL)
+            close_day = day if closes > opens else day + timedelta(days=1)
+            closes_at = datetime.combine(close_day, closes, tzinfo=LOCAL)
+            if opens_at <= covered_until < closes_at:
+                covered_until = closes_at
+                if covered_until >= end:
+                    return True
+        day += timedelta(days=1)
+    return False
+
+
 def readiness(resource, check_in, cleaning_start=None):
     deadline = local_time(check_in, 14)
     start = cleaning_start or local_time(check_in, 12)
@@ -85,7 +108,7 @@ def alternative_slots(slot, earliest, latest, guest_count, now, booking_id=None,
             if not minutes and resource.pk == slot.resource.pk:
                 continue
             candidate = Slot(resource, start, end)
-            if not overlap(candidate, now, booking_id):
+            if within_weekly_hours(resource.weekly_hours, start, end) and not overlap(candidate, now, booking_id):
                 hints.append(candidate)
                 if len(hints) == 3:
                     return tuple(hints)
@@ -153,12 +176,15 @@ def evaluate_booking_request(
             hard.append(("INVALID_DATE_RANGE", "Услуга должна занимать действительный интервал между заездом и выездом."))
             continue
         unavailable = not resource.is_active
+        outside_hours = is_addon and not within_weekly_hours(resource.weekly_hours, slot.start_at, slot.end_at)
         busy = is_addon and overlap(slot, now, booking_id)
         if unavailable:
             hard.append(("RESOURCE_UNAVAILABLE", f"Ресурс «{resource.name}» недоступен."))
+        elif outside_hours:
+            hard.append(("OUTSIDE_RESOURCE_HOURS", f"Ресурс «{resource.name}» не работает в выбранное время."))
         elif busy:
             hard.append(("RESOURCE_BUSY", f"Ресурс «{resource.name}» занят в выбранное время."))
-        if is_addon and include_alternatives and (unavailable or busy):
+        if is_addon and include_alternatives and (unavailable or outside_hours or busy):
             alternatives.extend(alternative_slots(
                 slot, deadline, end_of_stay, guest_count, now, booking_id,
                 resource.pk if unavailable else None,

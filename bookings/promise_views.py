@@ -18,7 +18,7 @@ from .dashboard import owned_cottages, owner_memberships
 from .forms import ResourceSettingsForm
 from .incidents import InvalidIncidentPhoto, MAX_PHOTO_BYTES
 from .models import Booking, Evidence, Membership, Organization, Promise, Resource, ResourceReservation
-from .promises import Slot, active_slots, alternative_slots, local_time, schedule_maintenance
+from .promises import Slot, active_slots, alternative_slots, local_time, schedule_maintenance, within_weekly_hours
 from .readiness import (
     CHECK_POLICIES, PHOTO_RETENTION, assess, can_check, change_policy, latest_cottage_incident,
     preparation, record_evidence, with_latest_evidence,
@@ -42,6 +42,37 @@ class AddResourceForm(forms.Form):
 class MaintenanceForm(forms.Form):
     start_at = forms.DateTimeField(label="Закрыть с", widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
     end_at = forms.DateTimeField(label="Открыть с", widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
+
+
+class WeeklyHoursForm(forms.Form):
+    DAYS = ("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
+    enabled = forms.BooleanField(label="Ограничивать бронирование графиком", required=False)
+
+    def __init__(self, *args, hours, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial["enabled"] = hours is not None
+        for day, label in enumerate(self.DAYS):
+            opens, closes = (hours or {}).get(str(day), ("", ""))
+            for edge, suffix, initial in (("start", "начало", opens), ("end", "конец", closes)):
+                self.fields[f"{day}_{edge}"] = forms.TimeField(
+                    label=f"{label}, {suffix}", required=False, initial=initial, input_formats=["%H:%M"],
+                    widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+                )
+
+    def clean(self):
+        data = super().clean()
+        if not data.get("enabled"):
+            data["hours"] = None
+            return data
+        hours = {}
+        for day in range(len(self.DAYS)):
+            opens, closes = data.get(f"{day}_start"), data.get(f"{day}_end")
+            if (opens is None) != (closes is None) or (opens is not None and opens == closes):
+                self.add_error(f"{day}_end", "Укажите два разных времени или оставьте оба поля пустыми.")
+            elif opens is not None and closes is not None:
+                hours[str(day)] = (opens.isoformat(timespec="minutes"), closes.isoformat(timespec="minutes"))
+        data["hours"] = hours
+        return data
 
 
 @never_cache
@@ -80,14 +111,24 @@ def edit_resource(request, resource_id=None, cottage_id=None):
                             kind=Resource.Kind.COTTAGE, name=cottage.name)
     else:
         resource = get_object_or_404(scope.select_for_update(), pk=resource_id)
-    maintenance = request.method == "POST" and request.POST.get("action") == "maintenance"
+    action = request.POST.get("action", "settings") if request.method == "POST" else None
+    if action not in (None, "settings", "maintenance", "weekly-hours"):
+        raise Http404
+    timed_resource = resource.kind != Resource.Kind.COTTAGE
+    if action in ("maintenance", "weekly-hours") and not timed_resource:
+        raise Http404
     form = ResourceSettingsForm(
-        request.POST if request.method == "POST" and not maintenance else None,
+        request.POST if action == "settings" else None,
         instance=resource, label_suffix="",
     )
-    maintenance_form = MaintenanceForm(request.POST if maintenance else None, label_suffix="")
+    maintenance_form = MaintenanceForm(request.POST if action == "maintenance" else None, label_suffix="")
+    hours_form = WeeklyHoursForm(
+        request.POST if action == "weekly-hours" else None, hours=resource.weekly_hours, label_suffix="",
+    ) if timed_resource else None
     status = 200
-    if maintenance and maintenance_form.is_valid():
+    now = timezone.now()
+    slots = active_slots(now).filter(resource_id=resource.pk, end_at__gt=now).order_by("start_at")
+    if action == "maintenance" and maintenance_form.is_valid():
         try:
             schedule_maintenance(scope, resource.pk, actor_id=request.user.pk, **maintenance_form.cleaned_data)
         except Resource.DoesNotExist as error:
@@ -97,18 +138,30 @@ def edit_resource(request, resource_id=None, cottage_id=None):
             status = 409
         else:
             return redirect("owner_resource_edit", resource_id=resource.pk)
-    elif request.method == "POST" and not maintenance and form.is_valid():
+    elif action == "weekly-hours" and hours_form.is_valid():
+        hours = hours_form.cleaned_data["hours"]
+        bookings = slots.filter(source=ResourceReservation.Source.BOOKING)
+        if hours is not None and any(
+            not within_weekly_hours(hours, max(start, now), end)
+            for start, end in bookings.values_list("start_at", "end_at").iterator()
+        ):
+            hours_form.add_error(None, "Новый график пересекается с действующей бронью или резервом.")
+            status = 409
+        else:
+            resource.weekly_hours = hours
+            resource.save(update_fields=["weekly_hours", "updated_at"])
+            return redirect("owner_resource_edit", resource_id=resource.pk)
+    elif action == "settings" and form.is_valid():
         form.save()
         return redirect("owner_resources")
     elif request.method == "POST":
         status = 400
     return render(request, "bookings/owner_resource_edit.html", {
         "resource": resource,
-        "slots": active_slots(timezone.now()).filter(
-            resource_id=resource.pk, end_at__gt=timezone.now(),
-        ).order_by("start_at")[:20] if resource.pk else [],
+        "slots": slots[:20] if resource.pk else [],
         "form": form,
-        "maintenance_form": maintenance_form if resource.kind != Resource.Kind.COTTAGE else None,
+        "maintenance_form": maintenance_form if timed_resource else None,
+        "hours_form": hours_form,
     }, status=status)
 
 
