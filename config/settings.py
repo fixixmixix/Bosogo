@@ -60,7 +60,10 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "bookings",
 ]
+BOSOGO_WEB_SENTRY_DSN = os.getenv("BOSOGO_WEB_SENTRY_DSN", "").strip()
+
 MIDDLEWARE = [
+    "config.monitoring.WebErrorMonitoring",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
