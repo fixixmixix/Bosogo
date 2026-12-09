@@ -10,26 +10,39 @@
   {% for message in messages %}
     <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
   {% endfor %}
-  {% if cottages %}
+  {% if rows %}
     <ul class="booking-list">
-      {% for cottage in cottages %}
+      {% for cottage, storefront_url in rows %}
         <li class="member-row">
           <span><strong>{{ cottage.name }}</strong><small>{{ cottage.organization.name }}</small></span>
-          <span>{% if cottage.is_published %}Витрина открыта{% else %}Витрина закрыта{% endif %}</span>
+          <span>
+            {% if cottage.is_published %}Витрина открыта{% else %}Витрина закрыта{% endif %}
+            {% if cottage.first_storefront_booking %}
+              <small><a class="nav-link" href="{% url 'owner_booking' cottage.first_storefront_booking %}">Первое подтверждение с витрины</a></small>
+            {% elif cottage.is_published %}
+              <small>Первая заявка ещё не подтверждена.</small>
+            {% endif %}
+          </span>
           <span>
             <a class="nav-link" href="{% url 'owner_cottage_settings' cottage.pk %}">Тариф и публикация</a>
             <a class="nav-link" href="{% url 'owner_cottage_weather' cottage.pk %}">Прогноз погоды</a>
-            {% if cottage.is_published %}
-              {% url 'storefront' cottage.slug as storefront_url %}
+            <a class="nav-link" href="{% url 'owner_add_booking' %}?cottage={{ cottage.pk }}">Внести бронь</a>
+            <a class="nav-link" href="{% url 'owner_calendar_blocks' %}?cottage={{ cottage.pk }}">Закрыть даты</a>
+            {% if storefront_url %}
               <a class="nav-link" href="{{ storefront_url }}">Открыть витрину</a>
-              <details>
-                <summary>Ссылки по каналам</summary>
-                {% for source in tagged_sources %}
-                  <a class="nav-link" href="{{ storefront_url }}?utm_source={{ source.value }}">{{ source.label }}</a>
-                {% endfor %}
-              </details>
             {% endif %}
           </span>
+          {% if storefront_url %}
+            <details class="storefront-links">
+              <summary>Поделиться витриной</summary>
+              {% include "bookings/storefront_copy_link.html" with input_id=cottage.pk label="Основная ссылка" url=storefront_url only %}
+              {% for source in tagged_sources %}
+                {% with channel_query="?utm_source="|add:source.value %}
+                  {% include "bookings/storefront_copy_link.html" with input_id=cottage.pk label=source.label url=storefront_url|add:channel_query channel=source.value only %}
+                {% endwith %}
+              {% endfor %}
+            </details>
+          {% endif %}
         </li>
       {% endfor %}
     </ul>
@@ -41,7 +54,7 @@
     <h2>Первая бронь</h2>
     <ol>
       <li>Внесите действующие заезды через <a href="{% url 'owner_add_booking' %}">«Добавить бронь»</a>, а ремонт и личные даты — через <a href="{% url 'owner_calendar_blocks' %}">«Закрытые даты»</a>. Сверьте календарь.</li>
-      <li>Откройте витрину в «Тарифе и публикации». Откройте её по ссылке из списка объектов и скопируйте адрес из браузера.</li>
+      <li>Откройте витрину в «Тарифе и публикации». Скопируйте адрес или ссылку нужного канала в разделе «Поделиться витриной».</li>
       <li>Создайте пробную заявку с вымышленными контактами. Найдите её в <a href="{% url 'owner_home' %}">«Бронях»</a>, проверьте сумму и отмените пробную заявку, чтобы освободить даты.</li>
       <li>Для первой реальной заявки согласуйте оплату с гостем и подтвердите предоплату в кабинете после получения денег.</li>
     </ol>

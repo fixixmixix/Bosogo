@@ -41,6 +41,24 @@ if (form) {
   if (error) error.focus();
 }
 
+for (const group of document.querySelectorAll("[data-copy-group]")) {
+  const field = group.querySelector("[data-copy-value]");
+  const button = group.querySelector("[data-copy-button]");
+  const status = group.querySelector("[data-copy-status]");
+
+  button.hidden = false;
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent = "Ссылка скопирована.";
+    } catch {
+      field.focus();
+      field.select();
+      status.textContent = "Ссылка выделена. Скопируйте её вручную.";
+    }
+  });
+}
+
 const countdown = document.querySelector("[data-hold-ms]");
 
 if (countdown) {

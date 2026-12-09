@@ -9,9 +9,10 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Subquery
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
@@ -28,7 +29,7 @@ from .forms import (
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
 from .models import (
     Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer,
-    Membership, Organization, Resource, ResourceReservation, TelegramInvite, TelegramNotice,
+    Membership, Organization, ProductEvent, Resource, ResourceReservation, TelegramInvite, TelegramNotice,
 )
 from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
 from .operations import cleaning_plans, upcoming_cleaning_tasks
@@ -162,9 +163,19 @@ def download_owner_export(request, organization_id, report):
 def owner_setup(request):
     if not owner_memberships(request.user).exists():
         raise Http404
-    cottages = owned_cottages(request.user).select_related("organization")
+    first_confirmation = ProductEvent.objects.filter(
+        booking__cottage_id=OuterRef("pk"),
+        name=ProductEvent.Name.BOOKING_CONFIRMED,
+        booking__productevent__name=ProductEvent.Name.HOLD_CREATED,
+    ).order_by("occurred_at", "pk").values("booking__reference")[:1]
+    cottages = owned_cottages(request.user).select_related("organization").annotate(
+        first_storefront_booking=Subquery(first_confirmation),
+    ).order_by("organization__name", "name", "pk")
     return render(request, "bookings/owner_setup.html", {
-        "cottages": cottages.order_by("organization__name", "name", "pk"),
+        "rows": [
+            (cottage, request.build_absolute_uri(reverse("storefront", args=[cottage.slug])) if cottage.is_published else "")
+            for cottage in cottages
+        ],
         "support_email": settings.BOSOGO_SUPPORT_EMAIL,
         "tagged_sources": StorefrontBookingForm.tagged_sources,
     })
@@ -322,6 +333,15 @@ def calendar(request):
     })
 
 
+def requested_cottage_id(request, cottages):
+    value = request.GET.get("cottage", "")
+    if value.isascii() and value.isdecimal() and len(value) <= 19:
+        cottage_id = int(value)
+        if 0 < cottage_id <= 2**63 - 1:
+            return cottages.filter(pk=cottage_id).values_list("pk", flat=True).first()
+    return None
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
@@ -331,8 +351,8 @@ def calendar_blocks(request):
     cottages = managed_cottages(request.user.pk)
     today = timezone.localdate()
     form = CottageBlockForm(
-        request.POST if request.method == "POST" else None, cottages=cottages,
-        label_suffix="",
+        request.POST if request.method == "POST" else None, cottages=cottages, label_suffix="",
+        initial={"cottage": requested_cottage_id(request, cottages)} if request.method != "POST" else None,
     )
     form.fields["check_in"].widget.attrs["min"] = today.isoformat()
     form.fields["check_out"].widget.attrs["min"] = (today + timedelta(days=1)).isoformat()
@@ -414,9 +434,13 @@ def add_booking(request):
             organization_id__in=management_memberships(request.user.pk).values("organization_id"),
             is_active=True, kind__in=(Resource.Kind.SAUNA, Resource.Kind.TRANSPORT),
         )
+    cottages = managed_cottages(request.user.pk)
+    initial = {"request_key": uuid.uuid4()}
+    if request.method != "POST":
+        initial["cottage"] = requested_cottage_id(request, cottages)
     form = ManualBookingForm(
         request.POST if request.method == "POST" else None,
-        cottages=managed_cottages(request.user.pk), initial={"request_key": uuid.uuid4()},
+        cottages=cottages, initial=initial,
         label_suffix="",
         resources=resources,
     )

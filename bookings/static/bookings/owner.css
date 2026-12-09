@@ -45,6 +45,10 @@
   color: var(--ink);
   text-decoration: none;
 }
+.storefront-links { grid-column: 1 / -1; }
+.storefront-links summary { cursor: pointer; }
+.storefront-link { margin-top: .55rem; }
+.storefront-link > a { margin-inline-start: .5rem; }
 .booking-row strong, .member-row strong { display: block; overflow-wrap: anywhere; }
 .booking-row small, .member-row small { color: var(--muted); }
 .booking-dates { color: var(--muted); font-size: .92rem; }

@@ -11,7 +11,7 @@ from uuid import uuid4
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core import signing
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -296,16 +296,57 @@ class OwnerWorkflowTests(TestCase):
         self.assertFalse(cottage.is_published)
         storefront = reverse("storefront", args=[cottage.slug])
         self.assertEqual(self.client.get(storefront).status_code, 404)
-        self.assertNotContains(self.client.get(setup), storefront)
+        setup_page = self.client.get(setup)
+        self.assertNotContains(setup_page, storefront)
+        add_booking_url = reverse("owner_add_booking")
+        blocks_url = reverse("owner_calendar_blocks")
+        for target in (add_booking_url, blocks_url):
+            self.assertContains(setup_page, f"{target}?cottage={cottage.pk}")
+            self.assertEqual(self.client.get(target, {"cottage": cottage.pk}).context["form"]["cottage"].value(), cottage.pk)
+            self.assertIsNone(self.client.get(target, {"cottage": self.cottage.pk}).context["form"]["cottage"].value())
+
+        today = timezone.localdate()
+        self.assertRedirects(self.client.post(blocks_url, {
+            "cottage": cottage.pk, "check_in": today + timedelta(days=1), "check_out": today + timedelta(days=2),
+            "reason": CottageBlock.Reason.PERSONAL,
+        }), blocks_url)
+        manual_form = self.client.get(add_booking_url, {"cottage": cottage.pk}).context["form"]
+        self.assertEqual(self.client.post(add_booking_url, {
+            "cottage": cottage.pk, "check_in": today + timedelta(days=5), "check_out": today + timedelta(days=6),
+            "source": Booking.Source.WHATSAPP, "request_key": manual_form.initial["request_key"],
+            "guest_name": "Ручная бронь", "guest_phone": "+0000000001",
+        }).status_code, 302)
         settings = reverse("owner_cottage_settings", args=[cottage.pk])
         self.assertRedirects(self.client.post(settings, {
             "weekday_price": 4000, "weekend_price": 6000, "is_published": "on",
         }), setup)
-        self.assertContains(self.client.get(setup), storefront)
-        self.client.logout()
-        page = self.client.get(storefront)
+        page = self.client.get(setup)
+        self.assertContains(page, f"http://testserver{storefront}")
+        self.assertContains(page, f"http://testserver{storefront}?utm_source=whatsapp")
+        self.assertContains(page, "Первая заявка ещё не подтверждена.")
+        self.assertNotContains(page, "Первое подтверждение с витрины")
+
+        guest = Client()
+        page = guest.get(storefront, {"utm_source": "whatsapp"})
         self.assertContains(page, "Домик у озера")
         self.assertContains(page, "6000")
+        fields = {
+            "guest_name": "Гость с витрины", "guest_phone": "+996555000002",
+            "request_key": page.context["form"].initial["request_key"], "source": Booking.Source.WHATSAPP,
+            "check_in": today + timedelta(days=1), "check_out": today + timedelta(days=2),
+        }
+        self.assertEqual(guest.post(storefront, fields).status_code, 409)
+        self.assertEqual(guest.post(storefront, {
+            **fields, "check_in": today + timedelta(days=2), "check_out": today + timedelta(days=3),
+        }).status_code, 303)
+        public_booking = Booking.objects.get(cottage=cottage, status=Booking.Status.HOLD)
+        detail = reverse("owner_booking", args=[public_booking.reference])
+        self.assertNotContains(self.client.get(setup), "Первое подтверждение с витрины")
+        self.assertRedirects(self.client.post(detail, {"amount": 1000}), detail)
+        completed_setup = self.client.get(setup)
+        self.assertContains(completed_setup, "Первое подтверждение с витрины")
+        self.assertContains(completed_setup, detail)
+        self.assertNotContains(completed_setup, "Первая заявка ещё не подтверждена.")
 
     def test_only_owners_can_change_rates_or_publish_their_organization(self):
         settings_url = reverse("owner_cottage_settings", args=[self.cottage.pk])
