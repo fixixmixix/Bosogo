@@ -8,6 +8,12 @@
     <a class="button" href="{% url 'owner_add_booking' %}">Добавить бронь</a>
   </div>
   <nav class="header-actions" aria-label="Разделы бронирования">
+    {% if pending_cleaning %}
+      <a class="nav-link" href="{% url 'owner_home' %}">Все брони</a>
+      <a class="nav-link" href="?cleaning=pending" aria-current="page">Ожидают уборки</a>
+    {% else %}
+      <a class="nav-link" href="?cleaning=pending">Ожидают уборки</a>
+    {% endif %}
     <a class="nav-link" href="{% url 'owner_calendar' %}">Календарь</a>
     <a class="nav-link" href="{% url 'owner_statistics' %}">Статистика</a>
   </nav>
@@ -30,11 +36,13 @@
     </ul>
     {% if page.paginator.num_pages > 1 %}
       <nav class="page-nav" aria-label="Страницы броней">
-        {% if page.has_previous %}<a class="nav-link" href="?page={{ page.previous_page_number }}">Назад</a>{% endif %}
+        {% if page.has_previous %}<a class="nav-link" href="?{% if pending_cleaning %}cleaning=pending&amp;{% endif %}page={{ page.previous_page_number }}">Назад</a>{% endif %}
         <span>{{ page.number }} из {{ page.paginator.num_pages }}</span>
-        {% if page.has_next %}<a class="nav-link" href="?page={{ page.next_page_number }}">Дальше</a>{% endif %}
+        {% if page.has_next %}<a class="nav-link" href="?{% if pending_cleaning %}cleaning=pending&amp;{% endif %}page={{ page.next_page_number }}">Дальше</a>{% endif %}
       </nav>
     {% endif %}
+  {% elif pending_cleaning %}
+    <p class="intro">Нет задач, ожидающих уборки.</p>
   {% else %}
     <p class="intro">Новые заявки появятся здесь после резервирования на витрине.</p>
   {% endif %}

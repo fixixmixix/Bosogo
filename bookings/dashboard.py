@@ -62,8 +62,13 @@ def home(request):
         .select_related("cottage", "cleaning_task")
         .order_by("-created_at", "-pk")
     )
+    pending_cleaning = request.GET.get("cleaning") == "pending"
+    if pending_cleaning:
+        bookings = bookings.filter(cleaning_task__isnull=False, cleaning_task__done_at__isnull=True)
     page = Paginator(bookings, 20).get_page(request.GET.get("page"))
-    return render(request, "bookings/owner_home.html", {"page": page})
+    return render(request, "bookings/owner_home.html", {
+        "page": page, "pending_cleaning": pending_cleaning,
+    })
 
 
 @never_cache

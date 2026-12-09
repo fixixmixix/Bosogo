@@ -310,6 +310,47 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(self.client.post(storefront, fields).status_code, 303)
         self.assertEqual(self.client.post(url, data).status_code, 409)
 
+    def test_dashboard_completes_cleaning_once_while_telegram_is_unavailable(self):
+        self.assertEqual(link_chat(issue_invite(self.cleaner.pk), 500), self.cottage.organization.name)
+        booking = self.booking(status=Booking.Status.CONFIRMED)
+        self.booking(status=Booking.Status.CONFIRMED)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(self.action(booking, "checkout")).status_code, 302)
+        task = CleaningTask.objects.get(booking=booking)
+        notice = claim_notice()
+        self.assertIsNotNone(notice)
+        home = reverse("owner_home")
+        detail = reverse("owner_booking", args=[booking.reference])
+        pending = self.client.get(home, {"cleaning": "pending"})
+        self.assertEqual(list(pending.context["page"].object_list), [booking])
+        self.assertContains(self.client.get(detail), "Отметить уборку завершённой")
+
+        self.client.force_login(self.other)
+        self.assertEqual(list(self.client.get(home, {"cleaning": "pending"}).context["page"].object_list), [])
+        self.assertEqual(self.client.post(self.action(booking, "cleaned")).status_code, 404)
+
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(self.action(booking, "cleaned")).status_code, 302)
+        task.refresh_from_db()
+        completed_at = task.done_at
+        self.assertIsNotNone(completed_at)
+        self.assertContains(self.client.get(home, {"cleaning": "pending"}), "Нет задач, ожидающих уборки")
+        self.assertContains(self.client.get(detail), "Домик готов к заезду.")
+
+        bot = Mock(send_message=AsyncMock())
+        async_to_sync(send_notice)(bot, notice)
+        bot.send_message.assert_not_awaited()
+        callback = Mock(
+            data=f"cleaning:{task.pk}", answer=AsyncMock(),
+            message=Mock(chat=Mock(id=500), edit_reply_markup=AsyncMock()),
+        )
+        async_to_sync(complete_task)(callback)
+        task.refresh_from_db()
+        self.assertEqual(task.done_at, completed_at)
+        self.assertEqual(
+            ProductEvent.objects.filter(booking=booking, name=ProductEvent.Name.CLEANING_COMPLETED).count(), 1,
+        )
+
     def test_checkout_notices_and_telegram_callback(self):
         self.client.force_login(self.owner)
         booking = self.booking(status=Booking.Status.CONFIRMED)

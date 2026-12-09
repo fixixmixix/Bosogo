@@ -105,7 +105,7 @@ async def send_notice(bot, notice):
         return
 
     task = booking.cleaning_task
-    if task.done_at is not None:
+    if not await CleaningTask.objects.filter(pk=task.pk, done_at__isnull=True).aexists():
         return
     keyboard = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="Уборка завершена", callback_data=f"cleaning:{task.pk}"),
