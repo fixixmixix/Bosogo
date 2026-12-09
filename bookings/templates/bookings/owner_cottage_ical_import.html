@@ -1,0 +1,48 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Импорт календаря · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap receipt">
+  <a class="nav-link" href="{% url 'owner_cottage_settings' cottage.pk %}">← Тариф и публикация</a>
+  <section class="booking-panel">
+    <h1>Импорт календаря iCal</h1>
+    <p class="intro">{{ cottage.name }} · Периодов из iCal {{ imported }}</p>
+    {% for message in messages %}<p class="owner-message" role="status">{{ message }}</p>{% endfor %}
+    <p>Загрузите полный файл одного внешнего календаря. Используйте события на весь день, без повторений.</p>
+    <form class="owner-form" method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      <div class="field">{{ form.calendar.label_tag }}{{ form.calendar }}{{ form.calendar.errors }}</div>
+      <button class="button" type="submit" name="action" value="preview">Проверить даты</button>
+    </form>
+    {% if issue %}<p class="owner-message error" role="alert">{{ issue }}</p>{% endif %}
+  </section>
+  {% if plan %}
+    <section class="booking-panel owner-form">
+      <h2>Предпросмотр</h2>
+      {% if plan.conflicts %}
+        <p>Эти даты пересекаются с бронями или активными резервами. Сверьте их перед импортом.</p>
+        <ul>
+          {% for start, end in plan.conflicts %}<li>{{ start|date:"d.m.Y" }} — {{ end|date:"d.m.Y" }}</li>{% endfor %}
+        </ul>
+      {% elif preview %}
+        {% if plan.additions %}
+          <h3>Закрыть периоды</h3>
+          <ul>{% for start, end in plan.additions %}<li>{{ start|date:"d.m.Y" }} — {{ end|date:"d.m.Y" }}</li>{% endfor %}</ul>
+        {% endif %}
+        {% if plan.removals %}
+          <h3>Открыть ранее загруженные периоды</h3>
+          <ul>{% for block in plan.removals %}<li>{{ block.check_in|date:"d.m.Y" }} — {{ block.check_out|date:"d.m.Y" }}</li>{% endfor %}</ul>
+        {% endif %}
+        <p>Правая дата — день открытия.</p>
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="preview" value="{{ preview }}">
+          <button class="button" type="submit" name="action" value="apply">Применить эти изменения</button>
+        </form>
+      {% else %}
+        <p>Занятые даты уже совпадают с файлом.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+</main>
+{% endblock %}

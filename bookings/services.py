@@ -213,28 +213,39 @@ def block_dates(user_id, cottage, *, check_in, check_out, reason):
         raise BookingRejected("На эти даты уже есть бронь или активный резерв.")
     if active_blocks(blocks, check_in=check_in, check_out=check_out).exists():
         raise BookingRejected("Часть выбранных дат уже закрыта.")
-    block = blocks.create(cottage=cottage, check_in=check_in, check_out=check_out, reason=reason)
-    resource = Resource.objects.select_for_update().get(pk=cottage_resource(cottage).pk)
-    ResourceReservation.objects.create(
-        resource=resource, cottage_block=block, actor_id=user_id,
-        start_at=local_time(check_in), end_at=local_time(check_out),
-        status=ResourceReservation.Status.CONFIRMED, source=ResourceReservation.Source.MANUAL_BLOCK,
-    )
+    block = CottageBlock(cottage=cottage, check_in=check_in, check_out=check_out, reason=reason)
+    save_cottage_blocks(cottage, [block], user_id)
     return block
+
+
+def save_cottage_blocks(cottage, blocks, actor_id):
+    resource = Resource.objects.select_for_update().get(pk=cottage_resource(cottage).pk)
+    CottageBlock.objects.bulk_create(blocks)
+    ResourceReservation.objects.bulk_create([
+        ResourceReservation(
+            resource=resource, cottage_block=block, actor_id=actor_id,
+            start_at=local_time(block.check_in), end_at=local_time(block.check_out),
+            status=ResourceReservation.Status.CONFIRMED, source=ResourceReservation.Source.MANUAL_BLOCK,
+        ) for block in blocks
+    ])
+
+
+def reopen_cottage_blocks(blocks, now):
+    block_ids = [block.pk for block in blocks]
+    CottageBlock.objects.filter(pk__in=block_ids).update(reopened_at=now)
+    ResourceReservation.objects.filter(cottage_block_id__in=block_ids).update(
+        status=ResourceReservation.Status.CANCELLED,
+    )
 
 
 @transaction.atomic
 def reopen_dates(user_id, block_id):
-    owner_blocks = CottageBlock.objects.filter(cottage__in=managed_cottages(user_id))
+    owner_blocks = CottageBlock.objects.filter(cottage__in=managed_cottages(user_id), imported_from_ical=False)
     cottage_id = owner_blocks.values_list("cottage_id", flat=True).get(pk=block_id)
     managed_cottages(user_id).select_for_update(of=("self",)).get(pk=cottage_id)
     block = owner_blocks.get(pk=block_id, cottage_id=cottage_id)
     if block.reopened_at is None:
-        block.reopened_at = timezone.now()
-        block.save(update_fields=["reopened_at"])
-        ResourceReservation.objects.filter(cottage_block=block).update(
-            status=ResourceReservation.Status.CANCELLED,
-        )
+        reopen_cottage_blocks([block], timezone.now())
 
 
 def lock_managed_booking(user_id, reference):

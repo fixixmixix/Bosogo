@@ -8,6 +8,7 @@
     <h1>Тариф и публикация</h1>
     <p class="intro">{{ cottage.name }}</p>
     <a class="nav-link" href="{% url 'owner_cottage_calendar_feed' cottage.pk %}">Экспорт календаря iCal</a>
+    <a class="nav-link" href="{% url 'owner_cottage_ical_import' cottage.pk %}">Импорт календаря iCal</a>
     <form class="owner-form" method="post">
       {% csrf_token %}
       {{ form.non_field_errors }}

@@ -323,6 +323,7 @@ class CottageBlock(models.Model):
     check_in = models.DateField()
     check_out = models.DateField()
     reason = models.CharField(max_length=12, choices=Reason.choices)
+    imported_from_ical = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     reopened_at = models.DateTimeField(null=True, blank=True)
 
