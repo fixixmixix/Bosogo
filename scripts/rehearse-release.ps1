@@ -24,6 +24,7 @@ $priorImageOverride = [Environment]::GetEnvironmentVariable('BOSOGO_REHEARSAL_IM
 $stackCreated = $false
 $scratchCreated = $false
 $images = @()
+$refundRequestKey = [guid]::NewGuid().ToString()
 
 function Invoke-Docker {
     & docker @args
@@ -41,12 +42,12 @@ function Build-ReleaseImage([string]$Commit, [string]$Variant, [string]$Image) {
     Invoke-Docker build --tag $Image $source
 }
 
-function Test-Release([string]$Phase) {
+function Test-Release([string]$Phase, [switch]$KeepRefund) {
     $smoke = @'
 import csv
 from datetime import timedelta
 from io import StringIO
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -57,6 +58,7 @@ from django.utils import timezone
 from bookings.models import Booking, BookingPayment, Cottage, TelegramNotice
 from bookings.notifications import current_notices
 
+keep_refund = KEEP_REFUND and hasattr(BookingPayment, "kind")
 with transaction.atomic():
     cottage = Cottage.objects.get(slug="chon-kemin")
     owner = get_user_model().objects.get(username="bosogo-owner")
@@ -69,6 +71,7 @@ with transaction.atomic():
     checks_instructions = hasattr(Cottage, "prepayment_instructions")
     instructions = "Rehearsal payment instructions"
     if checks_instructions:
+        previous_instructions, previous_demo_flag = cottage.prepayment_instructions, cottage.is_demo
         cottage.prepayment_instructions = instructions
         cottage.is_demo = False
         cottage.save(update_fields=["prepayment_instructions", "is_demo"])
@@ -76,8 +79,8 @@ with transaction.atomic():
     assert storefront_page.status_code == 200
     if checks_instructions:
         assert instructions.encode() not in storefront_page.content
-    arrival = timezone.localdate() + timedelta(days=2)
-    request_key = uuid4()
+    arrival = timezone.localdate() + timedelta(days=4 if keep_refund else 2)
+    request_key = UUID("REFUND_REQUEST_KEY") if keep_refund else uuid4()
     receipt = guest.post(storefront, {
         "check_in": arrival, "check_out": arrival + timedelta(days=1), "request_key": request_key,
         "guest_name": "Release rehearsal", "guest_phone": "+0000000000",
@@ -110,7 +113,11 @@ with transaction.atomic():
         ]
         assert sorted(amounts) == [-300, 1000], amounts
     current_notices(TelegramNotice.objects.all(), timezone.now()).count()
-    transaction.set_rollback(True)
+    if keep_refund and checks_instructions:
+        cottage.prepayment_instructions, cottage.is_demo = previous_instructions, previous_demo_flag
+        cottage.save(update_fields=["prepayment_instructions", "is_demo"])
+    elif not keep_refund:
+        transaction.set_rollback(True)
 print("Storefront, HOLD, confirmation, calendar and Telegram outbox OK.")
 if checks_instructions:
     print("Prepayment instructions are visible only during the HOLD.")
@@ -118,10 +125,52 @@ if hasattr(BookingPayment, "kind"):
     print("Refund retry, net payment and CSV verified.")
 '@
     Write-Host "Checking $Phase"
+    $keepRefundValue = if ($KeepRefund) { 'True' } else { 'False' }
+    $smoke = $smoke.Replace('KEEP_REFUND', $keepRefundValue).Replace('REFUND_REQUEST_KEY', $refundRequestKey)
     # Pass ASCII only so Windows PowerShell cannot inject a BOM into the Python source.
     $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($smoke))
     & docker @compose exec -T web python manage.py shell -c "exec(__import__('base64').b64decode('$payload'))"
     if ($LASTEXITCODE -ne 0) { throw "Smoke checks failed at $Phase." }
+}
+
+function Test-RecordedRefundRollback {
+    $check = @'
+import csv
+from io import StringIO
+from uuid import UUID
+
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.test import Client
+from django.urls import reverse
+
+from bookings.models import Booking
+
+booking = Booking.objects.select_related("cottage").filter(request_key=UUID("REFUND_REQUEST_KEY")).first()
+if booking is None:
+    print("not_applicable")
+else:
+    with transaction.atomic():
+        owner = get_user_model().objects.get(username="bosogo-owner")
+        client = Client(HTTP_HOST="127.0.0.1")
+        client.force_login(owner)
+        url = reverse("owner_download_export", args=[booking.cottage.organization_id, "payments"])
+        export = client.get(url)
+        assert export.status_code == 200, export.status_code
+        rows = csv.reader(StringIO(b"".join(export.streaming_content).decode("utf-8-sig")))
+        next(rows)
+        amounts = sorted(int(row[-1]) for row in rows if row[1] == str(booking.reference))
+        print("passed" if booking.amount_paid == 700 and amounts == [-300, 1000] else "blocked")
+        transaction.set_rollback(True)
+'@
+    $check = $check.Replace('REFUND_REQUEST_KEY', $refundRequestKey)
+    $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($check))
+    $output = Invoke-Docker @compose exec -T web python manage.py shell -c "exec(__import__('base64').b64decode('$payload'))"
+    $result = $output | Select-Object -Last 1
+    if ($result -notin @('not_applicable', 'passed', 'blocked')) {
+        throw 'The recorded refund rollback check did not report a result.'
+    }
+    return $result
 }
 
 try {
@@ -181,7 +230,7 @@ networks:
     Invoke-Docker @compose run --rm -T web python manage.py seed_demo
     Invoke-Docker @compose up -d --wait web
     Test-Release 'previous image on its schema'
-    $checkBooking = "select count(*)::text || ':' || coalesce(string_agg(reference::text, ',' order by id), '') from bookings_booking"
+    $checkBooking = "select count(*)::text || ':' || coalesce(string_agg(reference::text, ',' order by id), '') from bookings_booking where request_key <> '$refundRequestKey'::uuid"
     $before = Invoke-Docker @compose exec -T db psql -X -qAt -v ON_ERROR_STOP=1 -U bosogo -d bosogo -c $checkBooking
 
     $scripts = Join-Path $scratch 'scripts'
@@ -199,11 +248,15 @@ networks:
     Invoke-Docker @compose run --rm -T web python manage.py migrate --noinput
     Invoke-Docker @compose run --rm -T web python manage.py migrate --check
     Invoke-Docker @compose up -d --wait --force-recreate --no-deps web
-    Test-Release 'candidate image on the upgraded schema'
+    Test-Release 'candidate image on the upgraded schema' -KeepRefund
 
     $env:BOSOGO_REHEARSAL_IMAGE = $previousImage
     Invoke-Docker @compose up -d --wait --force-recreate --no-deps web
     Test-Release 'previous image after rollback, with the upgraded schema'
+    $refundRollback = Test-RecordedRefundRollback
+    if ($refundRollback -eq 'blocked') {
+        Write-Warning 'The previous image misreports a recorded refund. Do not resume booking or cash operations on that image after refunds have been recorded.'
+    }
     $after = Invoke-Docker @compose exec -T db psql -X -qAt -v ON_ERROR_STOP=1 -U bosogo -d bosogo -c $checkBooking
     if ($after -ne $before) { throw 'The baseline booking IDs changed during the rehearsal.' }
 
@@ -214,6 +267,7 @@ networks:
         RestoredBookings = $restored.Verification.bookings
         RestoreSeconds = $restored.RestoreSeconds
         RollbackReadWrite = 'passed'
+        RollbackWithRecordedRefund = $refundRollback
     }
 }
 finally {
