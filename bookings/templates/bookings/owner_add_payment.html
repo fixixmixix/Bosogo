@@ -1,6 +1,6 @@
 {% extends "bookings/owner_base.html" %}
 
-{% block title %}{% if refund %}Возврат{% else %}Доплата{% endif %} по брони · BosoGo{% endblock %}
+{% block title %}{% if refund %}Возврат{% else %}Доплата{% endif %} по брони · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap receipt">
   <a class="nav-link" href="{% url 'owner_booking' booking.reference %}">← К карточке брони</a>
