@@ -74,6 +74,17 @@ class DateChangeForm(forms.Form):
     check_out = BookingForm.base_fields["check_out"]
 
 
+class CottageSettingsForm(forms.ModelForm):
+    class Meta:
+        model = Cottage
+        fields = ["weekday_price", "weekend_price", "is_published"]
+        labels = {
+            "weekday_price": "Воскресенье–четверг, сом за ночь",
+            "weekend_price": "Пятница и суббота, сом за ночь",
+            "is_published": "Открыть витрину для новых заявок",
+        }
+
+
 class CottageBlockForm(DateChangeForm):
     cottage = forms.ModelChoiceField(queryset=Cottage.objects.none(), label="Домик")
     reason = forms.ChoiceField(choices=CottageBlock.Reason.choices, label="Причина")

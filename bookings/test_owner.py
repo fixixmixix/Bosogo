@@ -52,6 +52,78 @@ class OwnerWorkflowTests(TestCase):
     def action(self, booking, name):
         return reverse("owner_booking_action", args=[booking.reference, name])
 
+    @override_settings(BOSOGO_SUPPORT_EMAIL="support@example.org")
+    def test_owner_onboarding_preserves_existing_booking_after_closing_storefront(self):
+        self.cottage.is_published = False
+        self.cottage.save(update_fields=["is_published"])
+        self.client.force_login(self.owner)
+        setup = reverse("owner_setup")
+        settings_url = reverse("owner_cottage_settings", args=[self.cottage.pk])
+        self.assertContains(self.client.get(setup), "support@example.org")
+        self.assertContains(self.client.get(setup), "Витрина закрыта")
+
+        today = timezone.localdate()
+        monday = today + timedelta(days=(7 - today.weekday()) % 7 or 7)
+        tuesday = monday + timedelta(days=1)
+        wednesday = monday + timedelta(days=2)
+        self.assertEqual(self.client.post(reverse("owner_calendar_blocks"), {
+            "cottage": self.cottage.pk, "check_in": monday, "check_out": tuesday,
+            "reason": CottageBlock.Reason.PERSONAL,
+        }).status_code, 302)
+
+        rates = {"weekday_price": 5000, "weekend_price": 7500, "is_published": "on"}
+        self.assertContains(self.client.post(settings_url, {**rates, "weekday_price": -1}),
+                            "Тариф и публикация", status_code=400)
+        self.cottage.refresh_from_db()
+        self.assertFalse(self.cottage.is_published)
+        self.assertRedirects(self.client.post(settings_url, rates), setup)
+        self.assertContains(self.client.get(setup), "Витрина открыта")
+
+        self.client.logout()
+        storefront = reverse("storefront", args=[self.cottage.slug])
+        request = {
+            "guest_name": "Test guest", "guest_phone": "+996555000000", "request_key": uuid4(),
+            "check_in": monday, "check_out": tuesday,
+        }
+        self.assertEqual(self.client.post(storefront, request).status_code, 409)
+        response = self.client.post(storefront, {**request, "check_in": tuesday, "check_out": wednesday})
+        self.assertEqual(response.status_code, 303)
+        receipt_url = response["Location"]
+        booking = Booking.objects.get(cottage=self.cottage)
+        self.assertEqual(booking.total_price, 5000)
+
+        self.client.force_login(self.owner)
+        detail = reverse("owner_booking", args=[booking.reference])
+        self.assertEqual(self.client.post(detail, {"amount": 1500}).status_code, 302)
+        self.assertRedirects(self.client.post(settings_url, {
+            "weekday_price": 6500, "weekend_price": 8500,
+        }), setup)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, Booking.Status.CONFIRMED)
+        self.assertEqual(booking.total_price, 5000)
+        self.assertEqual(booking.prepayment_amount, 1500)
+        self.assertEqual(self.client.get(detail).status_code, 200)
+        self.client.logout()
+        self.assertEqual(self.client.get(storefront).status_code, 404)
+        self.assertNotContains(self.client.get(receipt_url), "Вернуться к домику")
+
+    def test_only_owners_can_change_rates_or_publish_their_organization(self):
+        settings_url = reverse("owner_cottage_settings", args=[self.cottage.pk])
+        rates = {"weekday_price": 1, "weekend_price": 1, "is_published": "on"}
+        self.client.force_login(self.other)
+        self.assertNotContains(self.client.get(reverse("owner_setup")), self.cottage.name)
+        self.assertEqual(self.client.post(settings_url, rates).status_code, 404)
+
+        manager = get_user_model().objects.create_user(username="setup-manager")
+        Membership.objects.create(
+            organization=self.cottage.organization, user=manager, role=Membership.Role.MANAGER,
+        )
+        self.client.force_login(manager)
+        self.assertEqual(self.client.get(reverse("owner_setup")).status_code, 404)
+        self.assertEqual(self.client.post(settings_url, rates).status_code, 404)
+        self.cottage.refresh_from_db()
+        self.assertEqual(self.cottage.weekday_price, 6500)
+
     def test_login_and_scope_exclude_other_organizations(self):
         booking = self.booking()
         detail = reverse("owner_booking", args=[booking.reference])

@@ -16,7 +16,10 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .forms import BookingPaymentForm, CottageBlockForm, DateChangeForm, LateTransferForm, ManualBookingForm
+from .forms import (
+    BookingPaymentForm, CottageBlockForm, CottageSettingsForm, DateChangeForm, LateTransferForm,
+    ManualBookingForm,
+)
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
 from .models import Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, ProductEvent, TelegramInvite, TelegramNotice
 from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
@@ -69,6 +72,50 @@ def home(request):
     return render(request, "bookings/owner_home.html", {
         "page": page, "pending_cleaning": pending_cleaning,
     })
+
+
+def owned_cottages(user):
+    return Cottage.objects.filter(
+        organization_id__in=owner_memberships(user).values("organization_id"),
+    )
+
+
+@never_cache
+@login_required
+@require_safe
+def owner_setup(request):
+    if not owner_memberships(request.user).exists():
+        raise Http404
+    cottages = owned_cottages(request.user).select_related("organization")
+    return render(request, "bookings/owner_setup.html", {
+        "cottages": cottages.order_by("organization__name", "name", "pk"),
+        "support_email": settings.BOSOGO_SUPPORT_EMAIL,
+    })
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def cottage_settings(request, cottage_id):
+    if not 0 < cottage_id <= 2**63 - 1:
+        raise Http404
+    cottages = owned_cottages(request.user)
+    if request.method == "POST":
+        with transaction.atomic():
+            cottage = get_object_or_404(cottages.select_for_update(), pk=cottage_id)
+            form = CottageSettingsForm(request.POST, instance=cottage, label_suffix="")
+            if form.is_valid():
+                form.save()
+                messages.success(request, "Тариф и видимость витрины сохранены.")
+                return redirect("owner_setup")
+        status = 400
+    else:
+        cottage = get_object_or_404(cottages, pk=cottage_id)
+        form = CottageSettingsForm(instance=cottage, label_suffix="")
+        status = 200
+    return render(request, "bookings/owner_cottage_settings.html", {
+        "cottage": cottage, "form": form,
+    }, status=status)
 
 
 @never_cache

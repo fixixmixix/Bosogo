@@ -1,0 +1,52 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Настройка объектов · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <h1>Настройка объектов</h1>
+  {% for message in messages %}
+    <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
+  {% endfor %}
+  {% if cottages %}
+    <ul class="booking-list">
+      {% for cottage in cottages %}
+        <li class="member-row">
+          <span><strong>{{ cottage.name }}</strong><small>{{ cottage.organization.name }}</small></span>
+          <span>{% if cottage.is_published %}Витрина открыта{% else %}Витрина закрыта{% endif %}</span>
+          <span>
+            <a class="nav-link" href="{% url 'owner_cottage_settings' cottage.pk %}">Тариф и публикация</a>
+            {% if cottage.is_published %}
+              <a class="nav-link" href="{% url 'storefront' cottage.slug %}">Открыть витрину</a>
+            {% endif %}
+          </span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="intro">Попросите команду BosoGo добавить первый объект в вашу организацию.</p>
+  {% endif %}
+
+  <section class="booking-panel owner-form">
+    <h2>Первая бронь</h2>
+    <ol>
+      <li>Внесите действующие заезды через <a href="{% url 'owner_add_booking' %}">«Добавить бронь»</a>, а ремонт и личные даты — через <a href="{% url 'owner_calendar_blocks' %}">«Закрытые даты»</a>. Сверьте календарь.</li>
+      <li>Укажите цены за ночь и откройте витрину. Проверьте ссылку в браузере без входа в кабинет.</li>
+      <li>Создайте пробную заявку с вымышленными контактами. Найдите её в <a href="{% url 'owner_home' %}">«Бронях»</a>, проверьте сумму и отмените пробную заявку, чтобы освободить даты.</li>
+      <li>Для первой реальной заявки согласуйте оплату с гостем и подтвердите предоплату в кабинете после получения денег.</li>
+    </ol>
+  </section>
+  <section class="booking-panel owner-form">
+    <h2>Возврат к ручному учёту</h2>
+    <p>Закройте витрину в «Тарифе и публикации». Перенесите активные резервы, подтверждённые заезды и полученные суммы в свой календарь и журнал. Сообщите гостям, где подтверждать заявки и связываться с вами.</p>
+  </section>
+  <section class="booking-panel owner-form">
+    <h2>Поддержка</h2>
+    {% if support_email %}
+      <a class="nav-link" href="mailto:{{ support_email }}">Написать в поддержку</a>
+    {% else %}
+      <p>Напишите в чат, в котором команда BosoGo подключила ваш объект.</p>
+    {% endif %}
+    <p class="hint">Укажите название объекта и шаг, на котором возникла проблема.</p>
+  </section>
+</main>
+{% endblock %}

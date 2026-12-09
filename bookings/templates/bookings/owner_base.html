@@ -7,8 +7,9 @@
   {% if request.user.is_authenticated %}
     <nav class="header-actions" aria-label="Кабинет">
       <a class="nav-link" href="{% url 'owner_home' %}">Брони</a>
-      {% can_manage_telegram request.user as can_manage_telegram %}
-      {% if can_manage_telegram %}
+      {% is_organization_owner request.user as is_organization_owner %}
+      {% if is_organization_owner %}
+        <a class="nav-link" href="{% url 'owner_setup' %}">Настройка</a>
         <a class="nav-link" href="{% url 'owner_telegram' %}">Telegram</a>
       {% endif %}
       <form method="post" action="{% url 'owner_logout' %}">
