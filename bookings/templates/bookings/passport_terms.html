@@ -1,0 +1,8 @@
+<dl class="receipt-details">
+  <div><dt>Заезд</dt><dd>{{ terms.check_in|date:"j E Y" }}, с 14:00</dd></div>
+  <div><dt>Выезд</dt><dd>{{ terms.check_out|date:"j E Y" }}, до 12:00</dd></div>
+  <div><dt>Стоимость брони</dt><dd>{{ terms.total_price }} сом</dd></div>
+  {% for slot in services %}
+    <div><dt>{{ slot.name }}</dt><dd>{{ slot.start_at|date:"j E H:i" }} – {{ slot.end_at|date:"j E H:i" }}</dd></div>
+  {% endfor %}
+</dl>

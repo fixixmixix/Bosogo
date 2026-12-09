@@ -1,0 +1,56 @@
+{% extends "bookings/base.html" %}
+
+{% block title %}Паспорт брони · BosoGo{% endblock %}
+
+{% block content %}
+<main id="main" class="wrap receipt">
+  <section class="booking-panel" aria-labelledby="passport-title">
+    <p class="location">{{ cottage_name }}</p>
+    <h1 id="passport-title">Паспорт брони</h1>
+    <h2>Текущие условия{% if terms.number %} · версия {{ terms.number }}{% endif %}</h2>
+    {% include "bookings/passport_terms.html" with terms=terms services=services only %}
+    <p class="hint">Время по Бишкеку.</p>
+    {% if history %}
+      <details>
+        <summary>Предыдущие условия</summary>
+        {% for previous, previous_services in history %}
+          <h3>Версия {{ previous.number }} · {{ previous.get_reason_display }}</h3>
+          <p class="hint">Записано {{ previous.recorded_at|date:"j E Y, H:i" }}.</p>
+          {% include "bookings/passport_terms.html" with terms=previous services=previous_services only %}
+        {% endfor %}
+      </details>
+    {% endif %}
+    {% if error_message %}<p class="form-notice" role="alert">{{ error_message }}</p>{% endif %}
+    {% if offers %}
+      <h2>Предложенная замена</h2>
+      {% for offer in offers %}
+        <p>{{ offer.original.resource.name }} → {{ offer.target.name }} · {{ offer.start_at|date:"j E H:i" }} – {{ offer.end_at|date:"j E H:i" }}</p>
+        {% if offer.accepted_at %}
+          <p class="hint">Ваше согласие записано. Владелец проверит и применит замену.</p>
+        {% else %}
+          <p class="hint">Подтвердите до {{ offer.expires_at|date:"j E H:i" }}. Стоимость брони сохранится.</p>
+          <form method="post">
+            {% csrf_token %}
+            <input name="offer_id" type="hidden" value="{{ offer.pk }}">
+            <button type="submit" class="button">Согласиться на этот слот</button>
+          </form>
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+    {% if applied_offers %}
+      <h2>Согласованные изменения</h2>
+      <ul>
+        {% for offer in applied_offers %}
+          <li>{{ offer.original.resource.name }} → {{ offer.target.name }} · {{ offer.start_at|date:"j E H:i" }} – {{ offer.end_at|date:"j E H:i" }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    <h2>Готовность</h2>
+    <dl class="receipt-details">
+      {% for label, state in readiness %}
+        <div><dt>{{ label }}</dt><dd>{{ state }}</dd></div>
+      {% endfor %}
+    </dl>
+  </section>
+</main>
+{% endblock %}

@@ -32,6 +32,7 @@ from .models import (
 )
 from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
 from .operations import cleaning_plans, upcoming_cleaning_tasks
+from .passport import passport_link
 from .promises import evaluate_booking_request
 from .reporting import pilot_report
 from .services import (
@@ -342,7 +343,11 @@ def statistics(request):
     context = {"include_demo": include_demo, "period_form": form}
     if not form.is_valid():
         return render(request, "bookings/owner_statistics.html", context, status=400)
-    report = pilot_report(cottages, **form.cleaned_data)
+    owners = owner_memberships(request.user)
+    reliability_cottages = None
+    if settings.BOSOGO_PROMISE_ENGINE_ENABLED and owners.exists():
+        reliability_cottages = cottages.filter(organization_id__in=owners.values("organization_id"))
+    report = pilot_report(cottages, reliability_cottages=reliability_cottages, **form.cleaned_data)
     if request.GET.get("format") == "csv":
         return csv_response(
             "bosogo-owner-report.csv",
@@ -452,6 +457,7 @@ def booking_detail(request, reference):
         {
             "booking": booking,
             "form": form,
+            "guest_passport": passport_link(request, booking),
             "show_anonymization": booking.can_anonymize_guest and owner_memberships(request.user).filter(
                 organization_id=booking.cottage.organization_id,
             ).exists(),

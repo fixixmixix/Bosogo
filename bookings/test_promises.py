@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier
 from unittest.mock import AsyncMock, Mock, patch
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from asgiref.sync import async_to_sync
@@ -14,12 +15,16 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import (
-    Booking, CleaningTask, Cottage, Incident, IncidentRecovery, Membership, Organization, ProductEvent, Promise, Resource,
+    Booking, BookingTermsVersion, CleaningTask, Cottage, Evidence, Incident, IncidentImpact, IncidentRecovery,
+    Membership, Organization, ProductEvent, Promise, RecoveryOffer, Resource,
     ResourceReservation, TelegramNotice,
 )
 from .notifications import acknowledge_notice, claim_notice
-from .promises import Slot, cottage_resource, evaluate_booking_request, local_time, within_weekly_hours
-from .services import BookingRejected, confirm_prepayment, record_late_transfer, reserve, resolve_late_transfer
+from .promises import Slot, alternative_slots, cottage_resource, evaluate_booking_request, local_time, within_weekly_hours
+from .services import (
+    BookingRejected, confirm_prepayment, date_change_quote, date_change_snapshot, record_late_transfer,
+    reschedule_booking, reserve, resolve_late_transfer,
+)
 from .telegram import send_notice, show_outage, staff_outage
 
 
@@ -49,6 +54,147 @@ class PromiseEngineTests(TransactionTestCase):
             guest_name="Демо", guest_phone="+0000000000", request_key=uuid4(),
             services=(slot or self.slot,),
         )
+
+    def test_guest_passport_shows_live_statuses_with_a_time_limited_link(self):
+        booking = self.hold(self.a)
+        owner_url = reverse("owner_booking", args=[booking.reference])
+        self.client.force_login(self.owner)
+        self.assertNotContains(self.client.get(owner_url), "Ссылка на паспорт для гостя")
+        confirm_prepayment(self.owner.pk, booking.reference, 1000)
+
+        url = urlsplit(self.client.get(owner_url).context["guest_passport"]).path
+        guest = Client()
+        response = guest.get(url)
+        self.assertContains(response, "Паспорт брони")
+        self.assertContains(response, self.sauna.name)
+        self.assertNotContains(response, booking.guest_phone)
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(response["Referrer-Policy"], "no-referrer")
+        self.assertEqual(response["X-Robots-Tag"], "noindex, nofollow")
+        self.assertEqual(guest.get(reverse("guest_passport", args=[booking.reference])).status_code, 404)
+        self.assertEqual(guest.get(url.rstrip("/") + "bad/").status_code, 404)
+        self.assertEqual(guest.post(url).status_code, 409)
+
+        self.client.post(reverse("owner_incidents"), {
+            "resource": self.sauna.pk, "description": "Внутренний комментарий", "request_key": uuid4(),
+        })
+        response = guest.get(url)
+        self.assertContains(response, "Заблокировано")
+        self.assertNotContains(response, "Внутренний комментарий")
+        with patch("django.core.signing.time.time", return_value=timezone.now().timestamp() + timedelta(days=8).total_seconds()):
+            self.assertEqual(guest.get(url).status_code, 404)
+        booking.status = Booking.Status.CANCELLED
+        booking.save(update_fields=["status"])
+        self.assertEqual(guest.get(url).status_code, 404)
+
+    def test_passport_preserves_old_terms_and_withdraws_offers_on_date_change(self):
+        booking = self.hold(self.a)
+        confirm_prepayment(self.owner.pk, booking.reference, 1000)
+        booking.refresh_from_db()
+        self.assertEqual(booking.terms_versions.get().reason, BookingTermsVersion.Reason.CONFIRMED)
+        booking.terms_versions.all().delete()  # A booking confirmed before terms history was added.
+        self.client.force_login(self.owner)
+        owner_url = reverse("owner_booking", args=[booking.reference])
+        url = urlsplit(self.client.get(owner_url).context["guest_passport"]).path
+        self.assertContains(Client().get(url), self.sauna.name)
+        self.assertFalse(booking.terms_versions.exists())
+
+        self.client.post(reverse("owner_incidents"), {
+            "resource": self.sauna.pk, "description": "Сбой", "request_key": uuid4(),
+        })
+        incident = Incident.objects.get(resource=self.sauna)
+        original = booking.resource_reservations.get(resource=self.sauna)
+        offer_url = reverse("owner_recover_incident", args=[incident.pk, original.pk])
+        _, choice = self.client.get(offer_url).context["options"][0]
+        self.client.post(offer_url, {"action": "propose", "choice": choice})
+        offer = RecoveryOffer.objects.get()
+        self.assertEqual(Client().post(url, {"offer_id": offer.pk}).status_code, 303)
+        self.client.post(reverse("owner_resolve_incident", args=[incident.pk]))
+
+        new_checkout = booking.check_out + timedelta(days=1)
+        args = {
+            "check_in": booking.check_in,
+            "check_out": new_checkout,
+            "old": date_change_snapshot(booking),
+            "quoted_total": date_change_quote(booking, booking.check_in, new_checkout),
+        }
+        for _ in range(2):
+            reschedule_booking(self.owner.pk, booking.reference, **args)
+        before, after = booking.terms_versions.order_by("number")
+        self.assertEqual((before.number, before.reason, before.check_out, before.total_price),
+                         (1, BookingTermsVersion.Reason.BASELINE, booking.check_out, booking.total_price))
+        self.assertEqual((after.number, after.reason, after.check_out, after.total_price),
+                         (2, BookingTermsVersion.Reason.DATES, new_checkout, args["quoted_total"]))
+        self.assertEqual(before.service_slots, after.service_slots)
+        offer.refresh_from_db()
+        self.assertIsNotNone(offer.superseded_at)
+        self.assertEqual(self.client.post(offer_url, {"action": "apply_offer", "offer_id": offer.pk}).status_code, 409)
+        self.assertEqual(Client().post(url, {"offer_id": offer.pk}).status_code, 409)
+        passport = Client().get(url)
+        self.assertContains(passport, "Предыдущие условия")
+        self.assertContains(passport, "Текущие условия · версия 2")
+        self.assertContains(passport, f"{before.total_price} сом")
+        self.assertContains(passport, f"{after.total_price} сом")
+
+    def test_guest_accepts_only_the_current_offer_for_their_booking(self):
+        booking = self.hold(self.a)
+        other = self.hold(self.b, Slot(self.backup, self.slot.start_at + timedelta(hours=3),
+                                      self.slot.end_at + timedelta(hours=3)))
+        for row in (booking, other):
+            confirm_prepayment(self.owner.pk, row.reference, 1000)
+        self.client.force_login(self.owner)
+        self.client.post(reverse("owner_incidents"), {
+            "resource": self.sauna.pk, "description": "Сбой", "request_key": uuid4(),
+        })
+        incident = Incident.objects.get(resource=self.sauna)
+        original = booking.resource_reservations.get(resource=self.sauna)
+        owner_url = reverse("owner_recover_incident", args=[incident.pk, original.pk])
+        options = self.client.get(owner_url).context["options"]
+        _, choice = options[0]
+        self.assertEqual(self.client.post(owner_url, {"action": "propose", "choice": choice}).status_code, 302)
+        offer = RecoveryOffer.objects.get()
+        old_data = {"action": "apply_offer", "offer_id": offer.pk}
+        self.assertEqual(self.client.post(owner_url, old_data).status_code, 409)
+        guest_url = urlsplit(self.client.get(owner_url).context["passport_url"]).path
+        other_url = urlsplit(self.client.get(reverse("owner_booking", args=[other.reference])).context["guest_passport"]).path
+        guest = Client(enforce_csrf_checks=True)
+        self.assertContains(guest.get(guest_url), "Согласиться на этот слот")
+        self.assertEqual(guest.post(guest_url, {"offer_id": offer.pk}).status_code, 403)
+        csrf = guest.cookies["csrftoken"].value
+        self.assertEqual(guest.post(other_url, {"offer_id": offer.pk, "csrfmiddlewaretoken": csrf}).status_code, 409)
+        self.assertEqual(guest.post(guest_url, {"offer_id": offer.pk, "csrfmiddlewaretoken": csrf}).status_code, 303)
+        offer.refresh_from_db()
+        accepted_at = offer.accepted_at
+        self.assertIsNotNone(accepted_at)
+        self.assertEqual(guest.post(guest_url, {"offer_id": offer.pk, "csrfmiddlewaretoken": csrf}).status_code, 303)
+        offer.refresh_from_db()
+        self.assertEqual(offer.accepted_at, accepted_at)
+        self.assertFalse(IncidentRecovery.objects.exists())
+
+        next_slot, next_choice = options[1]
+        self.assertEqual(self.client.post(owner_url, {"action": "propose", "choice": next_choice}).status_code, 302)
+        new = RecoveryOffer.objects.get(superseded_at__isnull=True)
+        RecoveryOffer.objects.filter(pk=new.pk).update(expires_at=timezone.now())
+        self.assertEqual(guest.post(guest_url, {"offer_id": new.pk, "csrfmiddlewaretoken": csrf}).status_code, 409)
+        RecoveryOffer.objects.filter(pk=new.pk).update(expires_at=new.expires_at)
+        self.assertEqual(self.client.post(owner_url, old_data).status_code, 409)
+        self.assertEqual(guest.post(guest_url, {"offer_id": offer.pk, "csrfmiddlewaretoken": csrf}).status_code, 409)
+        self.assertEqual(guest.post(guest_url, {"offer_id": new.pk, "csrfmiddlewaretoken": csrf}).status_code, 303)
+        competing = self.hold(self.c, next_slot)
+        data = {"action": "apply_offer", "offer_id": new.pk}
+        self.assertEqual(self.client.post(owner_url, data).status_code, 409)
+        competing.resource_reservations.update(status=ResourceReservation.Status.EXPIRED)
+        self.assertEqual(self.client.post(owner_url, data).status_code, 302)
+        self.assertEqual(self.client.post(owner_url, data).status_code, 302)
+        self.assertEqual(IncidentRecovery.objects.get().offer, new)
+        before, after = booking.terms_versions.order_by("number")
+        self.assertEqual(before.service_slots[0]["name"], self.sauna.name)
+        self.assertEqual(after.service_slots[0]["name"], self.backup.name)
+        self.assertEqual(before.total_price, after.total_price)
+        self.assertEqual(after.reason, BookingTermsVersion.Reason.REPLACEMENT)
+        passport = guest.get(guest_url)
+        self.assertContains(passport, "Согласованные изменения")
+        self.assertContains(passport, "Текущие условия · версия 2")
 
     def test_outage_replacement_requires_consent_and_rechecks_availability(self):
         booking = self.hold(self.a)
@@ -350,6 +496,118 @@ class PromiseEngineTests(TransactionTestCase):
         self.assertFalse(Booking.objects.filter(cottage=self.b).exists())
         self.assertEqual(ResourceReservation.objects.count(), 2)
 
+    def test_reliability_report_uses_period_current_evidence_and_owner_scope(self):
+        local = self.hold(self.a)
+        self.b.is_demo = True
+        self.b.save(update_fields=["is_demo"])
+        demo = self.hold(self.b, Slot(self.backup, local_time(self.day, 15), local_time(self.day, 17)))
+        other_org = Organization.objects.create(name="Чужая организация", slug="foreign-reliability")
+        foreign = self.cottage("foreign")
+        foreign.organization = other_org
+        foreign.save(update_fields=["organization"])
+        other_sauna = Resource.objects.create(organization=other_org, name="Чужая баня", kind=Resource.Kind.SAUNA)
+        other = self.hold(foreign, Slot(other_sauna, self.slot.start_at, self.slot.end_at))
+        Membership.objects.create(organization=other_org, user=self.owner, role=Membership.Role.MANAGER)
+        for booking in (local, demo, other):
+            confirm_prepayment(self.owner.pk, booking.reference, 1000)
+
+        self.client.force_login(self.owner)
+        self.client.post(reverse("owner_incidents"), {
+            "resource": self.sauna.pk, "description": "Сбой", "request_key": uuid4(),
+        })
+        incident = Incident.objects.get(resource=self.sauna)
+        original = local.resource_reservations.get(resource=self.sauna)
+        recovery_url = reverse("owner_recover_incident", args=[incident.pk, original.pk])
+        _, choice = self.client.get(recovery_url).context["options"][0]
+        self.assertEqual(self.client.post(recovery_url, {
+            "choice": choice, "approved": "on", "consent_note": "Согласовано по телефону",
+        }).status_code, 302)
+
+        day = timezone.localdate() - timedelta(days=2)
+        due = local_time(day, 14)
+        local_valid = local.promises.get(kind=Promise.Kind.CLEANLINESS)
+        local_outdated = local.promises.get(kind=Promise.Kind.ACCESS)
+        demo_valid = demo.promises.get(kind=Promise.Kind.CLEANLINESS)
+        other_valid = other.promises.get(kind=Promise.Kind.CLEANLINESS)
+        for promise in (local_valid, local_outdated, demo_valid, other_valid):
+            Promise.objects.filter(pk=promise.pk).update(due_at=due)
+            Evidence.objects.create(
+                promise=promise, kind=Evidence.Kind.CHECKBOX, request_key=uuid4(),
+                promise_version=promise.version if promise != local_outdated else promise.version + 1,
+                verification_policy=promise.verification_policy,
+                created_at=due - timedelta(minutes=10), valid_until=due + timedelta(minutes=10),
+            )
+        Evidence.objects.create(
+            promise=local_outdated, kind=Evidence.Kind.CHECKBOX, request_key=uuid4(), promise_version=local_outdated.version,
+            verification_policy=local_outdated.verification_policy, created_at=due + timedelta(minutes=1),
+            valid_until=due + timedelta(minutes=10),
+        )
+        Incident.objects.filter(pk=incident.pk).update(
+            reported_at=due - timedelta(hours=2), resolved_at=due - timedelta(hours=1),
+        )
+        IncidentImpact.objects.create(incident=incident, reservation=original, promise=local_valid)
+        IncidentRecovery.objects.filter(incident=incident).update(applied_at=due)
+        for booking, resource in ((demo, self.backup), (other, other_sauna)):
+            row = Incident.objects.create(resource=resource, request_key=uuid4(), description="Сбой", reported_at=due)
+            IncidentImpact.objects.create(incident=row, reservation=booking.resource_reservations.get(resource=resource))
+
+        report_url = reverse("owner_statistics")
+        period = {"date_from": day.isoformat(), "date_to": day.isoformat()}
+        response = self.client.get(report_url, period)
+        self.assertContains(response, "Надёжность")
+        reliability = response.context["reliability"]
+        self.assertEqual(reliability["check_totals"], ("Всего", 2, 1, 50.0))
+        self.assertEqual([total for _, total in reliability["incident_metrics"]], [1, 1, 60.0, 1, 1])
+        with_demo = self.client.get(report_url, {**period, "demo": "1"}).context["reliability"]
+        self.assertEqual(with_demo["check_totals"][1:3], (3, 2))
+        self.assertEqual(with_demo["incident_metrics"][0][1], 2)
+
+        csv_response = self.client.get(report_url, {**period, "format": "csv"})
+        csv_data = b"".join(csv_response.streaming_content).decode("utf-8-sig")
+        self.assertIn("Надёжность,Применено замен услуг,1", csv_data)
+        another_day = (day - timedelta(days=1)).isoformat()
+        empty = self.client.get(report_url, {"date_from": another_day, "date_to": another_day})
+        self.assertIsNone(empty.context["reliability"]["check_totals"][3])
+        manager = get_user_model().objects.create_user(username="report-manager")
+        Membership.objects.create(organization=self.org, user=manager, role=Membership.Role.MANAGER)
+        self.client.force_login(manager)
+        self.assertNotContains(self.client.get(report_url, period), "Надёжность")
+
+    def test_ranking_finds_nearest_available_window_after_booking_and_outage(self):
+        now = timezone.now()
+        self.backup.weekly_hours = {str(self.day.weekday()): ["17:00", "23:30"]}
+        self.backup.guest_capacity = 4
+        self.backup.save(update_fields=["weekly_hours", "guest_capacity"])
+        unverified = Resource.objects.create(organization=self.org, kind=Resource.Kind.SAUNA, name="S3")
+        too_small = Resource.objects.create(
+            organization=self.org, kind=Resource.Kind.SAUNA, name="S4", guest_capacity=2,
+        )
+        booking = self.hold(self.a, Slot(self.backup, local_time(self.day, 17), local_time(self.day, 20)))
+        outage_end = local_time(self.day, 21) + timedelta(minutes=25)
+        Incident.objects.create(
+            resource=self.backup, request_key=uuid4(), description="Обслуживание",
+            reported_at=local_time(self.day, 19), expected_end=outage_end,
+        )
+        Incident.objects.create(
+            resource=unverified, request_key=uuid4(), description="Временно закрыта",
+            reported_at=local_time(self.day, 17), expected_end=outage_end,
+        )
+        alternatives = alternative_slots(
+            self.slot, local_time(self.day, 14), local_time(self.out, 12), 4, now,
+            failed_resource_id=self.sauna.pk,
+        )
+        self.assertEqual(alternatives[0], Slot(self.backup, outage_end, outage_end + timedelta(hours=2)))
+        self.assertEqual(alternatives[1], Slot(unverified, outage_end, outage_end + timedelta(hours=2)))
+        self.assertNotIn(too_small, [slot.resource for slot in alternatives])
+        self.assertEqual(booking.resource_reservations.get(resource=self.backup).status, ResourceReservation.Status.HELD)
+
+        result = evaluate_booking_request(
+            cottage=self.b, check_in=self.day, check_out=self.out, guest_count=4,
+            services=(Slot(too_small, self.slot.start_at, self.slot.end_at),),
+        )
+        self.assertIn("CAPACITY_TOO_LOW", dict(result.reasons))
+        self.assertEqual(result.alternatives[0], self.slot)
+
     def test_weekly_hours_filter_preview_alternatives_and_confirmation(self):
         day = str(self.day.weekday())
         self.sauna.weekly_hours = {day: ["16:00", "19:00"]}
@@ -361,7 +619,10 @@ class PromiseEngineTests(TransactionTestCase):
         self.assertIn("OUTSIDE_RESOURCE_HOURS", dict(result.reasons))
         self.assertEqual(
             result.alternatives,
-            (Slot(self.sauna, local_time(self.day, 17), local_time(self.day, 19)),),
+            (
+                Slot(self.sauna, local_time(self.day, 17), local_time(self.day, 19)),
+                Slot(self.sauna, local_time(self.day, 16), local_time(self.day, 18)),
+            ),
         )
         with self.assertRaises(BookingRejected):
             self.hold(self.a)

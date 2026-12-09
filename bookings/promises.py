@@ -1,5 +1,7 @@
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
+from heapq import nsmallest
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
@@ -10,6 +12,10 @@ from .models import Booking, CleaningTask, Incident, Promise, Resource, Resource
 
 
 LOCAL = ZoneInfo("Asia/Bishkek")
+ALTERNATIVE_LIMIT = 3
+ALTERNATIVE_HORIZON = timedelta(days=7)
+ALTERNATIVE_SPACING = timedelta(hours=1)
+MINUTE = timedelta(minutes=1)
 
 
 @dataclass(frozen=True)
@@ -60,10 +66,14 @@ def overlap(slot, now, booking_id=None):
     return conflicts.exists()
 
 
-def resource_outages(resource_id, start, end):
+def overlapping_outages(start, end):
     return Incident.objects.filter(
-        resource_id=resource_id, resolved_at__isnull=True, reported_at__lt=end,
+        resolved_at__isnull=True, reported_at__lt=end,
     ).filter(Q(expected_end__isnull=True) | Q(expected_end__gt=start))
+
+
+def resource_outages(resource_id, start, end):
+    return overlapping_outages(start, end).filter(resource_id=resource_id)
 
 
 def working_windows(hours, start, end):
@@ -107,33 +117,82 @@ def readiness(resource, check_in, cleaning_start=None):
     return ready, int((deadline - ready) // timedelta(minutes=1)), deadline
 
 
+def free_windows(windows, blocks):
+    for start, end in windows:
+        for blocked_start, blocked_end in blocks:
+            if blocked_end <= start:
+                continue
+            if blocked_start >= end:
+                break
+            if blocked_start > start:
+                yield start, blocked_start
+            start = max(start, blocked_end)
+        if start < end:
+            yield start, end
+
+
+def alternative_starts(windows, preferred, duration):
+    preferred = preferred.replace(second=0, microsecond=0)
+    for start, end in windows:
+        first = start.replace(second=0, microsecond=0)
+        if first < start:
+            first += MINUTE
+        last = (end - duration).replace(second=0, microsecond=0)
+        if last < first:
+            continue
+        closest = min(max(preferred, first), last)
+        yield closest
+        for step in range(1, ALTERNATIVE_LIMIT):
+            for offset in (step * ALTERNATIVE_SPACING, -step * ALTERNATIVE_SPACING):
+                shifted = closest + offset
+                if first <= shifted <= last:
+                    yield shifted
+
+
 def alternative_slots(slot, earliest, latest, guest_count, now, booking_id=None, failed_resource_id=None):
-    candidates = Resource.objects.filter(
+    duration = slot.end_at - slot.start_at
+    earliest = max(earliest, now, slot.start_at - ALTERNATIVE_HORIZON)
+    latest = min(latest, slot.end_at + ALTERNATIVE_HORIZON)
+    if duration <= timedelta(0) or latest - earliest < duration:
+        return ()
+
+    queryset = Resource.objects.filter(
         organization_id=slot.resource.organization_id, kind=slot.resource.kind, is_active=True,
     ).exclude(pk=failed_resource_id)
     if guest_count is not None:
-        candidates = candidates.filter(Q(guest_capacity__isnull=True) | Q(guest_capacity__gte=guest_count))
-    candidates = list(candidates.order_by("pk")[:20])
-    hints = []
-    for minutes in (0, 60, -60, 120, -120):
-        shift = timedelta(minutes=minutes)
-        start = slot.start_at + shift
-        end = slot.end_at + shift
-        if start < max(earliest, now) or end > latest:
+        queryset = queryset.filter(Q(guest_capacity__isnull=True) | Q(guest_capacity__gte=guest_count))
+    resources = {resource.pk: resource for resource in queryset}
+    reservations = active_slots(now).filter(
+        resource_id__in=resources, start_at__lt=latest, end_at__gt=earliest,
+    )
+    if booking_id is not None:
+        reservations = reservations.exclude(booking_id=booking_id)
+    blocks = defaultdict(list)
+    for resource_id, start, end in reservations.values_list("resource_id", "start_at", "end_at"):
+        blocks[resource_id].append((start, end))
+    for resource_id, start, end in overlapping_outages(earliest, latest).filter(
+        resource_id__in=resources,
+    ).values_list("resource_id", "reported_at", "expected_end"):
+        blocks[resource_id].append((start, end or latest))
+
+    def rank(candidate):
+        return (
+            abs(candidate.start_at - slot.start_at),
+            guest_count is not None and candidate.resource.guest_capacity is None,
+            candidate.resource.pk != slot.resource.pk,
+            candidate.start_at < slot.start_at,
+            candidate.resource.pk,
+        )
+
+    choices = []
+    for resource in resources.values():
+        if resource.weekly_hours is not None and duration >= timedelta(days=7):
             continue
-        for resource in candidates:
-            if not minutes and resource.pk == slot.resource.pk:
-                continue
-            candidate = Slot(resource, start, end)
-            if (
-                within_weekly_hours(resource.weekly_hours, start, end)
-                and not resource_outages(resource.pk, start, end).exists()
-                and not overlap(candidate, now, booking_id)
-            ):
-                hints.append(candidate)
-                if len(hints) == 3:
-                    return tuple(hints)
-    return tuple(hints)
+        windows = free_windows(working_windows(resource.weekly_hours, earliest, latest), sorted(blocks[resource.pk]))
+        for start in alternative_starts(windows, slot.start_at, duration):
+            if (resource.pk, start) != (slot.resource.pk, slot.start_at):
+                choices.append(Slot(resource, start, start + duration))
+    return tuple(nsmallest(ALTERNATIVE_LIMIT, choices, key=rank))
 
 
 def evaluate_booking_request(
@@ -184,7 +243,8 @@ def evaluate_booking_request(
             hard.append(("RESOURCE_UNAVAILABLE", "Ресурс не относится к выбранному заказу."))
             continue
         seen_kinds.add(resource.kind)
-        if guest_count is not None and resource.guest_capacity is not None and guest_count > resource.guest_capacity:
+        too_small = guest_count is not None and resource.guest_capacity is not None and guest_count > resource.guest_capacity
+        if too_small:
             hard.append(("CAPACITY_TOO_LOW", f"Вместимость ресурса «{resource.name}» — {resource.guest_capacity}."))
         elif guest_count is not None and resource.pk == room.pk and room.guest_capacity is None:
             risk.append(("CAPACITY_UNKNOWN", "Вместимость домика ещё не указана."))
@@ -208,7 +268,7 @@ def evaluate_booking_request(
             hard.append(("OUTSIDE_RESOURCE_HOURS", f"Ресурс «{resource.name}» не работает в выбранное время."))
         elif busy:
             hard.append(("RESOURCE_BUSY", f"Ресурс «{resource.name}» занят в выбранное время."))
-        if is_addon and include_alternatives and (unavailable or outage or outside_hours or busy):
+        if is_addon and include_alternatives and (too_small or unavailable or outage or outside_hours or busy):
             alternatives.extend(alternative_slots(
                 slot, deadline, end_of_stay, guest_count, now, booking_id,
                 resource.pk if unavailable else None,

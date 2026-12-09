@@ -7,6 +7,25 @@
   <section class="booking-panel">
     <h1>Замена услуги</h1>
     <p class="intro">{{ original.booking.cottage.name }} · {{ original.resource.name }} · {{ original.start_at|date:"j E H:i" }}–{{ original.end_at|date:"H:i" }}</p>
+    {% if error_message %}<p class="form-notice" role="alert">{{ error_message }}</p>{% endif %}
+    {% if current_offer %}
+      <h2>Предложение гостю</h2>
+      <p>{{ current_offer.target.name }} · {{ current_offer.start_at|date:"j E H:i" }} – {{ current_offer.end_at|date:"j E H:i" }}</p>
+      <p class="hint">Действует до {{ current_offer.expires_at|date:"j E H:i" }} по Бишкеку.</p>
+      {% if current_offer.accepted_at %}
+        <p>Гость согласился {{ current_offer.accepted_at|date:"j E H:i" }}.</p>
+        <form method="post">
+          {% csrf_token %}
+          <input name="offer_id" type="hidden" value="{{ current_offer.pk }}">
+          <button class="button" type="submit" name="action" value="apply_offer">Применить подтверждённый слот</button>
+        </form>
+      {% elif passport_url %}
+        <div class="field">
+          <label for="recovery-passport">Ссылка на паспорт для гостя</label>
+          <input id="recovery-passport" type="url" value="{{ passport_url }}" readonly>
+        </div>
+      {% endif %}
+    {% endif %}
     {% if form.errors %}
       <div class="form-notice" role="alert">{{ form.non_field_errors }}{{ form.choice.errors }}{{ form.approved.errors }}{{ form.consent_note.errors }}</div>
     {% endif %}
@@ -19,6 +38,9 @@
             <label class="field"><span><input type="radio" name="choice" value="{{ token }}" required> {{ slot.resource.name }} · {{ slot.start_at|date:"j E H:i" }}–{{ slot.end_at|date:"H:i" }}</span></label>
           {% endfor %}
         </fieldset>
+        {% if passport_url %}
+          <button class="button" type="submit" name="action" value="propose" formnovalidate>Предложить через паспорт</button>
+        {% endif %}
         <p class="hint">Свяжитесь с гостем до применения. Стоимость брони и записи об оплате сохранятся.</p>
         <div class="field">{{ form.consent_note.label_tag }}{{ form.consent_note }}</div>
         <label>{{ form.approved }} {{ form.approved.label }}</label>
@@ -26,6 +48,17 @@
       </form>
     {% else %}
       <p class="intro">Для этой брони сейчас нет свободной замены.</p>
+    {% endif %}
+    {% if offer_history %}
+      <h2>Последние предложения</h2>
+      <ul>
+        {% for offer in offer_history %}
+          <li>{{ offer.created_at|date:"j E H:i" }} · {{ offer.target.name }} · {{ offer.start_at|date:"j E H:i" }} – {{ offer.end_at|date:"j E H:i" }}
+            {% if offer.recovery %}· применено{% elif offer.superseded_at %}· отозвано{% endif %}
+            {% if offer.accepted_at %}· согласие {{ offer.accepted_at|date:"j E H:i" }}{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
     {% endif %}
   </section>
 </main>

@@ -137,3 +137,12 @@ def report_rows(report, include_demo):
         yield "Залоги", label, amount
     yield "Уборка", "Открыты дольше 24 часов", report["cleaning_delay"]["overdue"]
     yield "Уборка", "Завершены позже 24 часов", report["cleaning_delay"]["completed_late"]
+    reliability = report.get("reliability")
+    if reliability:
+        for label, amount in reliability["incident_metrics"]:
+            yield "Надёжность", label, amount
+        for label, due, checked, rate in [reliability["check_totals"], *reliability["checks"]]:
+            section = f"Проверки · {label}"
+            yield section, "Обязательных проверок со сроком в периоде", due
+            yield section, "Зафиксировано к сроку", checked
+            yield section, "Доля, %", rate

@@ -6,9 +6,11 @@ from django.db import connection, transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
+from .booking_terms import record_baseline, record_terms
 from .models import (
-    Booking, BookingDateChange, BookingDepositMovement, BookingPayment, CleaningTask, Cottage,
-    CottageBlock, LateTransfer, Membership, ProductEvent, Promise, Resource, ResourceReservation, TelegramNotice,
+    Booking, BookingDateChange, BookingDepositMovement, BookingPayment, BookingTermsVersion, CleaningTask, Cottage,
+    CottageBlock, LateTransfer, Membership, ProductEvent, Promise, RecoveryOffer, Resource, ResourceReservation,
+    TelegramNotice,
 )
 from .operations import cleaning_tasks_for_chat
 from .promises import Slot, cottage_resource, local_time, recheck_slots, reserve_promises
@@ -110,6 +112,8 @@ def create_on_locked_cottage(
         hold_expires_at=now + HOLD_DURATION if status == Booking.Status.HOLD else now,
     )
     reserve_promises(booking, services)
+    if status == Booking.Status.CONFIRMED:
+        record_terms(booking, BookingTermsVersion.Reason.CONFIRMED)
     return booking, True
 
 
@@ -280,6 +284,9 @@ def reschedule_booking(user_id, reference, *, check_in, check_out, old, quoted_t
     if booking.planned_cleaning_start:
         booking.planned_cleaning_start += check_in - booking.check_in
     slots = recheck_slots(booking, check_in, check_out)
+    terms_changed = (booking.check_in, booking.check_out, booking.total_price) != (check_in, check_out, total)
+    if terms_changed:
+        record_baseline(booking)
     BookingDateChange.objects.create(
         booking=booking, changed_by_id=user_id,
         old_check_in=booking.check_in, old_check_out=booking.check_out, old_total=booking.total_price,
@@ -302,6 +309,11 @@ def reschedule_booking(user_id, reference, *, check_in, check_out, old, quoted_t
             state=Promise.State.PLANNED, verified_at=None, verified_by=None,
             verification_valid_until=None, updated_at=timezone.now(),
         )
+    if terms_changed:
+        record_terms(booking, BookingTermsVersion.Reason.DATES)
+        RecoveryOffer.objects.filter(
+            original__booking=booking, superseded_at__isnull=True, recovery__isnull=True,
+        ).update(superseded_at=timezone.now())
     return booking
 
 
@@ -328,6 +340,7 @@ def confirm_prepayment(user_id, reference, amount):
         booking.resource_reservations.filter(status=ResourceReservation.Status.HELD).update(
             status=ResourceReservation.Status.CONFIRMED, hold_expires_at=None,
         )
+    record_terms(booking, BookingTermsVersion.Reason.CONFIRMED)
     ProductEvent.objects.create(booking=booking, name=ProductEvent.Name.BOOKING_CONFIRMED)
     return booking
 
