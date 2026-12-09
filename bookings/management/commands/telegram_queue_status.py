@@ -8,11 +8,13 @@ from bookings.notifications import queue_status
 
 
 class Command(BaseCommand):
-    help = "Report delivery queue counts and fail if ready Telegram work is overdue."
+    help = "Report Telegram delivery queue counts and check delivery health."
 
     def add_arguments(self, parser):
         parser.add_argument("--max-ready-age", type=int, default=120, help="Allowed wait before delivery, in seconds.")
         parser.add_argument("--max-worker-age", type=int, help="Fail if the delivery worker has not polled within this many seconds.")
+
+        parser.add_argument("--fail-on-exhausted", action="store_true", help="Fail if any active delivery exhausted its attempts.")
 
     def handle(self, *args, **options):
         threshold = options["max_ready_age"]
@@ -38,3 +40,5 @@ class Command(BaseCommand):
             raise CommandError("The Telegram delivery worker heartbeat is missing or overdue.")
         if overdue:
             raise CommandError("An active Telegram notification is overdue for delivery.")
+        if options["fail_on_exhausted"] and status["failed"]:
+            raise CommandError("An active Telegram notification has exhausted its delivery attempts.")

@@ -424,7 +424,8 @@ class OwnerWorkflowTests(TestCase):
         notice(self.owner_member, -150)
         notice(self.owner_member, 60)
         notice(self.owner_member, -400, expired=True)
-        notice(self.owner_member, -500, failed=True)
+        exhausted = notice(self.owner_member, -500, failed=True)
+        notice(self.owner_member, -500, expired=True, failed=True)
         notice(other, -240, cottage=other_cottage)
         self.client.force_login(self.owner)
         summary = self.client.get(reverse("owner_telegram_delivery")).context["queue"]
@@ -439,6 +440,17 @@ class OwnerWorkflowTests(TestCase):
         report = json.loads(output.getvalue())
         self.assertFalse(report["overdue"])
         self.assertEqual(report["ready"], 2)
+        self.assertEqual(report["failed"], 1)
+
+        output = StringIO()
+        with self.assertRaisesMessage(CommandError, "has exhausted its delivery attempts"):
+            call_command("telegram_queue_status", "--max-ready-age", "300", "--fail-on-exhausted", stdout=output)
+        self.assertEqual(json.loads(output.getvalue())["failed"], 1)
+
+        exhausted.delete()
+        output = StringIO()
+        call_command("telegram_queue_status", "--max-ready-age", "300", "--fail-on-exhausted", stdout=output)
+        self.assertEqual(json.loads(output.getvalue())["failed"], 0)
 
     def test_only_owners_can_change_rates_or_publish_their_organization(self):
         settings_url = reverse("owner_cottage_settings", args=[self.cottage.pk])
