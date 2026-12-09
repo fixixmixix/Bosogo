@@ -71,7 +71,7 @@ class PromiseEngineTests(TransactionTestCase):
         self.assertContains(response, self.sauna.name)
         self.assertNotContains(response, booking.guest_phone)
         self.assertIn("no-store", response["Cache-Control"])
-        self.assertEqual(response["Referrer-Policy"], "no-referrer")
+        self.assertEqual(response["Referrer-Policy"], "strict-origin")
         self.assertEqual(response["X-Robots-Tag"], "noindex, nofollow")
         self.assertEqual(guest.get(reverse("guest_passport", args=[booking.reference])).status_code, 404)
         self.assertEqual(guest.get(url.rstrip("/") + "bad/").status_code, 404)
@@ -942,10 +942,13 @@ class DemoJourneyTests(TestCase):
         passport = guest.get(passport_url)
         self.assertContains(passport, "Согласиться на этот слот")
         self.assertContains(passport, "Текущие условия · версия 1")
+        self.assertEqual(passport["Referrer-Policy"], "strict-origin")
         offer = passport.context["offers"].get()
-        self.assertEqual(guest.post(passport_url, {
+        consent = guest.post(passport_url, {
             "offer_id": offer.pk, "csrfmiddlewaretoken": guest.cookies["csrftoken"].value,
-        }).status_code, 303)
+        }, HTTP_ORIGIN="http://testserver", HTTP_REFERER="http://testserver/")
+        self.assertEqual(consent.status_code, 303)
+        self.assertEqual(consent["Referrer-Policy"], "strict-origin")
         self.assertFalse(IncidentRecovery.objects.exists())
         attention = owner.get(reverse("owner_attention"), {"demo": "1"})
         self.assertContains(attention, recovery_url)

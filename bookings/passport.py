@@ -19,6 +19,8 @@ from .services import BookingRejected
 
 PASSPORT_SALT = "bookings.guest-passport"
 PASSPORT_TTL = timedelta(days=7)
+# Send only the origin of this bearer URL while retaining a valid Origin on form POSTs.
+PASSPORT_REFERRER_POLICY = "strict-origin"
 
 
 def passport_available(booking, now):
@@ -64,7 +66,7 @@ def guest_passport(request, token):
         else:
             response = redirect("guest_passport", token=token)
             response.status_code = 303
-            response["Referrer-Policy"] = "no-referrer"
+            response["Referrer-Policy"] = PASSPORT_REFERRER_POLICY
             return response
 
     offers = RecoveryOffer.objects.filter(original__booking=booking).select_related("target", "original__resource")
@@ -92,6 +94,6 @@ def guest_passport(request, token):
             for promise in promises
         ],
     }, status=status)
-    response["Referrer-Policy"] = "no-referrer"
+    response["Referrer-Policy"] = PASSPORT_REFERRER_POLICY
     response["X-Robots-Tag"] = "noindex, nofollow"
     return response
