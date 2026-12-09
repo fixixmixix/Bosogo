@@ -16,6 +16,7 @@ from .incidents import record_incident
 from .models import (
     Booking, CleaningTask, Cottage, Evidence, Membership, Organization, Promise, Resource, ResourceReservation,
 )
+from .operations import cleaning_plans, upcoming_cleaning_tasks
 from .promises import local_time
 from .readiness import EVIDENCE_TTL, PHOTO_RETENTION
 from .telegram import list_tasks
@@ -221,3 +222,64 @@ class ReadinessTests(TestCase):
         self.assertRedirects(self.client.post(url, {**fields, "staff_member": self.cleaner.pk}), reverse("owner_resources"))
         staff.refresh_from_db()
         self.assertEqual(staff.staff_member, self.cleaner)
+
+    def turnover(self, cottage, cleaner):
+        departure = Booking.objects.create(
+            cottage=cottage, check_in=self.today - timedelta(days=1), check_out=self.today,
+            guest_name="Гость", guest_phone="+0000000000", status=Booking.Status.COMPLETED,
+            total_price=5000, hold_expires_at=self.now, request_key=uuid4(),
+        )
+        return CleaningTask.objects.create(booking=departure, cleaner=cleaner)
+
+    def additional_turnover(self, slug, cleaner, *, inspection):
+        cottage = Cottage.objects.create(
+            name=slug, slug=slug, location="Демо", organization=self.cottage.organization,
+            weekday_price=5000, weekend_price=5000,
+        )
+        Resource.objects.create(
+            name=slug, cottage=cottage, organization=cottage.organization, kind=Resource.Kind.COTTAGE,
+            cleaning_minutes=60, inspection_minutes=inspection,
+        )
+        Booking.objects.create(
+            cottage=cottage, check_in=self.today, check_out=self.today + timedelta(days=1),
+            guest_name="Гость", guest_phone="+0000000000", status=Booking.Status.CONFIRMED,
+            total_price=5000, hold_expires_at=self.now, request_key=uuid4(),
+        )
+        return self.turnover(cottage, cleaner)
+
+    def test_cleaner_load_respects_deadlines_and_allows_independent_tasks_in_parallel(self):
+        main_task = self.turnover(self.cottage, self.cleaner)
+        earlier_deadline = self.additional_turnover("priority", self.cleaner, inspection=45)
+        second_cleaner = Membership.objects.create(
+            organization=self.cottage.organization, role=Membership.Role.CLEANER,
+            user=get_user_model().objects.create_user(username="second-cleaner"),
+        )
+        independent = self.additional_turnover("parallel", second_cleaner, inspection=45)
+
+        queue = self.client.get(reverse("owner_tasks"))
+        starts = {task.pk: plan.shift_start for task, plan in queue.context["rows"]}
+        self.assertEqual(starts[earlier_deadline.pk], self.now)
+        self.assertEqual(starts[independent.pk], self.now)
+        self.assertEqual(starts[main_task.pk], local_time(self.today, 14))
+        forecast = self.client.get(self.graph).context["preparation"]
+        self.assertEqual(forecast.predicted_at, local_time(self.today, 15) + timedelta(minutes=35))
+        only_main = list(upcoming_cleaning_tasks(CleaningTask.objects.filter(pk=main_task.pk), self.now))
+        self.assertEqual(cleaning_plans(only_main, self.now)[main_task.pk].shift_start, starts[main_task.pk])
+        self.assertFalse(CleaningTask.objects.filter(started_at__isnull=False).exists())
+
+    def test_overrunning_task_pauses_forecast_for_same_cleaner_until_completion(self):
+        main_task = self.turnover(self.cottage, self.cleaner)
+        started = self.additional_turnover("started", self.cleaner, inspection=45)
+        started.started_at = self.now
+        started.save(update_fields=["started_at"])
+        plans = dict((task.pk, plan) for task, plan in self.client.get(reverse("owner_tasks")).context["rows"])
+        self.assertEqual(plans[main_task.pk].shift_start, self.now + timedelta(hours=1))
+
+        self.clock.return_value = self.now + timedelta(hours=1, minutes=1)
+        graph = self.client.get(self.graph)
+        self.assertIsNone(graph.context["preparation"].predicted_at)
+        self.assertContains(graph, "ещё не завершил уборку")
+        started.done_at = self.clock.return_value
+        started.save(update_fields=["done_at"])
+        forecast = self.client.get(self.graph).context["preparation"]
+        self.assertEqual(forecast.predicted_at, started.done_at + timedelta(minutes=95))

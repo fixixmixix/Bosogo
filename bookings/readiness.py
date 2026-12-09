@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from .incidents import normalize_photo
 from .models import Booking, CleaningIncident, CleaningTask, Evidence, Membership, Promise, Resource
-from .operations import SHIFT_UNAVAILABLE, cleaner_resource, next_cleaning_start
+from .operations import SHIFT_UNAVAILABLE, cleaner_blocks, cleaner_resource, forecast_cleaners, next_cleaning_start
 from .promises import local_time
 from .services import BookingRejected, lock_managed_booking, management_memberships
 
@@ -45,9 +45,15 @@ def preparation(booking, now):
         predicted = max(now, task.started_at + duration) + inspection
     else:
         start = max(now, booking.planned_cleaning_start or (task.created_at if task else now))
-        staff = cleaner_resource(task.cleaner if task else booking.cottage.cleaner, booking.cottage)
+        plan = forecast_cleaners({task.cleaner_id}, now).get(task.pk) if task and task.cleaner_id else None
+        if plan:
+            if plan.shift_issue:
+                return Preparation(deadline, None, None, task, plan.shift_issue)
+            start = plan.shift_start or start
+        staff = cleaner_resource(booking.cottage.cleaner, booking.cottage) if task is None else None
         if staff:
-            start = next_cleaning_start(staff, start, duration, now)
+            blocks = cleaner_blocks(staff, now, start + timedelta(days=7))
+            start = next_cleaning_start(staff, start, duration, blocks)
             if start is None:
                 return Preparation(deadline, None, None, task, SHIFT_UNAVAILABLE)
         predicted = start + duration + inspection

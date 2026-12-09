@@ -31,7 +31,7 @@ from .models import (
     Membership, Organization, Resource, ResourceReservation, TelegramInvite, TelegramNotice,
 )
 from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
-from .operations import cleaning_plan, upcoming_cleaning_tasks
+from .operations import cleaning_plans, upcoming_cleaning_tasks
 from .promises import evaluate_booking_request
 from .reporting import pilot_report
 from .services import (
@@ -96,18 +96,21 @@ def tasks(request):
     if not management_memberships(request.user.pk).exists():
         raise Http404
     completed = request.GET.get("status") == "completed"
+    now = timezone.now()
     scope = CleaningTask.objects.filter(
         booking__in=managed_bookings(request.user.pk),
     ).select_related("booking__cottage", "cleaner__user")
     if completed:
         listing = scope.filter(done_at__isnull=False).order_by("-done_at", "-pk")
     else:
-        listing = upcoming_cleaning_tasks(scope)
+        listing = upcoming_cleaning_tasks(scope, now)
     page = Paginator(listing, 20).get_page(request.GET.get("page"))
+    rows = list(page)
+    plans = {} if completed else cleaning_plans(rows, now)
     return render(request, "bookings/owner_tasks.html", {
         "page": page,
         "completed": completed,
-        "rows": [(task, None if completed else cleaning_plan(task)) for task in page],
+        "rows": [(task, plans.get(task.pk)) for task in rows],
     })
 
 

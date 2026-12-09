@@ -23,7 +23,7 @@ from .notifications import (
     acknowledge_notice, claim_notice, claimed_notice, current_notices, link_chat, retry_notice,
 )
 from .promises import LOCAL
-from .operations import cleaning_plan, cleaning_tasks_for_chat, upcoming_cleaning_tasks
+from .operations import cleaning_plans, cleaning_tasks_for_chat, upcoming_cleaning_tasks
 from .services import finish_cleaning_in_telegram, start_cleaning_in_telegram
 
 
@@ -71,9 +71,10 @@ async def list_tasks(message: Message, command: CommandObject):
         return
     number = int(page)
     offset = (number - 1) * TASKS_PER_PAGE
+    now = timezone.now()
     tasks = [
         task async for task in upcoming_cleaning_tasks(
-            cleaning_tasks_for_chat(message.chat.id),
+            cleaning_tasks_for_chat(message.chat.id), now,
         )[offset:offset + TASKS_PER_PAGE + 1]
     ]
     if not tasks:
@@ -81,8 +82,9 @@ async def list_tasks(message: Message, command: CommandObject):
         return
     lines = ["Мои задачи · время по Бишкеку"]
     keyboard = []
+    plans = await sync_to_async(cleaning_plans)(tasks[:TASKS_PER_PAGE], now)
     for task in tasks[:TASKS_PER_PAGE]:
-        plan = await sync_to_async(cleaning_plan)(task)
+        plan = plans[task.pk]
         deadline = (
             f"закончить к {plan.deadline_at:%d.%m %H:%M}" if plan.deadline_at else "следующий заезд не подтверждён"
         )
