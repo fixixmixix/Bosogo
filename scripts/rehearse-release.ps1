@@ -43,7 +43,9 @@ function Build-ReleaseImage([string]$Commit, [string]$Variant, [string]$Image) {
 
 function Test-Release([string]$Phase) {
     $smoke = @'
+import csv
 from datetime import timedelta
+from io import StringIO
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
@@ -52,7 +54,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from bookings.models import Booking, Cottage, TelegramNotice
+from bookings.models import Booking, BookingPayment, Cottage, TelegramNotice
 from bookings.notifications import current_notices
 
 with transaction.atomic():
@@ -64,7 +66,16 @@ with transaction.atomic():
     assert client.get(reverse("owner_calendar")).status_code == 200
     guest = Client(HTTP_HOST="127.0.0.1")
     storefront = reverse("storefront", args=[cottage.slug])
-    assert guest.get(storefront).status_code == 200
+    checks_instructions = hasattr(Cottage, "prepayment_instructions")
+    instructions = "Rehearsal payment instructions"
+    if checks_instructions:
+        cottage.prepayment_instructions = instructions
+        cottage.is_demo = False
+        cottage.save(update_fields=["prepayment_instructions", "is_demo"])
+    storefront_page = guest.get(storefront)
+    assert storefront_page.status_code == 200
+    if checks_instructions:
+        assert instructions.encode() not in storefront_page.content
     arrival = timezone.localdate() + timedelta(days=2)
     request_key = uuid4()
     receipt = guest.post(storefront, {
@@ -72,18 +83,44 @@ with transaction.atomic():
         "guest_name": "Release rehearsal", "guest_phone": "+0000000000",
     })
     assert receipt.status_code == 303, receipt.status_code
-    assert guest.get(receipt["Location"]).status_code == 200
+    hold_page = guest.get(receipt["Location"])
+    assert hold_page.status_code == 200
+    if checks_instructions:
+        assert instructions.encode() in hold_page.content
     booking = Booking.objects.get(cottage=cottage, request_key=request_key)
     response = client.post(reverse("owner_booking", args=[booking.reference]), {"amount": 1000})
     assert response.status_code == 302, response.status_code
     booking.refresh_from_db()
     assert booking.status == Booking.Status.CONFIRMED
+    if checks_instructions:
+        assert instructions.encode() not in guest.get(receipt["Location"]).content
+    if hasattr(BookingPayment, "kind"):
+        refund_url = reverse("owner_refund_payment", args=[booking.reference])
+        refund_data = {"amount": 300, "method": "transfer", "note": "Release rehearsal", "request_key": uuid4()}
+        for _ in range(2):
+            refund = client.post(refund_url, refund_data)
+            assert refund.status_code == 302, refund.status_code
+        assert booking.payments.count() == 1 and booking.amount_paid == 700
+        export = client.get(reverse("owner_download_export", args=[cottage.organization_id, "payments"]))
+        assert export.status_code == 200, export.status_code
+        rows = csv.reader(StringIO(b"".join(export.streaming_content).decode("utf-8-sig")))
+        next(rows)
+        amounts = [
+            int(amount) for _, reference, _, _, _, _, amount in rows if reference == str(booking.reference)
+        ]
+        assert sorted(amounts) == [-300, 1000], amounts
     current_notices(TelegramNotice.objects.all(), timezone.now()).count()
     transaction.set_rollback(True)
 print("Storefront, HOLD, confirmation, calendar and Telegram outbox OK.")
+if checks_instructions:
+    print("Prepayment instructions are visible only during the HOLD.")
+if hasattr(BookingPayment, "kind"):
+    print("Refund retry, net payment and CSV verified.")
 '@
     Write-Host "Checking $Phase"
-    $smoke | & docker @compose exec -T web python manage.py shell
+    # Pass ASCII only so Windows PowerShell cannot inject a BOM into the Python source.
+    $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($smoke))
+    & docker @compose exec -T web python manage.py shell -c "exec(__import__('base64').b64decode('$payload'))"
     if ($LASTEXITCODE -ne 0) { throw "Smoke checks failed at $Phase." }
 }
 
