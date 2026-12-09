@@ -247,11 +247,11 @@ def statistics(request):
     if not management_memberships(request.user.pk).exists():
         raise Http404
     include_demo = request.GET.get("demo") == "1"
-    bookings = managed_bookings(request.user.pk)
+    cottages = managed_cottages(request.user.pk)
     if not include_demo:
-        bookings = bookings.filter(cottage__is_demo=False)
+        cottages = cottages.filter(is_demo=False)
     return render(request, "bookings/owner_statistics.html", {
-        "include_demo": include_demo, **pilot_report(bookings),
+        "include_demo": include_demo, **pilot_report(cottages),
     })
 
 

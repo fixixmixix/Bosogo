@@ -37,6 +37,17 @@
     {% endif %}
   </section>
   <section class="booking-panel owner-form">
+    <h2>Загрузка</h2>
+    <p class="intro">{{ occupancy.start|date:"j E Y" }} — {{ occupancy.last_night|date:"j E Y" }}</p>
+    <dl class="receipt-details">
+      <div><dt>Доступные ночи</dt><dd>{{ occupancy.available }}</dd></div>
+      <div><dt>Забронированные ночи</dt><dd>{{ occupancy.booked }}</dd></div>
+      <div><dt>Ночи закрыты владельцем</dt><dd>{{ occupancy.closed }}</dd></div>
+      <div><dt>Доля забронированных</dt><dd>{% if occupancy.rate != None %}{{ occupancy.rate }}%{% else %}—{% endif %}</dd></div>
+    </dl>
+    <p class="hint">Подтверждённые и завершённые брони по текущим объектам. Закрытые ночи исключены из доступных.</p>
+  </section>
+  <section class="booking-panel owner-form">
     <h2>Поступления</h2>
     <dl class="receipt-details">
       <div><dt>Платежи</dt><dd>{{ receipts.count }}</dd></div>

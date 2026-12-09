@@ -500,6 +500,57 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(future.status, Booking.Status.CONFIRMED)
         self.assertFalse(CleaningTask.objects.exists())
 
+    def test_occupancy_excludes_closed_nights_and_counts_reopening_by_local_date(self):
+        now = timezone.now()
+        today = timezone.localdate(now)
+        for status, start, end in (
+            (Booking.Status.CONFIRMED, -9, -7),
+            (Booking.Status.COMPLETED, -7, -5),
+            (Booking.Status.HOLD, -11, -10),
+            (Booking.Status.CANCELLED, -13, -12),
+        ):
+            booking = self.booking(status=status, arrival=today + timedelta(days=start))
+            booking.check_out = today + timedelta(days=end)
+            booking.save(update_fields=["check_out"])
+
+        for start, end, reopened_at in (
+            (-5, -2, None),
+            (-4, 4, now - timedelta(days=1)),
+            (-38, -20, now - timedelta(days=31)),
+            (0, 2, None),
+        ):
+            CottageBlock.objects.create(
+                cottage=self.cottage,
+                check_in=today + timedelta(days=start), check_out=today + timedelta(days=end),
+                reason=CottageBlock.Reason.MAINTENANCE, reopened_at=reopened_at,
+            )
+
+        def add_cottage(organization, slug, *, demo=False):
+            return Cottage.objects.create(
+                organization=organization, name=slug, slug=slug, location="Test",
+                weekday_price=5000, weekend_price=5000, is_demo=demo,
+            )
+
+        add_cottage(self.cottage.organization, "test-report-demo", demo=True)
+        other_organization = Membership.objects.get(user=self.other).organization
+        foreign_cottage = add_cottage(other_organization, "test-report-other")
+        CottageBlock.objects.create(
+            cottage=foreign_cottage, check_in=today - timedelta(days=1), check_out=today,
+            reason=CottageBlock.Reason.PERSONAL,
+        )
+
+        self.client.force_login(self.owner)
+        statistics = reverse("owner_statistics")
+        report = self.client.get(statistics)
+        self.assertContains(report, "Ночи закрыты владельцем")
+        self.assertEqual(report.context["occupancy"], {
+            "start": today - timedelta(days=30), "last_night": today - timedelta(days=1),
+            "available": 26, "booked": 4, "closed": 4, "rate": 15.4,
+        })
+        self.assertEqual(self.client.get(statistics, {"demo": "1"}).context["occupancy"]["available"], 56)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(statistics).context["occupancy"]["available"], 29)
+
     def test_closed_dates_block_guest_and_manual_bookings_and_can_be_reopened(self):
         self.client.force_login(self.owner)
         url = reverse("owner_calendar_blocks")
