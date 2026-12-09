@@ -69,7 +69,8 @@ def create_on_locked_cottage(
             previous.source == source
             or (source == Booking.Source.STOREFRONT and previous.source == Booking.Source.UNKNOWN)
         )
-        previous_slots = set(previous.resource_reservations.exclude(
+        # Keep the original slots for replay even after a replacement cancels them.
+        previous_slots = set(previous.resource_reservations.filter(recovery_to__isnull=True).exclude(
             resource__kind=Resource.Kind.COTTAGE,
         ).values_list("resource_id", "start_at", "end_at"))
         same_slots = previous_slots == {(s.resource.pk, s.start_at, s.end_at) for s in services}
