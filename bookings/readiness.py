@@ -1,13 +1,14 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from uuid import NAMESPACE_URL, uuid5
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Prefetch, Subquery
+from django.db.models import Exists, F, OuterRef, Prefetch, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from .incidents import normalize_photo
-from .models import Booking, CleaningIncident, CleaningTask, Evidence, IncidentImpact, Membership, Promise, Resource
+from .models import Booking, CleaningIncident, CleaningTask, Cottage, Evidence, IncidentImpact, Membership, Promise, Resource
 from .operations import SHIFT_UNAVAILABLE, cleaner_blocks, cleaner_resource, forecast_cleaners, next_cleaning_start
 from .promises import local_time
 from .resource_incidents import active_impacts
@@ -133,6 +134,52 @@ def assess(promise, prep, incident_at, now):
     return "Под риском", issue, evidence
 
 
+STAFF_CHECK_POLICIES = (Promise.Verification.STAFF_CHECK, Promise.Verification.PHOTO)
+
+
+def staff_check_promises(chat_id):
+    other_resources = Resource.objects.filter(promises=OuterRef("pk")).exclude(
+        cottage_id=OuterRef("booking__cottage_id"),
+    )
+    return Promise.objects.filter(
+        booking__cottage__cleaner__telegram_chat_id=chat_id,
+        booking__cottage__cleaner__role=Membership.Role.CLEANER,
+        booking__cottage__cleaner__user__is_active=True,
+        booking__cottage__cleaner__organization_id=F("booking__cottage__organization_id"),
+        resources__cottage_id=F("booking__cottage_id"),
+        resources__organization_id=F("booking__cottage__organization_id"),
+        verification_policy__in=STAFF_CHECK_POLICIES,
+    ).filter(~Exists(other_resources))
+
+
+def upcoming_staff_checks(chat_id, now):
+    first_checkout = timezone.localdate(now)
+    if now >= local_time(first_checkout, 12):
+        first_checkout += timedelta(days=1)
+    return staff_check_promises(chat_id).filter(
+        booking__status=Booking.Status.CONFIRMED, booking__check_out__gte=first_checkout,
+        due_at__lt=now + EVIDENCE_TTL,
+    ).exclude(state__in=(Promise.State.FULFILLED, Promise.State.WAIVED))
+
+
+@transaction.atomic
+def record_staff_evidence(promise_id, chat_id, message_id, *, version, description, photo):
+    scope = staff_check_promises(chat_id)
+    cottage_id, booking_id = scope.values_list("booking__cottage_id", "booking_id").get(pk=promise_id)
+    cottage = Cottage.objects.select_for_update().get(pk=cottage_id)
+    booking = Booking.objects.select_for_update(no_key=True).get(pk=booking_id, cottage=cottage)
+    promise = scope.select_for_update(of=("self",), no_key=True).get(pk=promise_id, booking=booking)
+    promise.booking = booking
+    cleaner = Membership.objects.select_for_update(of=("self",)).get(
+        pk=cottage.cleaner_id, organization_id=cottage.organization_id, telegram_chat_id=chat_id,
+        user__is_active=True, role=Membership.Role.CLEANER,
+    )
+    key = uuid5(NAMESPACE_URL, f"bosogo:staff-evidence:{chat_id}:{message_id}")
+    return save_evidence(
+        promise, user_id=cleaner.user_id, version=version, request_key=key, description=description, photo=photo,
+    )
+
+
 def lock_promise(user_id, reference, promise_id):
     _, booking = lock_managed_booking(user_id, reference)
     promise = booking.promises.select_for_update(no_key=True).get(pk=promise_id)
@@ -178,6 +225,13 @@ def record_evidence(user_id, reference, promise_id, *, version, request_key, des
     management_memberships(user_id).select_for_update(of=("self",)).get(
         organization_id=booking.cottage.organization_id,
     )
+    return save_evidence(
+        promise, user_id=user_id, version=version, request_key=request_key, description=description, photo=photo,
+    )
+
+
+def save_evidence(promise, *, user_id, version, request_key, description, photo):
+    booking = promise.booking
     photo = normalize_photo(photo) if photo is not None else None
     previous = promise.evidence.filter(request_key=request_key).first()
     if previous:
