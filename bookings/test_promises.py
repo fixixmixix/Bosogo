@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from .models import Booking, Cottage, Membership, Organization, Promise, Resource, ResourceReservation, TelegramNotice
 from .promises import Slot, cottage_resource, evaluate_booking_request, local_time
-from .services import BookingRejected, confirm_prepayment, reserve
+from .services import BookingRejected, confirm_prepayment, record_late_transfer, reserve, resolve_late_transfer
 
 
 class PromiseEngineTests(TransactionTestCase):
@@ -61,6 +61,27 @@ class PromiseEngineTests(TransactionTestCase):
     def owner_page(self, booking):
         self.client.force_login(self.owner)
         return self.client.get(reverse("owner_booking_promises", args=[booking.reference]))
+
+    def test_late_transfer_replacement_rechecks_and_keeps_add_on(self):
+        booking = self.hold(self.a)
+        Booking.objects.filter(pk=booking.pk).update(hold_expires_at=timezone.now() - timedelta(minutes=1))
+        record_late_transfer(self.owner.pk, booking.reference, amount=1000, reason="Оплата после резерва")
+        next_day = self.day + timedelta(days=1)
+        next_out = self.out + timedelta(days=1)
+        self.sauna.is_active = False
+        self.sauna.save(update_fields=["is_active"])
+        with self.assertRaises(BookingRejected):
+            resolve_late_transfer(self.owner.pk, booking.reference, check_in=next_day, check_out=next_out)
+        self.assertEqual(Booking.objects.count(), 1)
+
+        self.sauna.is_active = True
+        self.sauna.save(update_fields=["is_active"])
+        transfer = resolve_late_transfer(self.owner.pk, booking.reference, check_in=next_day, check_out=next_out)
+        replacement = transfer.replacement
+        slot = replacement.resource_reservations.get(resource=self.sauna)
+        self.assertEqual((replacement.guest_count, replacement.prepayment_amount), (4, 1000))
+        self.assertEqual((slot.start_at, slot.end_at, slot.status),
+                         (local_time(next_day, 19), local_time(next_day, 21), ResourceReservation.Status.CONFIRMED))
 
     def test_busy_service_rolls_back_entire_order_and_offers_a_real_alternative(self):
         self.hold(self.a)
@@ -177,11 +198,12 @@ class PromiseEngineTests(TransactionTestCase):
 
 class PromiseBackfillTests(TransactionTestCase):
     def test_existing_booking_and_block_survive_upgrade(self):
-        before = [("bookings", "0007_bookingpayment")]
-        after = [("bookings", "0009_backfill_cottage_resources")]
+        before = [("bookings", "0014_booking_deposit_movements")]
+        after = [("bookings", "0015_merge_promise_engine")]
+        MigrationExecutor(connection).migrate([("bookings", "0007_bookingpayment")])
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(after))
         executor = MigrationExecutor(connection)
         executor.migrate(before)
-        self.addCleanup(lambda: MigrationExecutor(connection).migrate(after))
         legacy = executor.loader.project_state(before).apps
         org = legacy.get_model("bookings", "Organization").objects.create(name="Legacy", slug="legacy")
         cottage = legacy.get_model("bookings", "Cottage").objects.create(
@@ -193,6 +215,9 @@ class PromiseBackfillTests(TransactionTestCase):
             guest_name="Legacy", guest_phone="+0000000000", request_key=uuid4(), total_price=100,
             prepayment_amount=25, hold_expires_at=timezone.now(), status="confirmed",
         )
+        legacy.get_model("bookings", "BookingDepositMovement").objects.create(
+            booking=booking, request_key=uuid4(), kind="received", amount=30,
+        )
         legacy.get_model("bookings", "CottageBlock").objects.create(
             cottage=cottage, reason="maintenance", check_in=start + timedelta(days=1),
             check_out=start + timedelta(days=2),
@@ -201,6 +226,7 @@ class PromiseBackfillTests(TransactionTestCase):
         current = Booking.objects.get(pk=booking.pk)
         self.assertEqual((current.prepayment_amount, current.total_price, current.reference),
                          (25, 100, booking.reference))
+        self.assertEqual(current.deposit_balance, 30)
         self.assertEqual(current.promises.count(), 2)
         self.assertEqual(ResourceReservation.objects.filter(
             resource__cottage_id=cottage.pk, status="confirmed",

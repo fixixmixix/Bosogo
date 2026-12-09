@@ -1,7 +1,8 @@
 from django import forms
 from django.core.validators import RegexValidator
+from django.utils import timezone
 
-from .models import Booking, BookingPayment, Cottage, CottageBlock, Resource
+from .models import Booking, BookingDepositMovement, BookingPayment, Cottage, CottageBlock, Organization, Resource
 from .promises import Slot
 
 class BookingForm(forms.Form):
@@ -80,6 +81,20 @@ class ResourceBookingForm(BookingForm):
         return data
 
 
+class StorefrontBookingForm(ResourceBookingForm):
+    source = forms.CharField(required=False, widget=forms.HiddenInput())
+
+    tagged_sources = (Booking.Source.INSTAGRAM, Booking.Source.WHATSAPP, Booking.Source.PARTNER)
+
+    @classmethod
+    def normalize_source(cls, value):
+        value = value.strip().lower()
+        return value if value in cls.tagged_sources else Booking.Source.STOREFRONT
+
+    def clean_source(self):
+        return self.normalize_source(self.cleaned_data["source"])
+
+
 class ManualBookingForm(ResourceBookingForm):
     cottage = forms.ModelChoiceField(queryset=Cottage.objects.none(), label="Домик")
     source = forms.ChoiceField(
@@ -88,6 +103,7 @@ class ManualBookingForm(ResourceBookingForm):
             (Booking.Source.PHONE, Booking.Source.PHONE.label),
             (Booking.Source.WHATSAPP, Booking.Source.WHATSAPP.label),
             (Booking.Source.INSTAGRAM, Booking.Source.INSTAGRAM.label),
+            (Booking.Source.PARTNER, Booking.Source.PARTNER.label),
             (Booking.Source.OTHER, Booking.Source.OTHER.label),
         ),
     )
@@ -130,6 +146,36 @@ class DateChangeForm(forms.Form):
     check_out = BookingForm.base_fields["check_out"]
 
 
+class CottageSettingsForm(forms.ModelForm):
+    class Meta:
+        model = Cottage
+        fields = ["weekday_price", "weekend_price", "is_published"]
+        labels = {
+            "weekday_price": "Воскресенье–четверг, сом за ночь",
+            "weekend_price": "Пятница и суббота, сом за ночь",
+            "is_published": "Открыть витрину для новых заявок",
+        }
+
+
+class CottageCreateForm(CottageSettingsForm):
+    organization = forms.ModelChoiceField(queryset=Organization.objects.none(), label="Организация")
+    request_key = forms.UUIDField(widget=forms.HiddenInput())
+
+    class Meta(CottageSettingsForm.Meta):
+        fields = ["organization", "name", "location", "description", "weekday_price", "weekend_price"]
+        labels = {
+            **CottageSettingsForm.Meta.labels,
+            "name": "Название объекта",
+            "location": "Местоположение",
+            "description": "Описание для гостей",
+        }
+        widgets = {"description": forms.Textarea(attrs={"rows": 4})}
+
+    def __init__(self, *args, organizations, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["organization"].queryset = organizations
+
+
 class CottageBlockForm(DateChangeForm):
     cottage = forms.ModelChoiceField(queryset=Cottage.objects.none(), label="Домик")
     reason = forms.ChoiceField(choices=CottageBlock.Reason.choices, label="Причина")
@@ -140,6 +186,49 @@ class CottageBlockForm(DateChangeForm):
         self.fields["cottage"].queryset = cottages.order_by("name", "pk")
         self.fields["check_in"].label = "Закрыть с"
         self.fields["check_out"].label = "Открыть с"
+
+
+class LateTransferForm(forms.Form):
+    amount = forms.IntegerField(label="Сумма перевода, сом", min_value=1, max_value=2**63 - 1)
+    reason = forms.CharField(label="Причина позднего зачисления", max_length=250)
+
+
+class ReportPeriodForm(forms.Form):
+    date_from = forms.DateField(
+        label="С даты", required=False, input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+    )
+    date_to = forms.DateField(
+        label="По дату включительно", required=False, input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+    )
+
+    def clean(self):
+        data = super().clean()
+        if self.errors:
+            return data
+        start, end = data["date_from"], data["date_to"]
+        if (start is None) != (end is None):
+            raise forms.ValidationError("Укажите обе даты периода.")
+        if start and (start > end or end > timezone.localdate()):
+            raise forms.ValidationError("Проверьте порядок дат. Конец периода — сегодня или раньше.")
+        return data
+
+
+class DepositMovementForm(forms.Form):
+    kind = forms.ChoiceField(label="Операция", choices=BookingDepositMovement.Kind.choices)
+    amount = forms.IntegerField(label="Сумма, сом", min_value=1, max_value=2**63 - 1)
+    note = forms.CharField(
+        label="Комментарий", required=False, max_length=250,
+        help_text="Для удержания укажите причину.",
+    )
+    request_key = forms.UUIDField(widget=forms.HiddenInput())
+
+    def clean(self):
+        data = super().clean()
+        if data.get("kind") == BookingDepositMovement.Kind.RETAINED and not data.get("note"):
+            self.add_error("note", "Укажите причину удержания.")
+        return data
 
 
 class BookingPaymentForm(forms.Form):

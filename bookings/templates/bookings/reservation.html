@@ -18,7 +18,7 @@
       <p class="hold-countdown" data-hold-ms="{{ hold_remaining_ms|unlocalize }}" hidden>
         <span>Осталось</span> <strong data-hold-time role="timer"></strong>
       </p>
-    {% elif booking.status == "hold" %}
+    {% elif booking.status == "hold" and booking.cottage.is_published %}
       <p class="intro">Вернитесь к форме, чтобы проверить доступность дат и создать новую заявку.</p>
     {% endif %}
     <dl class="receipt-details">
@@ -30,7 +30,9 @@
       {% endfor %}
     </dl>
     {% if booking.cottage.is_demo %}<p class="hint">Это тестовая заявка. Переводить деньги не нужно.</p>{% endif %}
-    <a class="button" href="{% url 'storefront' booking.cottage.slug %}">Вернуться к домику</a>
+    {% if booking.cottage.is_published %}
+      <a class="button" href="{% url 'storefront' booking.cottage.slug %}">Вернуться к домику</a>
+    {% endif %}
   </section>
 </main>
 {% endblock %}

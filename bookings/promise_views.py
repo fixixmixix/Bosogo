@@ -10,11 +10,11 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .dashboard import owner_memberships
+from .dashboard import owned_cottages, owner_memberships
 from .forms import ResourceSettingsForm
 from .models import Organization, Promise, Resource, ResourceReservation
 from .promises import Slot, active_slots, alternative_slots, local_time, schedule_maintenance
-from .services import BookingRejected, owner_bookings, owner_cottages
+from .services import BookingRejected, managed_bookings
 
 
 def resource_scope(user):
@@ -49,7 +49,7 @@ def resources(request):
         return redirect("owner_resource_edit", resource_id=resource.pk)
     return render(request, "bookings/owner_resources.html", {
         "resources": scope.select_related("organization").order_by("kind", "name", "pk"),
-        "missing_cottages": owner_cottages(request.user.pk).filter(resource__isnull=True),
+        "missing_cottages": owned_cottages(request.user).filter(resource__isnull=True),
         "form": form,
     }, status=400 if request.method == "POST" else 200)
 
@@ -62,7 +62,7 @@ def edit_resource(request, resource_id=None, cottage_id=None):
     scope = resource_scope(request.user)
     if cottage_id is not None:
         cottage = get_object_or_404(
-            owner_cottages(request.user.pk).select_for_update(of=("self",)), pk=cottage_id,
+            owned_cottages(request.user).select_for_update(of=("self",)), pk=cottage_id,
         )
         resource = scope.filter(cottage=cottage).first()
         if resource:
@@ -124,8 +124,9 @@ def reopen_resource_slot(request, resource_id, slot_id):
 @login_required
 @require_safe
 def booking_promises(request, reference):
-    resource_scope(request.user)
-    booking = get_object_or_404(owner_bookings(request.user.pk), reference=reference)
+    if not settings.BOSOGO_PROMISE_ENGINE_ENABLED:
+        raise Http404
+    booking = get_object_or_404(managed_bookings(request.user.pk), reference=reference)
     return render(request, "bookings/owner_promises.html", {
         "booking": booking,
         "now": timezone.now(),
@@ -151,7 +152,7 @@ def simulate(request):
         now = timezone.now()
         rows = list(active_slots(now).filter(
             resource=sauna, end_at__gt=now, start_at__lt=now + timedelta(days=7),
-            booking__in=owner_bookings(request.user.pk),
+            booking__cottage__in=owned_cottages(request.user),
         ).select_related("booking", "booking__cottage").order_by("start_at", "pk")[:50])
         promises = {}
         for promise in Promise.objects.filter(

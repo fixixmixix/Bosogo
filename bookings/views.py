@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_safe
 
-from .forms import ResourceBookingForm
+from .forms import StorefrontBookingForm
 from .models import Booking, Cottage, Resource, ResourceReservation
 from .services import BookingRejected, reserve
 
@@ -42,9 +42,12 @@ def storefront(request, slug):
             organization_id=cottage.organization_id, is_active=True,
             kind__in=(Resource.Kind.SAUNA, Resource.Kind.TRANSPORT),
         )
-    form = ResourceBookingForm(
+    form = StorefrontBookingForm(
         request.POST if request.method == "POST" else None,
-        initial={"request_key": uuid.uuid4()},
+        initial={
+            "request_key": uuid.uuid4(),
+            "source": StorefrontBookingForm.normalize_source(request.GET.get("utm_source", "")),
+        },
         label_suffix="",
         resources=resources,
     )

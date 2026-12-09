@@ -4,7 +4,7 @@ from django.conf import settings
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateTimeRangeField, RangeOperators
 from django.db import models
-from django.db.models import F, Func, Q, Sum
+from django.db.models import BigIntegerField, Case, F, Func, Q, Sum, When
 from django.utils import timezone
 
 
@@ -19,6 +19,7 @@ class Organization(models.Model):
 class Membership(models.Model):
     class Role(models.TextChoices):
         OWNER = "owner", "Владелец"
+        MANAGER = "manager", "Менеджер"
         CLEANER = "cleaner", "Смотритель"
 
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
@@ -63,6 +64,7 @@ class Booking(models.Model):
         PHONE = "phone", "Телефон"
         WHATSAPP = "whatsapp", "WhatsApp"
         INSTAGRAM = "instagram", "Instagram"
+        PARTNER = "partner", "Партнёр"
         OTHER = "other", "Другой источник"
 
     class Status(models.TextChoices):
@@ -79,6 +81,10 @@ class Booking(models.Model):
     guest_phone = models.CharField(max_length=25)
     guest_count = models.PositiveSmallIntegerField(null=True, blank=True)
     planned_cleaning_start = models.DateTimeField(null=True, blank=True)
+    guest_anonymized_at = models.DateTimeField(null=True, blank=True)
+    guest_anonymized_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
     check_in = models.DateField()
     check_out = models.DateField()
     total_price = models.PositiveBigIntegerField()
@@ -110,6 +116,20 @@ class Booking(models.Model):
         return self.status == self.Status.HOLD and self.hold_expires_at <= timezone.now()
 
     @property
+    def can_anonymize_guest(self):
+        if self.guest_anonymized_at or self.status not in (self.Status.CANCELLED, self.Status.COMPLETED):
+            return False
+        cleaning = getattr(self, "cleaning_task", None)
+        transfer = getattr(self, "late_transfer", None)
+        return (cleaning is None or cleaning.done_at is not None) and (
+            transfer is None or transfer.resolved_at is not None
+        ) and self.deposit_balance == 0
+
+    @property
+    def deposit_balance(self):
+        return self.deposit_movements.aggregate(balance=Sum(BookingDepositMovement.balance_delta(), default=0))["balance"]
+
+    @property
     def amount_paid(self):
         supplements = self.payments.aggregate(total=Sum("amount", default=0))["total"]
         return (self.prepayment_amount or 0) + supplements
@@ -137,6 +157,68 @@ class BookingPayment(models.Model):
             models.CheckConstraint(condition=Q(amount__gt=0), name="booking_payment_positive"),
             models.UniqueConstraint(fields=["booking", "request_key"], name="unique_booking_payment_request"),
         ]
+
+
+class BookingDepositMovement(models.Model):
+    class Kind(models.TextChoices):
+        RECEIVED = "received", "Получение"
+        REFUNDED = "refunded", "Возврат"
+        RETAINED = "retained", "Удержание"
+
+    booking = models.ForeignKey(Booking, on_delete=models.PROTECT, related_name="deposit_movements")
+    request_key = models.UUIDField(editable=False)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    amount = models.PositiveBigIntegerField()
+    note = models.CharField(max_length=250, blank=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="deposit_movement_positive"),
+            models.CheckConstraint(
+                condition=Q(kind__in=["received", "refunded", "retained"]), name="deposit_movement_kind",
+            ),
+            models.UniqueConstraint(fields=["booking", "request_key"], name="unique_deposit_movement_request"),
+        ]
+
+    @classmethod
+    def balance_delta(cls):
+        return Case(
+            When(kind=cls.Kind.RECEIVED, then=F("amount")),
+            default=-F("amount"),
+            output_field=BigIntegerField(),
+        )
+
+
+class LateTransfer(models.Model):
+    booking = models.OneToOneField(Booking, on_delete=models.PROTECT, related_name="late_transfer")
+    amount = models.PositiveBigIntegerField()
+    reason = models.CharField(max_length=250)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    replacement = models.OneToOneField(
+        Booking, null=True, blank=True, on_delete=models.PROTECT, related_name="applied_late_transfer",
+    )
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="late_transfer_positive"),
+            models.CheckConstraint(
+                condition=Q(replacement__isnull=True) | Q(resolved_at__isnull=False),
+                name="late_transfer_replacement_resolved",
+            ),
+        ]
+
+    @property
+    def refunded(self):
+        return self.resolved_at is not None and self.replacement_id is None
 
 
 class CottageBlock(models.Model):
@@ -314,12 +396,22 @@ class CleaningTask(models.Model):
     done_at = models.DateTimeField(null=True, blank=True)
 
 
+class CleaningIncident(models.Model):
+    task = models.ForeignKey(CleaningTask, on_delete=models.PROTECT, related_name="incidents")
+    cleaner = models.ForeignKey(Membership, null=True, on_delete=models.SET_NULL)
+    submission_key = models.UUIDField(unique=True, editable=False)
+    comment = models.CharField(max_length=500)
+    photo = models.BinaryField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class ProductEvent(models.Model):
     class Name(models.TextChoices):
         HOLD_CREATED = "hold_created", "Резервы с витрины"
         BOOKING_CONFIRMED = "booking_confirmed", "Подтверждённые брони"
         CHECKOUT_RECORDED = "checkout_recorded", "Оформленные выезды"
         CLEANING_COMPLETED = "cleaning_completed", "Завершённые уборки"
+        BOOKING_CANCELLED = "booking_cancelled", "Отмены"
 
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE)
     name = models.CharField(max_length=20, choices=Name.choices)
@@ -343,13 +435,30 @@ class TelegramNotice(models.Model):
         HOLD_CREATED = "hold", "Новая заявка"
         CLEANING_CREATED = "cleaning", "Новая уборка"
 
+    class DeliveryError(models.TextChoices):
+        API = "api", "Ошибка Telegram"
+        RATE_LIMIT = "rate_limit", "Ограничение частоты Telegram"
+        LEASE_EXPIRED = "lease_expired", "Попытка прервана"
+
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE)
     recipient = models.ForeignKey(Membership, on_delete=models.CASCADE)
     kind = models.CharField(max_length=10, choices=Kind.choices)
-    attempts = models.PositiveSmallIntegerField(default=0)
+    attempts = models.PositiveIntegerField(default=0)
+    cycle_start_attempts = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(default=timezone.now, null=True)
     next_attempt_at = models.DateTimeField(default=timezone.now)
+    last_attempt_at = models.DateTimeField(null=True)
+    last_error = models.CharField(max_length=20, choices=DeliveryError.choices, blank=True)
     sent_at = models.DateTimeField(null=True)
     failed_at = models.DateTimeField(null=True)
+    skipped_at = models.DateTimeField(null=True)
+
+    @property
+    def delivery_delay(self):
+        if self.created_at is None:
+            return None
+        end = self.sent_at or self.failed_at or self.skipped_at or timezone.now()
+        return max(0, int((end - self.created_at).total_seconds()))
 
     class Meta:
         constraints = [
