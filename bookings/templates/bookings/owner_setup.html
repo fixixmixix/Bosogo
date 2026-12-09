@@ -28,6 +28,7 @@
           </span>
           <span>
             <a class="nav-link" href="{% url 'owner_cottage_settings' cottage.pk %}">Тариф и публикация</a>
+            <a class="nav-link" href="{% url 'owner_cottage_cleaner_settings' cottage.pk %}">Назначить смотрителя</a>
             <a class="nav-link" href="{% url 'owner_cottage_weather' cottage.pk %}">Прогноз погоды</a>
             <a class="nav-link" href="{% url 'owner_add_booking' %}?cottage={{ cottage.pk }}">Внести бронь</a>
             <a class="nav-link" href="{% url 'owner_calendar_blocks' %}?cottage={{ cottage.pk }}">Закрыть даты</a>

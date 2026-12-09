@@ -275,6 +275,7 @@ class OwnerWorkflowTests(TestCase):
         booking.refresh_from_db()
         self.assertEqual(booking.guest_anonymized_at, timestamp)
 
+    @override_settings(TELEGRAM_BOT_USERNAME="pilot_test_bot")
     def test_new_owner_can_create_publish_and_share_first_cottage(self):
         organization = Organization.objects.create(name="First cottage", slug="first-cottage")
         user = get_user_model().objects.create_user(username="first-owner")
@@ -357,6 +358,45 @@ class OwnerWorkflowTests(TestCase):
         self.assertContains(completed_setup, "Первое подтверждение с витрины")
         self.assertContains(completed_setup, detail)
         self.assertNotContains(completed_setup, "Первая заявка ещё не подтверждена.")
+
+        assignment = reverse("owner_cottage_cleaner_settings", args=[cottage.pk])
+        self.assertContains(completed_setup, assignment)
+        self.assertEqual(self.client.post(assignment, {"cleaner": self.cleaner.pk}).status_code, 400)
+        pilot_cleaner = Membership.objects.create(
+            organization=organization, user=self.cleaner.user, role=Membership.Role.CLEANER,
+        )
+        self.assertRedirects(self.client.post(assignment, {"cleaner": pilot_cleaner.pk}), assignment)
+        invite = self.client.post(reverse("owner_telegram"), {"membership": pilot_cleaner.pk})
+        self.assertContains(invite, "https://t.me/pilot_test_bot?start=")
+        token = invite.context["token_link"].split("?start=", 1)[1]
+        self.assertEqual(link_chat(token, 500), organization.name)
+
+        departure = timezone.make_aware(datetime.combine(public_booking.check_out, time(13)))
+        with patch("django.utils.timezone.now", return_value=departure):
+            self.assertRedirects(self.client.post(self.action(public_booking, "checkout")), detail)
+            notice = claim_notice()
+        task = CleaningTask.objects.get(booking=public_booking)
+        self.assertEqual(task.cleaner, pilot_cleaner)
+        self.assertEqual(notice.kind, TelegramNotice.Kind.CLEANING_CREATED)
+        bot = Mock(send_message=AsyncMock())
+        with patch("django.utils.timezone.now", return_value=departure):
+            async_to_sync(send_notice)(bot, notice)
+            acknowledge_notice(notice)
+        args, kwargs = bot.send_message.await_args
+        self.assertEqual(args[0], 500)
+        callback = Mock(
+            data=kwargs["reply_markup"].inline_keyboard[0][0].callback_data,
+            answer=AsyncMock(), message=Mock(chat=Mock(id=500), edit_reply_markup=AsyncMock()),
+        )
+        self.assertRedirects(self.client.post(assignment, {"cleaner": ""}), assignment)
+        cottage.refresh_from_db()
+        self.assertIsNone(cottage.cleaner_id)
+        with patch("django.utils.timezone.now", return_value=departure):
+            async_to_sync(complete_task)(callback)
+        task.refresh_from_db()
+        self.assertEqual(task.cleaner, pilot_cleaner)
+        self.assertIsNotNone(task.done_at)
+        self.assertContains(self.client.get(detail), "Уборка завершена")
 
     def test_owner_can_edit_or_clear_instructions_without_changing_rates(self):
         url = reverse("owner_cottage_settings", args=[self.cottage.pk])

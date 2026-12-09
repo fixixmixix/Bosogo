@@ -1,0 +1,22 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Смотритель домика · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap receipt">
+  <a class="nav-link" href="{% url 'owner_setup' %}">← Настройка объектов</a>
+  <section class="booking-panel">
+    <h1>Смотритель домика</h1>
+    <p class="intro">{{ cottage.name }}</p>
+    {% for message in messages %}
+      <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
+    {% endfor %}
+    <form class="owner-form" method="post">
+      {% csrf_token %}
+      <div class="field">{{ form.cleaner.label_tag }}{{ form.cleaner }}{{ form.cleaner.errors }}</div>
+      <p class="hint">Выбор действует для следующих выездов. Уже созданные задачи сохраняют исполнителя.</p>
+      <button class="button" type="submit">Сохранить</button>
+    </form>
+    <p><a class="nav-link" href="{% url 'owner_telegram' %}">Подключить Telegram смотрителя</a></p>
+  </section>
+</main>
+{% endblock %}

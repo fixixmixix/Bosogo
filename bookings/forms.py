@@ -197,6 +197,24 @@ class CottageSettingsForm(forms.ModelForm):
         return self.cleaned_data["prepayment_instructions"]
 
 
+class CottageCleanerChoice(forms.ModelChoiceField):
+    def label_from_instance(self, member):
+        return member.user.get_username()
+
+
+class CottageCleanerForm(forms.Form):
+    cleaner = CottageCleanerChoice(
+        queryset=Membership.objects.none(), required=False, label="Смотритель", empty_label="Без смотрителя",
+    )
+
+    def __init__(self, *args, cottage, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial["cleaner"] = cottage.cleaner_id
+        self.fields["cleaner"].queryset = Membership.objects.filter(
+            organization_id=cottage.organization_id, role=Membership.Role.CLEANER, user__is_active=True,
+        ).select_related("user").order_by("user__username", "pk")
+
+
 class CottageWeatherForm(forms.ModelForm):
     class Meta:
         model = Cottage

@@ -31,6 +31,8 @@ urlpatterns = [
     path("owner/cottages/new/", dashboard.add_cottage, name="owner_add_cottage"),
     path("owner/cottages/prices/", bulk_pricing.bulk_pricing, name="owner_bulk_pricing"),
     path("owner/cottages/<int:cottage_id>/settings/", dashboard.cottage_settings, name="owner_cottage_settings"),
+    path("owner/cottages/<int:cottage_id>/cleaner/", dashboard.cottage_cleaner_settings,
+         name="owner_cottage_cleaner_settings"),
     path("owner/cottages/<int:cottage_id>/rates/history/", dashboard.cottage_rate_history,
          name="owner_cottage_rate_history"),
     path("owner/cottages/<int:cottage_id>/calendar-feed/", calendar_feeds.cottage_feed_settings,

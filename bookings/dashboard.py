@@ -22,8 +22,8 @@ from .exports import (
     payment_rows, report_rows,
 )
 from .forms import (
-    BookingPaymentForm, BookingRefundForm, CottageBlockForm, CottageCreateForm, CottageSettingsForm, CottageWeatherForm, DateChangeForm,
-    DepositMovementForm, LateTransferForm,
+    BookingPaymentForm, BookingRefundForm, CottageBlockForm, CottageCleanerForm, CottageCreateForm,
+    CottageSettingsForm, CottageWeatherForm, DateChangeForm, DepositMovementForm, LateTransferForm,
     ManualBookingForm, ReportPeriodForm, StorefrontBookingForm,
 )
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
@@ -299,6 +299,41 @@ def cottage_rate_history(request, cottage_id):
     changes = cottage.rate_changes.select_related("actor").order_by("-created_at", "-pk")
     page = Paginator(changes, 20).get_page(request.GET.get("page"))
     return render(request, "bookings/owner_cottage_rate_history.html", {"cottage": cottage, "page": page})
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def cottage_cleaner_settings(request, cottage_id):
+    if not 0 < cottage_id <= 2**63 - 1:
+        raise Http404
+    cottages = owned_cottages(request.user)
+    status = 200
+    if request.method == "POST":
+        with transaction.atomic():
+            cottage = get_object_or_404(cottages.select_for_update(of=("self",)), pk=cottage_id)
+            get_object_or_404(
+                owner_memberships(request.user).select_for_update(of=("self",)),
+                organization_id=cottage.organization_id,
+            )
+            form = CottageCleanerForm(request.POST, cottage=cottage, label_suffix="")
+            status = 400
+            if form.is_valid():
+                cleaner = form.cleaned_data["cleaner"]
+                candidates = form.fields["cleaner"].queryset
+                if cleaner and not candidates.select_for_update(of=("self",)).filter(pk=cleaner.pk).exists():
+                    form.add_error("cleaner", "Этот смотритель больше недоступен.")
+                    status = 409
+                else:
+                    if cottage.cleaner_id != (cleaner.pk if cleaner else None):
+                        cottage.cleaner = cleaner
+                        cottage.save(update_fields=["cleaner"])
+                    messages.success(request, "Смотритель для следующих выездов сохранён.")
+                    return redirect("owner_cottage_cleaner_settings", cottage_id=cottage.pk)
+    else:
+        cottage = get_object_or_404(cottages, pk=cottage_id)
+        form = CottageCleanerForm(cottage=cottage, label_suffix="")
+    return render(request, "bookings/owner_cottage_cleaner.html", {"cottage": cottage, "form": form}, status=status)
 
 
 @never_cache
