@@ -1,5 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from io import StringIO
+from os import environ
 from threading import Barrier
 from unittest.mock import AsyncMock, Mock, patch
 from urllib.parse import urlsplit
@@ -10,7 +12,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db import IntegrityError, connection, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
-from django.test import Client, TransactionTestCase
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -886,6 +888,83 @@ class PromiseEngineTests(TransactionTestCase):
             self.sauna.pk, closure.pk,
         ])).status_code, 302)
         self.hold(self.a)
+
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class DemoJourneyTests(TestCase):
+    def test_demo_outage_from_simulation_to_guest_passport(self):
+        password = "test-fixture-owner-2026"
+        output = StringIO()
+        with patch.dict(environ, {"BOSOGO_DEMO_OWNER_PASSWORD": password}):
+            call_command("seed_demo", stdout=output)
+        for _ in range(2):
+            call_command("seed_bosogo_demo", stdout=output)
+        sauna = Resource.objects.get(name="Демо-баня S1", organization__slug="bosogo-demo")
+        backup = Resource.objects.get(name="Демо-баня S2", organization__slug="bosogo-demo")
+        booking, neighbor = list(Booking.objects.filter(guest_name__in=["DEMO-21", "DEMO-22"]).order_by("guest_name"))
+        initial_money = (booking.total_price, booking.amount_paid)
+        self.assertEqual(initial_money[1], 1000)
+        original = booking.resource_reservations.get(resource=sauna)
+        adjacent = neighbor.resource_reservations.get(resource=sauna)
+        self.assertEqual(original.end_at, adjacent.start_at)
+
+        owner = Client(enforce_csrf_checks=True)
+        login_url = reverse("owner_login")
+        self.assertEqual(owner.get(login_url).status_code, 200)
+        self.assertRedirects(owner.post(login_url, {
+            "username": "bosogo-owner", "password": password,
+            "csrfmiddlewaretoken": owner.cookies["csrftoken"].value,
+        }), reverse("owner_home"))
+
+        def owner_post(url, **fields):
+            return owner.post(url, {**fields, "csrfmiddlewaretoken": owner.cookies["csrftoken"].value})
+
+        simulation_url = reverse("owner_simulation")
+        self.assertEqual(owner.get(simulation_url).status_code, 200)
+        simulation = owner_post(simulation_url, sauna=sauna.pk)
+        self.assertEqual([hit[0].pk for hit in simulation.context["hits"]], [booking.pk, neighbor.pk])
+        self.assertContains(simulation, backup.name)
+        self.assertFalse(Incident.objects.exists())
+        self.assertEqual(original.status, ResourceReservation.Status.CONFIRMED)
+
+        incidents_url = reverse("owner_incidents")
+        request_key = owner.get(incidents_url).context["form"].initial["request_key"]
+        report = owner_post(incidents_url, resource=sauna.pk, request_key=request_key, description="Сбой для демо")
+        incident = Incident.objects.get(resource=sauna)
+        self.assertRedirects(report, reverse("owner_incident", args=[incident.pk]))
+        recovery_url = reverse("owner_recover_incident", args=[incident.pk, original.pk])
+        proposed, token = owner.get(recovery_url).context["options"][0]
+        self.assertEqual((proposed.resource, proposed.start_at), (backup, original.start_at))
+        self.assertRedirects(owner_post(recovery_url, action="propose", choice=token), recovery_url)
+
+        passport_url = urlsplit(owner.get(recovery_url).context["passport_url"]).path
+        guest = Client(enforce_csrf_checks=True)
+        passport = guest.get(passport_url)
+        self.assertContains(passport, "Согласиться на этот слот")
+        self.assertContains(passport, "Текущие условия · версия 1")
+        offer = passport.context["offers"].get()
+        self.assertEqual(guest.post(passport_url, {
+            "offer_id": offer.pk, "csrfmiddlewaretoken": guest.cookies["csrftoken"].value,
+        }).status_code, 303)
+        self.assertFalse(IncidentRecovery.objects.exists())
+        attention = owner.get(reverse("owner_attention"), {"demo": "1"})
+        self.assertContains(attention, recovery_url)
+        self.assertRedirects(
+            owner_post(recovery_url, action="apply_offer", offer_id=offer.pk),
+            reverse("owner_incident", args=[incident.pk]),
+        )
+
+        final_passport = guest.get(passport_url)
+        self.assertContains(final_passport, "Текущие условия · версия 2")
+        self.assertContains(final_passport, "Предыдущие условия")
+        self.assertEqual(final_passport.context["services"][0]["name"], backup.name)
+        self.assertEqual(final_passport.context["history"][0][1][0]["name"], sauna.name)
+        booking.refresh_from_db()
+        adjacent.refresh_from_db()
+        self.assertEqual((booking.total_price, booking.amount_paid), initial_money)
+        self.assertEqual(adjacent.status, ResourceReservation.Status.CONFIRMED)
+        reliability = owner.get(reverse("owner_statistics"), {"demo": "1"}).context["reliability"]
+        self.assertEqual(dict(reliability["incident_metrics"])["Применено замен услуг"], 1)
 
 
 class PromiseBackfillTests(TransactionTestCase):

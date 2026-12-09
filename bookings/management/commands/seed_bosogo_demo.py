@@ -52,7 +52,7 @@ class Command(BaseCommand):
             create_manual_booking(
                 owner.user_id, cottage, check_in=day, check_out=day + timedelta(days=1),
                 guest_name=label, guest_phone="+0000000000", request_key=key,
-                source=Booking.Source.OTHER, guest_count=6,
+                source=Booking.Source.OTHER, guest_count=6, prepayment_amount=1000,
                 services=(Slot(saunas[0], local_time(day, hour), local_time(day, hour + 2)),),
             )
         self.stdout.write("BosoGo 4.0 demo ready. Simulate failure of Демо-баня S1 in the owner dashboard.")
