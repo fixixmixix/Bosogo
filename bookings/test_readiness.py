@@ -19,7 +19,7 @@ from .models import (
 from .operations import cleaning_plans, upcoming_cleaning_tasks
 from .promises import local_time
 from .readiness import EVIDENCE_TTL, PHOTO_RETENTION
-from .telegram import list_tasks
+from .telegram import list_tasks, staff_ready
 
 
 class ReadinessTests(TestCase):
@@ -75,6 +75,63 @@ class ReadinessTests(TestCase):
         return self.client.post(self.check, {
             "action": "record", "version": self.promise.version, "request_key": uuid4(), "checked": "on", **overrides,
         })
+
+    def test_staff_ready_reuses_private_evidence_and_checks_assignment(self):
+        self.cottage.cleaner = self.cleaner
+        self.cottage.save(update_fields=["cleaner"])
+        answer = AsyncMock()
+        message = Mock(chat=Mock(id=500), message_id=201, answer=answer, photo=[])
+        bot = Mock(download=AsyncMock())
+        args = f"{self.promise.pk} {self.promise.version}"
+        async_to_sync(staff_ready)(message, Mock(args=None), bot)
+        self.assertIn(f"/ready {args}", answer.await_args.args[0])
+
+        message.chat.id = 501
+        async_to_sync(staff_ready)(message, Mock(args=args), bot)
+        self.assertFalse(Evidence.objects.exists())
+        bot.download.assert_not_awaited()
+        message.chat.id = 500
+
+        async_to_sync(staff_ready)(message, Mock(args=args), bot)
+        async_to_sync(staff_ready)(message, Mock(args=args), bot)
+        self.assertEqual(Evidence.objects.filter(promise=self.promise).count(), 1)
+        basic = Evidence.objects.get(promise=self.promise)
+        self.assertEqual(basic.created_by, self.cleaner.user)
+        self.assertEqual(basic.kind, Evidence.Kind.CHECKBOX)
+
+        self.assertRedirects(self.client.post(self.check, {
+            "action": "policy", "version": self.promise.version, "policy": Promise.Verification.PHOTO,
+        }), self.check)
+        self.promise.refresh_from_db()
+        message.message_id = 202
+        async_to_sync(staff_ready)(message, Mock(args=args), bot)
+        self.assertIn("изменилась", answer.await_args.args[0])
+        locked_args = f"{self.promise.pk} {self.promise.version}"
+        async_to_sync(staff_ready)(message, Mock(args=locked_args), bot)
+        self.assertIn("фото JPEG", answer.await_args.args[0])
+
+        async def download(size, *, destination, timeout):
+            destination.write(self.photo())
+
+        bot.download.side_effect = download
+        message.photo = [Mock(file_size=100)]
+        async_to_sync(staff_ready)(message, Mock(args=locked_args), bot)
+        proof = Evidence.objects.get(promise=self.promise, kind=Evidence.Kind.PHOTO)
+        self.assertEqual(proof.created_by, self.cleaner.user)
+        self.assertIsNotNone(proof.photo)
+        self.assertContains(self.client.get(self.check), self.cleaner.user.username)
+        url = reverse("owner_evidence_photo", args=[self.booking.reference, proof.pk])
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.client.force_login(self.cleaner.user)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        self.cleaner.telegram_chat_id = None
+        self.cleaner.save(update_fields=["telegram_chat_id"])
+        message.message_id = 203
+        bot.download.reset_mock()
+        async_to_sync(staff_ready)(message, Mock(args=locked_args), bot)
+        bot.download.assert_not_awaited()
+        self.assertEqual(Evidence.objects.filter(promise=self.promise).count(), 2)
 
     def test_photo_policy_requires_valid_photo_and_scopes_access_and_retention(self):
         result = self.client.post(self.check, {

@@ -9,6 +9,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from asgiref.sync import sync_to_async
+from django.conf import settings
 from django.utils import timezone
 
 from .incidents import (
@@ -18,14 +19,15 @@ from .incidents import (
     active_task_for_chat,
     record_incident,
 )
-from .models import CleaningTask, Incident, Membership, TelegramNotice
+from .models import Booking, CleaningTask, Cottage, Incident, Membership, Promise, Resource, TelegramNotice
 from .notifications import (
     acknowledge_notice, claim_notice, claimed_notice, current_notices, link_chat, retry_notice,
 )
 from .promises import LOCAL
-from .resource_incidents import impacted_bookings
+from .readiness import record_staff_evidence, staff_check_promises, upcoming_staff_checks
+from .resource_incidents import impacted_bookings, report_staff_outage, staff_outage_resources
 from .operations import cleaning_plans, cleaning_tasks_for_chat, upcoming_cleaning_tasks
-from .services import finish_cleaning_in_telegram, start_cleaning_in_telegram
+from .services import BookingRejected, finish_cleaning_in_telegram, start_cleaning_in_telegram
 
 
 logger = logging.getLogger(__name__)
@@ -33,6 +35,8 @@ router = Router()
 router.message.filter(F.chat.type == ChatType.PRIVATE)
 router.callback_query.filter(F.message.chat.type == ChatType.PRIVATE)
 TASKS_PER_PAGE = 8
+OUTAGE_RESOURCES_PER_PAGE = 10
+READY_CHECKS_PER_PAGE = 8
 
 
 @router.message(CommandStart())
@@ -151,6 +155,76 @@ async def complete_task(callback: CallbackQuery):
     await remove_buttons(callback, callback.data, f"clean-start:{task_id}")
 
 
+async def download_staff_photo(bot, photos):
+    size = next(
+        (item for item in reversed(photos) if item.file_size is None or item.file_size <= MAX_PHOTO_BYTES),
+        None,
+    )
+    if size is None:
+        raise InvalidIncidentPhoto("Отправьте фото размером до 2 МБ.")
+    try:
+        with IncidentPhotoBuffer() as photo:
+            await bot.download(size, destination=photo, timeout=15)
+            return photo.getvalue()
+    except (TelegramAPIError, TimeoutError) as error:
+        raise InvalidIncidentPhoto("Не удалось загрузить фото. Попробуйте отправить его ещё раз.") from error
+
+
+@router.message(Command("ready"))
+async def staff_ready(message: Message, command: CommandObject, bot: Bot):
+    if not settings.BOSOGO_PROMISE_ENGINE_ENABLED:
+        await message.answer("Проверки готовности пока недоступны.")
+        return
+    arguments = (command.args or "").strip()
+    page = re.fullmatch(r"page ([1-9][0-9]{0,3})", arguments)
+    if not arguments or page:
+        number = int(page[1]) if page else 1
+        offset = (number - 1) * READY_CHECKS_PER_PAGE
+        checks = [
+            promise async for promise in upcoming_staff_checks(message.chat.id, timezone.now())
+            .select_related("booking__cottage").order_by("due_at", "pk")[offset:offset + READY_CHECKS_PER_PAGE + 1]
+        ]
+        if not checks:
+            await message.answer("На этой странице нет проверок." if offset else "У вас нет доступных проверок.")
+            return
+        lines = ["Проверки готовности · время по Бишкеку"]
+        for promise in checks[:READY_CHECKS_PER_PAGE]:
+            action = f"/ready {promise.pk} {promise.version}"
+            label = "подпись к фото" if promise.verification_policy == Promise.Verification.PHOTO else "команда"
+            due = promise.due_at.astimezone(LOCAL)
+            lines.append(f"{promise.booking.cottage.name} · {promise.title} · до {due:%d.%m %H:%M}\n{label}: {action}")
+        if len(checks) > READY_CHECKS_PER_PAGE:
+            lines.append(f"Следующая страница: /ready page {number + 1}")
+        await message.answer("\n\n".join(lines))
+        return
+
+    match = re.fullmatch(r"([1-9][0-9]{0,18})\s+([1-9][0-9]{0,9})(?:\s+(.+))?", arguments, re.DOTALL)
+    if not match or int(match[1]) > 2**63 - 1 or len(match[3] or "") > 500:
+        await message.answer("Откройте /ready и отправьте команду из списка. Комментарий — до 500 символов.")
+        return
+    promise_id, version = int(match[1]), int(match[2])
+    policy = await staff_check_promises(message.chat.id).filter(pk=promise_id, version=version).values_list(
+        "verification_policy", flat=True,
+    ).afirst()
+    if policy is None:
+        await message.answer("Проверка недоступна или изменилась. Откройте /ready заново.")
+        return
+    if policy == Promise.Verification.PHOTO and not message.photo:
+        await message.answer("Отправьте фото JPEG с этой командой в подписи.")
+        return
+    try:
+        photo = await download_staff_photo(bot, message.photo) if message.photo else None
+        await sync_to_async(record_staff_evidence)(
+            promise_id, message.chat.id, message.message_id, version=version, description=match[3] or "", photo=photo,
+        )
+    except (Booking.DoesNotExist, Cottage.DoesNotExist, Membership.DoesNotExist, Promise.DoesNotExist):
+        await message.answer("Проверка недоступна или изменилась. Откройте /ready заново.")
+    except (BookingRejected, InvalidIncidentPhoto) as error:
+        await message.answer(str(error))
+    else:
+        await message.answer("Проверка готовности записана в кабинете.")
+
+
 @router.message(F.photo)
 async def report_incident(message: Message, bot: Bot):
     match = re.fullmatch(r"#([1-9][0-9]{0,18})\s+(.+)", (message.caption or "").strip(), re.DOTALL)
@@ -161,28 +235,54 @@ async def report_incident(message: Message, bot: Bot):
     if task_id > 2**63 - 1 or not await active_task_for_chat(task_id, message.chat.id).aexists():
         await message.answer("Открытая задача с этим номером недоступна.")
         return
-    size = next(
-        (item for item in reversed(message.photo)
-         if item.file_size is None or item.file_size <= MAX_PHOTO_BYTES),
-        None,
-    )
-    if size is None:
-        await message.answer("Отправьте фото размером до 2 МБ.")
-        return
     try:
-        with IncidentPhotoBuffer() as photo:
-            await bot.download(size, destination=photo, timeout=15)
-            await sync_to_async(record_incident)(
-                task_id, message.chat.id, message.message_id, match[2], photo.getvalue(),
-            )
+        photo = await download_staff_photo(bot, message.photo)
+        await sync_to_async(record_incident)(
+            task_id, message.chat.id, message.message_id, match[2], photo,
+        )
     except (CleaningTask.DoesNotExist, Membership.DoesNotExist):
         await message.answer("Открытая задача с этим номером недоступна.")
     except InvalidIncidentPhoto as error:
         await message.answer(str(error))
-    except TelegramAPIError:
-        await message.answer("Не удалось загрузить фото. Попробуйте отправить его ещё раз.")
     else:
         await message.answer("Инцидент сохранён в карточке брони.")
+
+
+@router.message(Command("outage"))
+async def staff_outage(message: Message, command: CommandObject):
+    arguments = (command.args or "").strip()
+    page = re.fullmatch(r"page ([1-9][0-9]{0,3})", arguments)
+    if not arguments or page:
+        number = int(page[1]) if page else 1
+        offset = (number - 1) * OUTAGE_RESOURCES_PER_PAGE
+        resources = [
+            row async for row in staff_outage_resources(message.chat.id)
+            .order_by("name", "pk").values_list("pk", "name")[offset:offset + OUTAGE_RESOURCES_PER_PAGE + 1]
+        ]
+        if not resources:
+            await message.answer("На этой странице нет ресурсов." if offset else "У вас нет ресурсов для отчёта о сбое.")
+            return
+        lines = ["Отправьте /outage НОМЕР описание сбоя."]
+        lines.extend(f"#{resource_id} {name}" for resource_id, name in resources[:OUTAGE_RESOURCES_PER_PAGE])
+        if len(resources) > OUTAGE_RESOURCES_PER_PAGE:
+            lines.append(f"Следующая страница: /outage page {number + 1}")
+        await message.answer("\n".join(lines))
+        return
+
+    match = re.fullmatch(r"([1-9][0-9]{0,18})\s+(.+)", arguments, re.DOTALL)
+    if not match or int(match[1]) > 2**63 - 1:
+        await message.answer("Укажите номер ресурса и описание. Команда /outage покажет доступные ресурсы.")
+        return
+    try:
+        incident = await sync_to_async(report_staff_outage)(
+            int(match[1]), message.chat.id, message.message_id, match[2],
+        )
+    except (Cottage.DoesNotExist, Resource.DoesNotExist, Membership.DoesNotExist):
+        await message.answer("Ресурс недоступен.")
+    except BookingRejected as error:
+        await message.answer(str(error))
+    else:
+        await message.answer(f"Сбой №{incident.pk} зарегистрирован. Он появится у владельца в разделе «Инциденты».")
 
 
 @router.callback_query(F.data.regexp(r"^outage:[0-9]{1,19}\Z"))

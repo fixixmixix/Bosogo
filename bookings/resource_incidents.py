@@ -1,13 +1,17 @@
 from collections import defaultdict
+from uuid import NAMESPACE_URL, uuid5
 
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
-from .models import Booking, Incident, IncidentImpact, Membership, Promise, ResourceReservation
+from .models import (
+    Booking, Cottage, Incident, IncidentImpact, IncidentRecovery, Membership, Promise, Resource,
+    ResourceReservation,
+)
 from .notifications import enqueue_incident_notice
-from .promises import active_slots
-from .services import BookingRejected
+from .promises import Slot, active_slots, alternative_slots, local_time, overlap, resource_outages, within_weekly_hours
+from .services import BookingRejected, lock_managed_booking
 
 
 def owner_incidents(user_id):
@@ -29,9 +33,146 @@ def impacted_bookings(incident):
     return Booking.objects.filter(pk__in=incident.impacts.values("reservation__booking_id"))
 
 
+RECOVERABLE_SERVICES = {Resource.Kind.SAUNA: Promise.Kind.SAUNA, Resource.Kind.TRANSPORT: Promise.Kind.TRANSFER}
+
+
+def outage_replacements(incident, original, now):
+    if original.resource.kind not in RECOVERABLE_SERVICES or original.end_at <= now:
+        return ()
+    if original.booking.status != Booking.Status.CONFIRMED or not active_impacts(
+        incident.impacts.filter(reservation=original),
+    ).exists():
+        return ()
+    booking = original.booking
+    return alternative_slots(
+        Slot(original.resource, original.start_at, original.end_at),
+        local_time(booking.check_in, 14), local_time(booking.check_out, 12),
+        booking.guest_count, now, failed_resource_id=incident.resource_id,
+    )
+
+
+@transaction.atomic
+def apply_outage_replacement(user_id, incident_id, original_id, *, resource_id, start, end, consent_note):
+    incident = owner_incidents(user_id).get(pk=incident_id)
+    original = ResourceReservation.objects.select_related("booking").get(
+        pk=original_id, pk__in=incident.impacts.values("reservation_id"),
+        booking__cottage__organization_id=incident.resource.organization_id,
+    )
+    cottage, booking = lock_managed_booking(user_id, original.booking.reference)
+    Membership.objects.select_for_update(of=("self",)).get(
+        organization_id=cottage.organization_id, user_id=user_id, role=Membership.Role.OWNER, user__is_active=True,
+    )
+    resources = {
+        resource.pk: resource for resource in Resource.objects.select_for_update().filter(
+            pk__in=[original.resource_id, resource_id], organization_id=cottage.organization_id,
+        ).order_by("pk")
+    }
+    if original.resource_id not in resources or resource_id not in resources or original.resource_id == resource_id:
+        raise BookingRejected("Выберите другой ресурс этой организации.")
+    original = booking.resource_reservations.select_for_update().get(pk=original_id)
+    incident = owner_incidents(user_id).get(pk=incident_id, resource_id=original.resource_id)
+    consent_note = consent_note.strip()
+    if not 1 <= len(consent_note) <= 300:
+        raise BookingRejected("Запишите, когда и как гость согласился на замену.")
+    previous = IncidentRecovery.objects.filter(original=original).select_related("replacement").first()
+    if previous:
+        if (previous.incident_id, previous.replacement.resource_id, previous.replacement.start_at,
+                previous.replacement.end_at, previous.consent_note) == (
+            incident.pk, resource_id, start, end, consent_note,
+        ):
+            return previous
+        raise BookingRejected("Этот слот уже заменён. Откройте историю инцидента.")
+    now = timezone.now()
+    failed = resources[original.resource_id]
+    target = resources[resource_id]
+    if (booking.status != Booking.Status.CONFIRMED or original.status != ResourceReservation.Status.CONFIRMED
+            or original.end_at <= now or not active_impacts(incident.impacts.filter(reservation=original)).exists()):
+        raise BookingRejected("Этот слот больше недоступен для восстановления.")
+    if (failed.kind not in RECOVERABLE_SERVICES or target.kind != failed.kind or not target.is_active
+            or timezone.is_naive(start) or timezone.is_naive(end)
+            or start < max(now, local_time(booking.check_in, 14)) or end > local_time(booking.check_out, 12)
+            or end <= start or end - start != original.end_at - original.start_at):
+        raise BookingRejected("Вариант замены больше не подходит. Обновите список.")
+    if (booking.guest_count is not None and target.guest_capacity is not None
+            and booking.guest_count > target.guest_capacity):
+        raise BookingRejected("У заменяющего ресурса недостаточная вместимость.")
+    if (not within_weekly_hours(target.weekly_hours, start, end)
+            or resource_outages(target.pk, start, end).exists()
+            or overlap(Slot(target, start, end), now)):
+        raise BookingRejected("Выбранный слот больше недоступен. Обновите список.")
+
+    promise = booking.promises.select_for_update(no_key=True).get(
+        kind=RECOVERABLE_SERVICES[failed.kind], resources=failed,
+    )
+    if promise.state in (Promise.State.FULFILLED, Promise.State.WAIVED):
+        raise BookingRejected("Услуга уже закрыта. Изменение слота недоступно.")
+    replacement = booking.resource_reservations.create(
+        resource=target, actor_id=user_id, start_at=start, end_at=end,
+        status=ResourceReservation.Status.CONFIRMED, source=ResourceReservation.Source.BOOKING,
+    )
+    original.status = ResourceReservation.Status.CANCELLED
+    original.save(update_fields=["status"])
+    promise.resources.remove(failed)
+    promise.resources.add(target)
+    promise.due_at = start
+    promise.version += 1
+    promise.state = Promise.State.PLANNED
+    promise.verified_by = promise.verified_at = promise.verification_valid_until = None
+    promise.save(update_fields=[
+        "due_at", "version", "state", "verified_by", "verified_at", "verification_valid_until", "updated_at",
+    ])
+    return IncidentRecovery.objects.create(
+        incident=incident, original=original, replacement=replacement, consent_note=consent_note, applied_by_id=user_id,
+    )
+
+
+def staff_outage_resources(chat_id):
+    return Resource.objects.filter(is_active=True).filter(
+        Q(
+            cottage__cleaner__telegram_chat_id=chat_id,
+            cottage__cleaner__role=Membership.Role.CLEANER,
+            cottage__cleaner__user__is_active=True,
+            cottage__cleaner__organization_id=F("organization_id"),
+            cottage__organization_id=F("organization_id"),
+        ) | Q(
+            staff_member__telegram_chat_id=chat_id,
+            staff_member__role=Membership.Role.CLEANER,
+            staff_member__user__is_active=True,
+            staff_member__organization_id=F("organization_id"),
+        )
+    )
+
+
+@transaction.atomic
+def report_staff_outage(resource_id, chat_id, message_id, description):
+    resources = staff_outage_resources(chat_id)
+    cottage_id = resources.values_list("cottage_id", flat=True).get(pk=resource_id)
+    if cottage_id is not None:
+        cottage = Cottage.objects.select_for_update().get(pk=cottage_id)
+    resource = resources.select_for_update(of=("self",)).get(pk=resource_id, cottage_id=cottage_id)
+    member_id = cottage.cleaner_id if cottage_id is not None else resource.staff_member_id
+    member = Membership.objects.select_for_update(of=("self",)).get(
+        pk=member_id, telegram_chat_id=chat_id, role=Membership.Role.CLEANER,
+        organization_id=resource.organization_id, user__is_active=True,
+    )
+    return record_outage(
+        resource, actor_id=member.user_id, description=description, expected_end=None,
+        request_key=uuid5(NAMESPACE_URL, f"bosogo:staff-outage:{chat_id}:{message_id}"),
+    )
+
+
 @transaction.atomic
 def report_outage(resources, resource_id, *, actor_id, request_key, description, expected_end):
-    resource = resources.select_for_update().get(pk=resource_id)
+    resource = resources.select_for_update(of=("self",)).get(pk=resource_id)
+    return record_outage(
+        resource, actor_id=actor_id, request_key=request_key, description=description, expected_end=expected_end,
+    )
+
+
+def record_outage(resource, *, actor_id, request_key, description, expected_end):
+    description = description.strip()
+    if not 1 <= len(description) <= 500:
+        raise BookingRejected("Добавьте описание сбоя до 500 символов.")
     previous = resource.outages.filter(request_key=request_key).first()
     if previous:
         if (previous.description, previous.expected_end) != (description, expected_end):
