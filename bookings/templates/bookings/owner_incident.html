@@ -1,0 +1,45 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Инцидент · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <a class="nav-link" href="{% url 'owner_incidents' %}">← Все инциденты</a>
+  <h1>{{ incident.resource.name }}</h1>
+  <section class="booking-panel">
+    <p>{{ incident.description }}</p>
+    <p>Открыт {{ incident.reported_at|date:"j E H:i" }} · {{ incident.reported_by.get_username|default:"Пользователь удалён" }}</p>
+    {% if incident.resolved_at %}
+      <p>Устранён {{ incident.resolved_at|date:"j E H:i" }} · {{ incident.resolved_by.get_username|default:"Пользователь удалён" }}</p>
+    {% elif incident.expected_end %}
+      <p>Ресурс закрыт до {{ incident.expected_end|date:"j E H:i" }} по Бишкеку.</p>
+    {% else %}
+      <p>Ресурс закрыт до устранения инцидента.</p>
+    {% endif %}
+    {% if not incident.resolved_at %}
+      <form method="post" action="{% url 'owner_resolve_incident' incident.pk %}">
+        {% csrf_token %}
+        <button class="button" type="submit">Отметить сбой устранённым</button>
+      </form>
+    {% endif %}
+  </section>
+  <section class="owner-form">
+    <h2>Затронутые брони и обещания</h2>
+    {% if page %}
+      <ul class="booking-list">
+        {% for impact in page %}
+          <li class="member-row">
+            <a class="nav-link" href="{% url 'owner_booking_promises' impact.reservation.booking.reference %}">
+              {{ impact.reservation.booking.cottage.name }} · {{ impact.reservation.booking.check_in|date:"j E" }}
+            </a>
+            <span>{{ impact.promise.title|default:"Ресурсный слот" }}</span>
+            <span>{{ impact.reservation.booking.get_status_display }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+      {% include "bookings/incident_pages.html" %}
+    {% else %}
+      <p>На момент регистрации сбоя затронутых броней не было.</p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

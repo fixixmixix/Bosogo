@@ -2,7 +2,8 @@ from django import forms
 from django.core.validators import RegexValidator
 from django.utils import timezone
 
-from .models import Booking, BookingDepositMovement, BookingPayment, Cottage, CottageBlock, Organization
+from .models import Booking, BookingDepositMovement, BookingPayment, Cottage, CottageBlock, Membership, Organization, Resource
+from .promises import Slot
 
 class BookingForm(forms.Form):
     check_in = forms.DateField(
@@ -49,7 +50,58 @@ class BookingForm(forms.Form):
         return data
 
 
-class StorefrontBookingForm(BookingForm):
+class ServiceResourceField(forms.ModelChoiceField):
+    def label_from_instance(self, resource):
+        return f"{resource.get_kind_display()} · {resource.name}"
+
+
+class ResourceBookingForm(BookingForm):
+    guest_count = forms.IntegerField(label="Число гостей", min_value=1, max_value=32767, required=False)
+    SERVICE_FIELDS = (
+        ("service", ("Дополнительная услуга", "Начало услуги", "Конец услуги")),
+        ("second_service", ("Вторая услуга", "Начало второй услуги", "Конец второй услуги")),
+    )
+
+    def __init__(self, *args, resources=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if resources is None:
+            self.fields.pop("guest_count")
+            resources = Resource.objects.none()
+        kinds = set(resources.order_by().values_list("kind", flat=True).distinct())
+        for index, (prefix, labels) in enumerate(self.SERVICE_FIELDS):
+            submitted = self.is_bound and any(
+                self.data.get(self.add_prefix(f"{prefix}_{suffix}")) for suffix in ("resource", "start", "end")
+            )
+            if index >= len(kinds) and not submitted:
+                continue
+            self.fields[f"{prefix}_resource"] = ServiceResourceField(
+                queryset=resources.order_by("kind", "name", "pk"), label=labels[0], required=False,
+            )
+            for suffix, label in zip(("start", "end"), labels[1:]):
+                self.fields[f"{prefix}_{suffix}"] = forms.DateTimeField(
+                    label=label, required=False,
+                    widget=forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}),
+                )
+
+    def clean(self):
+        data = super().clean()
+        services = []
+        for prefix, _ in self.SERVICE_FIELDS:
+            names = tuple(f"{prefix}_{suffix}" for suffix in ("resource", "start", "end"))
+            resource, start, end = (data.pop(name, None) for name in names)
+            if any(name in self.errors for name in names) or not any((resource, start, end)):
+                continue
+            if not all((resource, start, end)):
+                self.add_error(None, "Для каждой выбранной услуги укажите ресурс, начало и конец.")
+            elif any(slot.resource.kind == resource.kind for slot in services):
+                self.add_error(names[0], "Выберите услугу другого типа. Можно добавить одну баню и один трансфер.")
+            else:
+                services.append(Slot(resource, start, end))
+        data["services"] = tuple(services)
+        return data
+
+
+class StorefrontBookingForm(ResourceBookingForm):
     source = forms.CharField(required=False, widget=forms.HiddenInput())
 
     tagged_sources = (Booking.Source.INSTAGRAM, Booking.Source.WHATSAPP, Booking.Source.PARTNER)
@@ -63,7 +115,7 @@ class StorefrontBookingForm(BookingForm):
         return self.normalize_source(self.cleaned_data["source"])
 
 
-class ManualBookingForm(BookingForm):
+class ManualBookingForm(ResourceBookingForm):
     cottage = forms.ModelChoiceField(queryset=Cottage.objects.none(), label="Домик")
     source = forms.ChoiceField(
         label="Источник",
@@ -78,11 +130,42 @@ class ManualBookingForm(BookingForm):
     prepayment_amount = forms.IntegerField(
         label="Полученная предоплата, сом", min_value=1, max_value=2**63 - 1, required=False,
     )
+    cleaning_start = forms.DateTimeField(
+        label="Плановое начало уборки", required=False,
+        widget=forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}),
+    )
     field_order = ["cottage", "source", "check_in", "check_out", "guest_name", "guest_phone", "prepayment_amount"]
 
     def __init__(self, *args, cottages, **kwargs):
+        resources = kwargs.get("resources")
         super().__init__(*args, **kwargs)
         self.fields["cottage"].queryset = cottages.order_by("name", "pk")
+        if resources is None:
+            self.fields.pop("cleaning_start")
+
+
+class ResourceSettingsForm(forms.ModelForm):
+    class Meta:
+        model = Resource
+        fields = ["name", "guest_capacity", "is_active", "cleaning_minutes", "inspection_minutes", "staff_member"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["name"].label = "Название"
+        self.fields["guest_capacity"].label = "Вместимость гостей"
+        self.fields["is_active"].label = "Доступен"
+        self.fields["cleaning_minutes"].label = "Уборка, минут"
+        self.fields["inspection_minutes"].label = "Проверка, минут"
+        if self.instance.kind == Resource.Kind.STAFF:
+            self.fields["staff_member"].label = "Смотритель"
+            self.fields["staff_member"].queryset = Membership.objects.filter(
+                organization_id=self.instance.organization_id, role=Membership.Role.CLEANER, user__is_active=True,
+            ).select_related("user").order_by("user__username", "pk")
+        else:
+            self.fields.pop("staff_member")
+        if self.instance.kind != Resource.Kind.COTTAGE:
+            self.fields.pop("cleaning_minutes")
+            self.fields.pop("inspection_minutes")
 
 
 class DateChangeForm(forms.Form):

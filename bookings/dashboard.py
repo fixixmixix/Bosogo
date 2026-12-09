@@ -26,8 +26,13 @@ from .forms import (
     ManualBookingForm, ReportPeriodForm, StorefrontBookingForm,
 )
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
-from .models import Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, Organization, TelegramInvite, TelegramNotice
+from .models import (
+    Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer,
+    Membership, Organization, Resource, ResourceReservation, TelegramInvite, TelegramNotice,
+)
 from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
+from .operations import cleaning_plans, upcoming_cleaning_tasks
+from .promises import evaluate_booking_request
 from .reporting import pilot_report
 from .services import (
     BookingRejected,
@@ -51,6 +56,7 @@ from .services import (
     reopen_dates,
     reschedule_booking,
     resolve_late_transfer,
+    start_cleaning_from_dashboard,
 )
 
 
@@ -79,6 +85,32 @@ def home(request):
     page = Paginator(bookings, 20).get_page(request.GET.get("page"))
     return render(request, "bookings/owner_home.html", {
         "page": page, "pending_cleaning": pending_cleaning,
+        "promise_enabled": settings.BOSOGO_PROMISE_ENGINE_ENABLED and owner_memberships(request.user).exists(),
+    })
+
+
+@never_cache
+@login_required
+@require_safe
+def tasks(request):
+    if not management_memberships(request.user.pk).exists():
+        raise Http404
+    completed = request.GET.get("status") == "completed"
+    now = timezone.now()
+    scope = CleaningTask.objects.filter(
+        booking__in=managed_bookings(request.user.pk),
+    ).select_related("booking__cottage", "cleaner__user")
+    if completed:
+        listing = scope.filter(done_at__isnull=False).order_by("-done_at", "-pk")
+    else:
+        listing = upcoming_cleaning_tasks(scope, now)
+    page = Paginator(listing, 20).get_page(request.GET.get("page"))
+    rows = list(page)
+    plans = {} if completed else cleaning_plans(rows, now)
+    return render(request, "bookings/owner_tasks.html", {
+        "page": page,
+        "completed": completed,
+        "rows": [(task, plans.get(task.pk)) for task in rows],
     })
 
 
@@ -327,29 +359,54 @@ def add_booking(request):
     if not management_memberships(request.user.pk).exists():
         raise Http404
     today = timezone.localdate()
+    resources = None
+    if settings.BOSOGO_PROMISE_ENGINE_ENABLED:
+        resources = Resource.objects.filter(
+            organization_id__in=management_memberships(request.user.pk).values("organization_id"),
+            is_active=True, kind__in=(Resource.Kind.SAUNA, Resource.Kind.TRANSPORT),
+        )
     form = ManualBookingForm(
         request.POST if request.method == "POST" else None,
         cottages=managed_cottages(request.user.pk), initial={"request_key": uuid.uuid4()},
         label_suffix="",
+        resources=resources,
     )
     form.fields["check_in"].widget.attrs["min"] = today.isoformat()
     form.fields["check_out"].widget.attrs["min"] = (today + timedelta(days=1)).isoformat()
     status = 200
+    result = None
     if request.method == "POST":
         if form.is_valid():
+            draft = request.POST.get("action")
+            if draft == "evaluate" and settings.BOSOGO_PROMISE_ENGINE_ENABLED:
+                data = form.cleaned_data
+                result = evaluate_booking_request(
+                    cottage=data["cottage"], check_in=data["check_in"], check_out=data["check_out"],
+                    guest_count=data.get("guest_count"), services=data["services"],
+                    cleaning_start=data.get("cleaning_start"),
+                )
+                return render(request, "bookings/owner_add_booking.html", {
+                    "form": form, "result": result, "promise_enabled": True,
+                })
             try:
-                booking = create_manual_booking(request.user.pk, **form.cleaned_data)
+                booking = create_manual_booking(
+                    request.user.pk, hold=draft == "hold" and settings.BOSOGO_PROMISE_ENGINE_ENABLED,
+                    **form.cleaned_data,
+                )
             except Cottage.DoesNotExist as error:
                 raise Http404 from error
             except BookingRejected as error:
                 form.add_error(None, str(error))
                 status = 409
             else:
-                messages.success(request, "Бронь сохранена. Даты заняты.")
+                messages.success(request, "Резерв создан на 30 минут." if booking.status == Booking.Status.HOLD
+                                 else "Бронь сохранена. Даты заняты.")
                 return redirect("owner_booking", reference=booking.reference)
         else:
             status = 400
-    return render(request, "bookings/owner_add_booking.html", {"form": form}, status=status)
+    return render(request, "bookings/owner_add_booking.html", {
+        "form": form, "promise_enabled": settings.BOSOGO_PROMISE_ENGINE_ENABLED,
+    }, status=status)
 
 
 @never_cache
@@ -414,6 +471,7 @@ def booking_detail(request, reference):
             "deposit_balance": booking.deposit_balance,
             "deposit_movements": booking.deposit_movements.select_related("recorded_by").order_by("-recorded_at", "-pk"),
             "payments": booking.payments.select_related("recorded_by").order_by("-recorded_at", "-pk"),
+            "promise_enabled": settings.BOSOGO_PROMISE_ENGINE_ENABLED,
             "date_changes": booking.date_changes.select_related("changed_by").order_by("-changed_at", "-pk"),
         },
         status=status,
@@ -580,6 +638,9 @@ def late_transfer(request, reference):
             status = 400
     return render(request, "bookings/owner_late_transfer.html", {
         "booking": booking, "transfer": transfer, "form": form,
+        "has_add_ons": booking.resource_reservations.filter(status__in=(
+            ResourceReservation.Status.HELD, ResourceReservation.Status.EXPIRED,
+        )).exclude(resource__kind=Resource.Kind.COTTAGE).exists(),
     }, status=status)
 
 
@@ -646,6 +707,7 @@ def change_dates(request, reference):
 OWNER_ACTIONS = {
     "cancel": (cancel_booking, "Бронь отменена. Даты снова доступны."),
     "checkout": (record_checkout, "Выезд оформлен. Задача на уборку создана."),
+    "start-cleaning": (start_cleaning_from_dashboard, "Уборка начата."),
     "cleaned": (finish_cleaning_from_dashboard, "Уборка завершена."),
 }
 
@@ -665,6 +727,8 @@ def booking_action(request, reference, action):
         messages.error(request, str(error))
     else:
         messages.success(request, success)
+    if request.POST.get("return_to") == "tasks" and action in ("start-cleaning", "cleaned"):
+        return redirect("owner_tasks")
     return redirect("owner_booking", reference=reference)
 
 

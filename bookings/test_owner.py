@@ -13,10 +13,13 @@ from django.utils import timezone
 from PIL import Image
 
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
-from .models import Booking, BookingPayment, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, Organization, ProductEvent, TelegramInvite, TelegramNotice
+from .models import (
+    Booking, BookingPayment, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership,
+    Organization, ProductEvent, Promise, Resource, TelegramInvite, TelegramNotice,
+)
 from .notifications import MAX_ATTEMPTS, acknowledge_notice, claim_notice, issue_invite, link_chat, retry_notice
 from .services import finish_cleaning_in_telegram, reserve
-from .telegram import complete_task, report_incident, send_notice
+from .telegram import begin_task, complete_task, list_tasks, report_incident, send_notice
 
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
@@ -735,7 +738,7 @@ class OwnerWorkflowTests(TestCase):
         completed_at = task.done_at
         self.assertIsNotNone(completed_at)
         self.assertContains(self.client.get(home, {"cleaning": "pending"}), "Нет задач, ожидающих уборки")
-        self.assertContains(self.client.get(detail), "Домик готов к заезду.")
+        self.assertContains(self.client.get(detail), "Уборка завершена")
 
         bot = Mock(send_message=AsyncMock())
         async_to_sync(send_notice)(bot, notice)
@@ -750,6 +753,88 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(
             ProductEvent.objects.filter(booking=booking, name=ProductEvent.Name.CLEANING_COMPLETED).count(), 1,
         )
+
+    def test_task_queue_shows_confirmed_deadline_and_keeps_cleaning_separate_from_readiness(self):
+        today = timezone.localdate()
+        booking = self.booking(status=Booking.Status.COMPLETED, arrival=today - timedelta(days=1))
+        task = CleaningTask.objects.create(booking=booking, cleaner=self.cleaner)
+        self.booking(status=Booking.Status.HOLD, arrival=today)
+        arrival = self.booking(status=Booking.Status.CONFIRMED, arrival=today + timedelta(days=1))
+        promise = Promise.objects.create(
+            booking=arrival, kind=Promise.Kind.CLEANLINESS, title="Чистота", due_at=timezone.now() + timedelta(days=1),
+        )
+        Resource.objects.create(
+            cottage=self.cottage, organization=self.cottage.organization,
+            name=self.cottage.name, kind=Resource.Kind.COTTAGE, cleaning_minutes=65, inspection_minutes=20,
+        )
+        queue = reverse("owner_tasks")
+        self.client.force_login(self.other)
+        self.assertContains(self.client.get(queue), "Открытых задач нет.")
+        self.assertEqual(self.client.post(self.action(booking, "start-cleaning")).status_code, 404)
+        self.client.force_login(self.cleaner.user)
+        self.assertEqual(self.client.get(queue).status_code, 404)
+
+        manager = get_user_model().objects.create_user(username="task-manager")
+        Membership.objects.create(organization=self.cottage.organization, user=manager, role=Membership.Role.MANAGER)
+        self.client.force_login(manager)
+        page = self.client.get(queue)
+        self.assertContains(page, "Закончить к")
+        self.assertContains(page, "13:40")
+        self.assertContains(page, "65 мин")
+        self.assertEqual(page.context["rows"][0][1].deadline_at.date(), arrival.check_in)
+
+        start = self.action(booking, "start-cleaning")
+        self.assertRedirects(self.client.post(start, {"return_to": "tasks"}), queue)
+        task.refresh_from_db()
+        started_at = task.started_at
+        self.assertEqual(task.status, CleaningTask.Status.IN_PROGRESS)
+        self.assertRedirects(self.client.post(start, {"return_to": "tasks"}), queue)
+        task.refresh_from_db()
+        self.assertEqual(task.started_at, started_at)
+        self.assertContains(self.client.get(queue), "В работе")
+        self.assertRedirects(self.client.post(self.action(booking, "cleaned"), {"return_to": "tasks"}), queue)
+        self.assertContains(self.client.get(queue), "Открытых задач нет.")
+        self.assertContains(self.client.get(queue, {"status": "completed"}), self.cottage.name)
+        self.assertNotContains(self.client.get(reverse("owner_booking", args=[booking.reference])), "Домик готов к заезду.")
+        promise.refresh_from_db()
+        self.assertEqual(promise.state, Promise.State.PLANNED)
+
+    def test_telegram_task_list_and_start_are_scoped_to_assigned_active_cleaner(self):
+        Membership.objects.filter(pk=self.cleaner.pk).update(telegram_chat_id=500)
+        task = CleaningTask.objects.create(booking=self.booking(status=Booking.Status.COMPLETED), cleaner=self.cleaner)
+        other_task = CleaningTask.objects.create(booking=self.booking(status=Booking.Status.COMPLETED))
+        message = Mock(chat=Mock(id=500), answer=AsyncMock())
+        async_to_sync(list_tasks)(message, Mock(args=None))
+        args, kwargs = message.answer.await_args
+        self.assertIn(f"#{task.pk} {self.cottage.name}", args[0])
+        self.assertNotIn(f"#{other_task.pk} {self.cottage.name}", args[0])
+        self.assertNotIn(task.booking.guest_phone, args[0])
+        keyboard = kwargs["reply_markup"]
+        self.assertEqual(keyboard.inline_keyboard[0][1].callback_data, f"clean-start:{task.pk}")
+
+        callback = Mock(
+            data=f"clean-start:{task.pk}", answer=AsyncMock(),
+            message=Mock(chat=Mock(id=501), reply_markup=keyboard, edit_reply_markup=AsyncMock()),
+        )
+        async_to_sync(begin_task)(callback)
+        callback.answer.assert_awaited_with("Задача недоступна.", show_alert=True)
+        task.refresh_from_db()
+        self.assertIsNone(task.started_at)
+        callback.message.chat.id = 500
+        async_to_sync(begin_task)(callback)
+        task.refresh_from_db()
+        self.assertIsNotNone(task.started_at)
+        self.assertIsNone(task.done_at)
+        updated = callback.message.edit_reply_markup.await_args.kwargs["reply_markup"]
+        self.assertEqual(updated.inline_keyboard[0][0].callback_data, f"cleaning:{task.pk}")
+
+        Membership.objects.filter(pk=self.cleaner.pk).update(telegram_chat_id=None)
+        callback.answer.reset_mock()
+        async_to_sync(begin_task)(callback)
+        callback.answer.assert_awaited_with("Задача недоступна.", show_alert=True)
+        message.answer.reset_mock()
+        async_to_sync(list_tasks)(message, Mock(args=None))
+        message.answer.assert_awaited_once_with("У вас нет открытых задач.")
 
     def test_checkout_notices_and_telegram_callback(self):
         self.client.force_login(self.owner)
@@ -789,7 +874,7 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(task.done_at, completed_at)
         self.assertContains(
             self.client.get(reverse("owner_booking", args=[booking.reference])),
-            "Домик готов к заезду.",
+            "Уборка завершена",
         )
 
     def test_incident_photo_requires_assignment_and_current_organization_access(self):

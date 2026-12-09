@@ -1,0 +1,51 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Задачи · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <h1>Задачи</h1>
+  {% for message in messages %}
+    <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
+  {% endfor %}
+  <nav class="header-actions" aria-label="Статус задач">
+    <a class="nav-link" href="{% url 'owner_tasks' %}"{% if not completed %} aria-current="page"{% endif %}>Открытые</a>
+    <a class="nav-link" href="?status=completed"{% if completed %} aria-current="page"{% endif %}>Завершённые</a>
+  </nav>
+  {% if rows %}
+    <ul class="booking-list">
+      {% for task, plan in rows %}
+        <li class="member-row">
+          <span>
+            <strong>Уборка · {{ task.booking.cottage.name }}</strong>
+            <small>{% if task.cleaner %}{{ task.cleaner.user.get_username }}{% else %}Без исполнителя{% endif %}</small><br>
+            <a class="nav-link" href="{% url 'owner_booking' task.booking.reference %}">Открыть бронь</a>
+          </span>
+          <span>
+            {{ task.status.label }}
+            {% if completed %}<small>{{ task.done_at|date:"j E в H:i" }}</small>{% endif %}
+            {% if plan %}
+              <br><small>{% if plan.deadline_at %}Закончить к {{ plan.deadline_at|date:"j E, H:i" }}
+                {% else %}Следующий заезд не подтверждён{% endif %} · {{ plan.estimated_minutes }} мин</small>
+              {% if plan.shift_start %}
+                <br><small>Начало по графику {{ plan.shift_start|date:"j E, H:i" }}</small>
+              {% elif plan.shift_issue %}
+                <br><small>{{ plan.shift_issue }}</small>
+              {% endif %}
+            {% endif %}
+          </span>
+          {% include "bookings/cleaning_actions.html" with from_queue=True %}
+        </li>
+      {% endfor %}
+    </ul>
+    {% if page.paginator.num_pages > 1 %}
+      <nav class="page-nav" aria-label="Страницы задач">
+        {% if page.has_previous %}<a class="nav-link" href="?{% if completed %}status=completed&amp;{% endif %}page={{ page.previous_page_number }}">Назад</a>{% endif %}
+        <span>{{ page.number }} из {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a class="nav-link" href="?{% if completed %}status=completed&amp;{% endif %}page={{ page.next_page_number }}">Дальше</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <p class="intro">{% if completed %}Завершённых задач пока нет.{% else %}Открытых задач нет.{% endif %}</p>
+  {% endif %}
+</main>
+{% endblock %}

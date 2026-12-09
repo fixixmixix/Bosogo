@@ -16,6 +16,11 @@
     {% endif %}
     <a class="nav-link" href="{% url 'owner_calendar' %}">Календарь</a>
     <a class="nav-link" href="{% url 'owner_statistics' %}">Статистика</a>
+    {% if promise_enabled %}
+      <a class="nav-link" href="{% url 'owner_incidents' %}">Инциденты</a>
+      <a class="nav-link" href="{% url 'owner_resources' %}">Ресурсы</a>
+      <a class="nav-link" href="{% url 'owner_simulation' %}">Симулятор</a>
+    {% endif %}
   </nav>
   {% if page.object_list %}
     <ul class="booking-list">
@@ -27,6 +32,7 @@
             <span class="booking-status" data-status="{% if booking.hold_expired %}expired{% else %}{{ booking.status }}{% endif %}">
               {% if booking.hold_expired %}Резерв истёк
               {% elif booking.cleaning_task.done_at %}Уборка завершена
+              {% elif booking.cleaning_task.started_at %}Уборка в работе
               {% elif booking.cleaning_task %}Ожидает уборки
               {% else %}{{ booking.get_status_display }}{% endif %}
             </span>
