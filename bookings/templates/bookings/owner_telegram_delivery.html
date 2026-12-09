@@ -8,6 +8,12 @@
   {% for message in messages %}
     <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
   {% endfor %}
+  <dl class="owner-metrics">
+    <div><dt>Готовы к отправке</dt><dd>{{ queue.ready }}</dd></div>
+    <div><dt>Ждут времени следующей попытки</dt><dd>{{ queue.deferred }}</dd></div>
+    <div><dt>Исчерпали попытки</dt><dd>{{ queue.failed }}</dd></div>
+    <div><dt>Дольше всего ждёт отправки</dt><dd>{% if queue.oldest_ready_seconds is None %}—{% else %}{{ queue.oldest_ready_seconds }} сек.{% endif %}</dd></div>
+  </dl>
   {% if page.object_list %}
     <ul class="booking-list">
       {% for notice in page %}

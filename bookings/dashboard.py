@@ -31,7 +31,7 @@ from .models import (
     Booking, BookingPayment, CleaningIncident, CleaningTask, Cottage, CottageBlock, CottageRateChange, LateTransfer,
     Membership, Organization, ProductEvent, Resource, ResourceReservation, TelegramInvite, TelegramNotice,
 )
-from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
+from .notifications import issue_invite, owner_notices, queue_status, requeue_notice, revoke_telegram_access
 from .operations import cleaning_plans, upcoming_cleaning_tasks
 from .passport import passport_link
 from .promises import evaluate_booking_request
@@ -874,11 +874,14 @@ def booking_action(request, reference, action):
 def telegram_delivery(request):
     if not owner_memberships(request.user).exists():
         raise Http404
-    notices = owner_notices(request.user.pk).select_related(
+    notices = owner_notices(request.user.pk)
+    rows = notices.select_related(
         "recipient__user", "booking__cottage", "incident__resource",
     ).order_by("-pk")
-    page = Paginator(notices, 20).get_page(request.GET.get("page"))
-    return render(request, "bookings/owner_telegram_delivery.html", {"page": page})
+    page = Paginator(rows, 20).get_page(request.GET.get("page"))
+    return render(request, "bookings/owner_telegram_delivery.html", {
+        "page": page, "queue": queue_status(notices, timezone.now()),
+    })
 
 
 @never_cache

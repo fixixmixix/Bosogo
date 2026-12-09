@@ -11,6 +11,8 @@ from uuid import uuid4
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core import signing
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -366,6 +368,46 @@ class OwnerWorkflowTests(TestCase):
         self.assertRedirects(self.client.post(url, {**rates, "prepayment_instructions": ""}), setup)
         self.cottage.refresh_from_db()
         self.assertEqual(self.cottage.prepayment_instructions, "")
+
+    def test_telegram_queue_status_counts_only_actionable_notices_and_respects_scope(self):
+        now = timezone.now()
+        Membership.objects.filter(pk=self.owner_member.pk).update(telegram_chat_id=100)
+        other = Membership.objects.get(user=self.other)
+        other.telegram_chat_id = 200
+        other.save(update_fields=["telegram_chat_id"])
+        other_cottage = Cottage.objects.create(
+            organization=other.organization, name="Other", slug="other-queue", location="Other",
+            weekday_price=1000, weekend_price=1000,
+        )
+
+        def notice(recipient, offset, *, expired=False, failed=False, cottage=None):
+            booking = self.booking(expires=now + timedelta(minutes=-1 if expired else 5))
+            if cottage:
+                booking.cottage = cottage
+                booking.save(update_fields=["cottage"])
+            return TelegramNotice.objects.create(
+                booking=booking, recipient=recipient, kind=TelegramNotice.Kind.HOLD_CREATED,
+                next_attempt_at=now + timedelta(seconds=offset), failed_at=now if failed else None,
+            )
+
+        notice(self.owner_member, -150)
+        notice(self.owner_member, 60)
+        notice(self.owner_member, -400, expired=True)
+        notice(self.owner_member, -500, failed=True)
+        notice(other, -240, cottage=other_cottage)
+        self.client.force_login(self.owner)
+        summary = self.client.get(reverse("owner_telegram_delivery")).context["queue"]
+        self.assertEqual((summary["ready"], summary["deferred"], summary["failed"]), (1, 1, 1))
+        self.assertLess(summary["oldest_ready_seconds"], 200)
+        output = StringIO()
+        with self.assertRaises(CommandError):
+            call_command("telegram_queue_status", stdout=output)
+        self.assertTrue(json.loads(output.getvalue())["overdue"])
+        output = StringIO()
+        call_command("telegram_queue_status", "--max-ready-age", "300", stdout=output)
+        report = json.loads(output.getvalue())
+        self.assertFalse(report["overdue"])
+        self.assertEqual(report["ready"], 2)
 
     def test_only_owners_can_change_rates_or_publish_their_organization(self):
         settings_url = reverse("owner_cottage_settings", args=[self.cottage.pk])
