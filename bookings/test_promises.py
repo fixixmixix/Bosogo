@@ -19,7 +19,7 @@ from .models import (
     ResourceReservation, TelegramNotice,
 )
 from .notifications import acknowledge_notice, claim_notice
-from .promises import Slot, cottage_resource, evaluate_booking_request, local_time, within_weekly_hours
+from .promises import Slot, alternative_slots, cottage_resource, evaluate_booking_request, local_time, within_weekly_hours
 from .services import (
     BookingRejected, confirm_prepayment, date_change_quote, date_change_snapshot, record_late_transfer,
     reschedule_booking, reserve, resolve_late_transfer,
@@ -495,6 +495,41 @@ class PromiseEngineTests(TransactionTestCase):
         self.assertFalse(Booking.objects.filter(cottage=self.b).exists())
         self.assertEqual(ResourceReservation.objects.count(), 2)
 
+    def test_ranking_finds_nearest_available_window_after_booking_and_outage(self):
+        now = timezone.now()
+        self.backup.weekly_hours = {str(self.day.weekday()): ["17:00", "23:30"]}
+        self.backup.guest_capacity = 4
+        self.backup.save(update_fields=["weekly_hours", "guest_capacity"])
+        unverified = Resource.objects.create(organization=self.org, kind=Resource.Kind.SAUNA, name="S3")
+        too_small = Resource.objects.create(
+            organization=self.org, kind=Resource.Kind.SAUNA, name="S4", guest_capacity=2,
+        )
+        booking = self.hold(self.a, Slot(self.backup, local_time(self.day, 17), local_time(self.day, 20)))
+        outage_end = local_time(self.day, 21) + timedelta(minutes=25)
+        Incident.objects.create(
+            resource=self.backup, request_key=uuid4(), description="Обслуживание",
+            reported_at=local_time(self.day, 19), expected_end=outage_end,
+        )
+        Incident.objects.create(
+            resource=unverified, request_key=uuid4(), description="Временно закрыта",
+            reported_at=local_time(self.day, 17), expected_end=outage_end,
+        )
+        alternatives = alternative_slots(
+            self.slot, local_time(self.day, 14), local_time(self.out, 12), 4, now,
+            failed_resource_id=self.sauna.pk,
+        )
+        self.assertEqual(alternatives[0], Slot(self.backup, outage_end, outage_end + timedelta(hours=2)))
+        self.assertEqual(alternatives[1], Slot(unverified, outage_end, outage_end + timedelta(hours=2)))
+        self.assertNotIn(too_small, [slot.resource for slot in alternatives])
+        self.assertEqual(booking.resource_reservations.get(resource=self.backup).status, ResourceReservation.Status.HELD)
+
+        result = evaluate_booking_request(
+            cottage=self.b, check_in=self.day, check_out=self.out, guest_count=4,
+            services=(Slot(too_small, self.slot.start_at, self.slot.end_at),),
+        )
+        self.assertIn("CAPACITY_TOO_LOW", dict(result.reasons))
+        self.assertEqual(result.alternatives[0], self.slot)
+
     def test_weekly_hours_filter_preview_alternatives_and_confirmation(self):
         day = str(self.day.weekday())
         self.sauna.weekly_hours = {day: ["16:00", "19:00"]}
@@ -506,7 +541,10 @@ class PromiseEngineTests(TransactionTestCase):
         self.assertIn("OUTSIDE_RESOURCE_HOURS", dict(result.reasons))
         self.assertEqual(
             result.alternatives,
-            (Slot(self.sauna, local_time(self.day, 17), local_time(self.day, 19)),),
+            (
+                Slot(self.sauna, local_time(self.day, 17), local_time(self.day, 19)),
+                Slot(self.sauna, local_time(self.day, 16), local_time(self.day, 18)),
+            ),
         )
         with self.assertRaises(BookingRejected):
             self.hold(self.a)
