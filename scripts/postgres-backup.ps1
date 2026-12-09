@@ -96,6 +96,19 @@ try {
     $restore.Stop()
 
     $sql = @'
+CREATE FUNCTION pg_temp.bosogo_restore_metric(relation regclass, aggregate_sql text DEFAULT 'count(*)')
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE
+    result jsonb;
+BEGIN
+    IF relation IS NULL THEN
+        RETURN NULL;
+    END IF;
+    EXECUTE format('SELECT to_jsonb(%s) FROM %s AS restored_row', aggregate_sql, relation) INTO result;
+    RETURN result;
+END;
+$$;
+
 SELECT json_build_object(
     'organizations', (SELECT count(*) FROM bookings_organization),
     'bookings', (SELECT count(*) FROM bookings_booking),
@@ -112,6 +125,37 @@ SELECT json_build_object(
         SELECT encode(sha256(convert_to(
             coalesce(string_agg(encode(sha256(photo), 'hex'), ',' ORDER BY id), ''), 'UTF8'
         )), 'hex') FROM bookings_cleaningincident
+    ),
+    'promise_engine', json_build_object(
+        'resources', pg_temp.bosogo_restore_metric(to_regclass('public.bookings_resource')),
+        'resource_reservations', pg_temp.bosogo_restore_metric(to_regclass('public.bookings_resourcereservation')),
+        'confirmed_resource_reservations', pg_temp.bosogo_restore_metric(
+            to_regclass('public.bookings_resourcereservation'), $metric$count(*) FILTER (WHERE status = 'confirmed')$metric$
+        ),
+        'promises', pg_temp.bosogo_restore_metric(to_regclass('public.bookings_promise')),
+        'evidence_records', pg_temp.bosogo_restore_metric(to_regclass('public.bookings_evidence')),
+        'evidence_photos', pg_temp.bosogo_restore_metric(to_regclass('public.bookings_evidence'), 'count(photo)'),
+        'evidence_photo_sha256', pg_temp.bosogo_restore_metric(
+            to_regclass('public.bookings_evidence'),
+            $metric$encode(sha256(convert_to(
+                coalesce(string_agg(encode(sha256(photo), 'hex'), ',' ORDER BY id), ''), 'UTF8'
+            )), 'hex')$metric$
+        ),
+        'resource_incidents', pg_temp.bosogo_restore_metric(to_regclass('public.bookings_incident')),
+        'recovery_offers', pg_temp.bosogo_restore_metric(to_regclass('public.bookings_recoveryoffer')),
+        'accepted_recovery_offers', pg_temp.bosogo_restore_metric(
+            to_regclass('public.bookings_recoveryoffer'), 'count(accepted_at)'
+        ),
+        'applied_recoveries', pg_temp.bosogo_restore_metric(to_regclass('public.bookings_incidentrecovery')),
+        'booking_terms_versions', pg_temp.bosogo_restore_metric(to_regclass('public.bookings_bookingtermsversion')),
+        'booking_terms_sha256', pg_temp.bosogo_restore_metric(
+            to_regclass('public.bookings_bookingtermsversion'),
+            $metric$encode(sha256(convert_to(
+                coalesce(string_agg(encode(sha256(convert_to(to_jsonb(restored_row)::text, 'UTF8')), 'hex'), ',' ORDER BY id), ''),
+                'UTF8'
+            )), 'hex')$metric$
+        ),
+        'weather_snapshots', pg_temp.bosogo_restore_metric(to_regclass('public.bookings_weathersnapshot'))
     )
 );
 '@
