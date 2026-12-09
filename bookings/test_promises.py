@@ -15,7 +15,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import (
-    Booking, BookingTermsVersion, CleaningTask, Cottage, Incident, IncidentRecovery, Membership, Organization, ProductEvent, Promise, RecoveryOffer, Resource,
+    Booking, BookingTermsVersion, CleaningTask, Cottage, Evidence, Incident, IncidentImpact, IncidentRecovery,
+    Membership, Organization, ProductEvent, Promise, RecoveryOffer, Resource,
     ResourceReservation, TelegramNotice,
 )
 from .notifications import acknowledge_notice, claim_notice
@@ -494,6 +495,83 @@ class PromiseEngineTests(TransactionTestCase):
             self.hold(self.b)
         self.assertFalse(Booking.objects.filter(cottage=self.b).exists())
         self.assertEqual(ResourceReservation.objects.count(), 2)
+
+    def test_reliability_report_uses_period_current_evidence_and_owner_scope(self):
+        local = self.hold(self.a)
+        self.b.is_demo = True
+        self.b.save(update_fields=["is_demo"])
+        demo = self.hold(self.b, Slot(self.backup, local_time(self.day, 15), local_time(self.day, 17)))
+        other_org = Organization.objects.create(name="Чужая организация", slug="foreign-reliability")
+        foreign = self.cottage("foreign")
+        foreign.organization = other_org
+        foreign.save(update_fields=["organization"])
+        other_sauna = Resource.objects.create(organization=other_org, name="Чужая баня", kind=Resource.Kind.SAUNA)
+        other = self.hold(foreign, Slot(other_sauna, self.slot.start_at, self.slot.end_at))
+        Membership.objects.create(organization=other_org, user=self.owner, role=Membership.Role.MANAGER)
+        for booking in (local, demo, other):
+            confirm_prepayment(self.owner.pk, booking.reference, 1000)
+
+        self.client.force_login(self.owner)
+        self.client.post(reverse("owner_incidents"), {
+            "resource": self.sauna.pk, "description": "Сбой", "request_key": uuid4(),
+        })
+        incident = Incident.objects.get(resource=self.sauna)
+        original = local.resource_reservations.get(resource=self.sauna)
+        recovery_url = reverse("owner_recover_incident", args=[incident.pk, original.pk])
+        _, choice = self.client.get(recovery_url).context["options"][0]
+        self.assertEqual(self.client.post(recovery_url, {
+            "choice": choice, "approved": "on", "consent_note": "Согласовано по телефону",
+        }).status_code, 302)
+
+        day = timezone.localdate() - timedelta(days=2)
+        due = local_time(day, 14)
+        local_valid = local.promises.get(kind=Promise.Kind.CLEANLINESS)
+        local_outdated = local.promises.get(kind=Promise.Kind.ACCESS)
+        demo_valid = demo.promises.get(kind=Promise.Kind.CLEANLINESS)
+        other_valid = other.promises.get(kind=Promise.Kind.CLEANLINESS)
+        for promise in (local_valid, local_outdated, demo_valid, other_valid):
+            Promise.objects.filter(pk=promise.pk).update(due_at=due)
+            Evidence.objects.create(
+                promise=promise, kind=Evidence.Kind.CHECKBOX, request_key=uuid4(),
+                promise_version=promise.version if promise != local_outdated else promise.version + 1,
+                verification_policy=promise.verification_policy,
+                created_at=due - timedelta(minutes=10), valid_until=due + timedelta(minutes=10),
+            )
+        Evidence.objects.create(
+            promise=local_outdated, kind=Evidence.Kind.CHECKBOX, request_key=uuid4(), promise_version=local_outdated.version,
+            verification_policy=local_outdated.verification_policy, created_at=due + timedelta(minutes=1),
+            valid_until=due + timedelta(minutes=10),
+        )
+        Incident.objects.filter(pk=incident.pk).update(
+            reported_at=due - timedelta(hours=2), resolved_at=due - timedelta(hours=1),
+        )
+        IncidentImpact.objects.create(incident=incident, reservation=original, promise=local_valid)
+        IncidentRecovery.objects.filter(incident=incident).update(applied_at=due)
+        for booking, resource in ((demo, self.backup), (other, other_sauna)):
+            row = Incident.objects.create(resource=resource, request_key=uuid4(), description="Сбой", reported_at=due)
+            IncidentImpact.objects.create(incident=row, reservation=booking.resource_reservations.get(resource=resource))
+
+        report_url = reverse("owner_statistics")
+        period = {"date_from": day.isoformat(), "date_to": day.isoformat()}
+        response = self.client.get(report_url, period)
+        self.assertContains(response, "Надёжность")
+        reliability = response.context["reliability"]
+        self.assertEqual(reliability["check_totals"], ("Всего", 2, 1, 50.0))
+        self.assertEqual([total for _, total in reliability["incident_metrics"]], [1, 1, 60.0, 1, 1])
+        with_demo = self.client.get(report_url, {**period, "demo": "1"}).context["reliability"]
+        self.assertEqual(with_demo["check_totals"][1:3], (3, 2))
+        self.assertEqual(with_demo["incident_metrics"][0][1], 2)
+
+        csv_response = self.client.get(report_url, {**period, "format": "csv"})
+        csv_data = b"".join(csv_response.streaming_content).decode("utf-8-sig")
+        self.assertIn("Надёжность,Применено замен услуг,1", csv_data)
+        another_day = (day - timedelta(days=1)).isoformat()
+        empty = self.client.get(report_url, {"date_from": another_day, "date_to": another_day})
+        self.assertIsNone(empty.context["reliability"]["check_totals"][3])
+        manager = get_user_model().objects.create_user(username="report-manager")
+        Membership.objects.create(organization=self.org, user=manager, role=Membership.Role.MANAGER)
+        self.client.force_login(manager)
+        self.assertNotContains(self.client.get(report_url, period), "Надёжность")
 
     def test_ranking_finds_nearest_available_window_after_booking_and_outage(self):
         now = timezone.now()

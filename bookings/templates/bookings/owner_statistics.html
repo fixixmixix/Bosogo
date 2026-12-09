@@ -89,6 +89,41 @@
     </dl>
     <p class="hint">Время отсчитывается с момента оформления выезда.</p>
   </section>
+  {% if reliability %}
+    <section class="booking-panel owner-form">
+      <h2>Надёжность</h2>
+      <p class="hint">По организациям, где у вас роль владельца. Общий ресурс учитывается, когда инцидент затронул бронь или резерв выбранного домика.</p>
+      <dl class="receipt-details">
+        {% for label, total in reliability.incident_metrics %}
+          <div><dt>{{ label }}</dt><dd>{{ total|default_if_none:"—" }}</dd></div>
+        {% endfor %}
+      </dl>
+      <h3>Проверки к сроку</h3>
+      {% if reliability.checks %}
+        <div class="calendar-scroll" tabindex="0" role="region" aria-label="Проверки обещаний к сроку">
+          <table class="calendar-table">
+            <thead><tr>
+              <th scope="col">Обещание</th><th scope="col">Требовали проверки</th>
+              <th scope="col">Проверены к сроку</th><th scope="col">Доля</th>
+            </tr></thead>
+            <tbody>
+              {% for label, due, checked, rate in reliability.checks %}
+                <tr><th scope="row">{{ label }}</th><td>{{ due }}</td><td>{{ checked }}</td><td>{{ rate }}%</td></tr>
+              {% endfor %}
+            </tbody>
+            <tfoot>
+              {% with totals=reliability.check_totals %}
+                <tr><th scope="row">{{ totals.0 }}</th><td>{{ totals.1 }}</td><td>{{ totals.2 }}</td><td>{{ totals.3 }}%</td></tr>
+              {% endwith %}
+            </tfoot>
+          </table>
+        </div>
+        <p class="hint">Засчитывается запись для текущей версии обещания и способа проверки, сделанная до срока включительно и действовавшая на тот момент.</p>
+      {% else %}
+        <p class="intro">За выбранный период нет обязательных проверок с наступившим сроком.</p>
+      {% endif %}
+    </section>
+  {% endif %}
   {% endif %}
 </main>
 {% endblock %}

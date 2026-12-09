@@ -1,11 +1,15 @@
 from collections import defaultdict
 from datetime import datetime, time, timedelta
 
-from django.db.models import BigIntegerField, Count, F, Q, Sum
+from django.db.models import Avg, BigIntegerField, Count, Exists, F, OuterRef, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from .models import Booking, BookingDepositMovement, BookingPayment, CleaningTask, CottageBlock, LateTransfer, ProductEvent
+from .models import (
+    Booking, BookingDepositMovement, BookingPayment, CleaningTask, CottageBlock, Evidence, Incident,
+    IncidentImpact, IncidentRecovery, LateTransfer, ProductEvent, Promise,
+)
+from .readiness import CHECK_POLICIES
 
 
 PILOT_PERIOD = timedelta(days=30)
@@ -63,7 +67,60 @@ def occupancy_report(cottages, bookings, start, end):
     }
 
 
-def pilot_report(cottages, *, date_from=None, date_to=None):
+def reliability_report(cottages, period):
+    bookings = Booking.objects.filter(cottage__in=cottages)
+    evidence = Evidence.objects.filter(
+        promise_id=OuterRef("pk"),
+        promise_version=OuterRef("version"),
+        verification_policy=OuterRef("verification_policy"),
+        created_at__lte=OuterRef("due_at"),
+        valid_until__gt=OuterRef("due_at"),
+    )
+    counts = {
+        row["kind"]: (row["due"], row["checked"])
+        for row in Promise.objects.filter(
+            booking__in=bookings.filter(status__in=CONFIRMED_STATUSES), due_at__range=period,
+            required=True, verification_policy__in=CHECK_POLICIES,
+        ).exclude(state=Promise.State.WAIVED).alias(on_time=Exists(evidence)).values("kind").annotate(
+            due=Count("pk"), checked=Count("pk", filter=Q(on_time=True)),
+        )
+    }
+    checks = [
+        (label, due, checked, round(100 * checked / due, 1))
+        for kind, label in Promise.Kind.choices if kind in counts
+        for due, checked in (counts[kind],)
+    ]
+    total_due = sum(row[1] for row in checks)
+    total_checked = sum(row[2] for row in checks)
+
+    impacts = IncidentImpact.objects.filter(reservation__booking__in=bookings)
+    closed = Q(resolved_at__range=period)
+    incidents = Incident.objects.filter(
+        Q(resource__cottage__in=cottages) | Q(pk__in=impacts.values("incident_id")),
+    ).filter(Q(reported_at__range=period) | closed).aggregate(
+        reported=Count("pk", filter=Q(reported_at__range=period)),
+        resolved=Count("pk", filter=closed),
+        mean_resolution=Avg(F("resolved_at") - F("reported_at"), filter=closed),
+    )
+    affected = impacts.filter(incident__reported_at__range=period).values("reservation__booking_id").distinct().count()
+    replacements = IncidentRecovery.objects.filter(original__booking__in=bookings, applied_at__range=period).count()
+    mean = incidents["mean_resolution"]
+    return {
+        "checks": checks,
+        "check_totals": (
+            "Всего", total_due, total_checked, round(100 * total_checked / total_due, 1) if total_due else None,
+        ),
+        "incident_metrics": [
+            ("Зарегистрировано инцидентов", incidents["reported"]),
+            ("Устранено инцидентов", incidents["resolved"]),
+            ("Среднее время устранения, мин", round(mean.total_seconds() / 60, 1) if mean is not None else None),
+            ("Брони и резервы, затронутые новыми инцидентами", affected),
+            ("Применено замен услуг", replacements),
+        ],
+    }
+
+
+def pilot_report(cottages, *, date_from=None, date_to=None, reliability_cottages=None):
     bookings = Booking.objects.filter(cottage__in=cottages)
     now = timezone.now()
     today = timezone.localdate(now)
@@ -153,4 +210,7 @@ def pilot_report(cottages, *, date_from=None, date_to=None):
             ("Текущий остаток по заездам периода", due_before_supplements - paid_supplements),
         ],
         "period": tuple(timezone.localtime(value).date() for value in period),
+        "reliability": (
+            reliability_report(reliability_cottages, period) if reliability_cottages is not None else None
+        ),
     }
