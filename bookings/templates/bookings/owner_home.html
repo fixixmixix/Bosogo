@@ -5,7 +5,11 @@
 <main id="main" class="wrap owner-main">
   <div class="owner-page-heading">
     <h1>Брони</h1>
-    <a class="button" href="{% url 'owner_add_booking' %}">Добавить бронь</a>
+    {% if has_cottages %}
+      <a class="button" href="{% url 'owner_add_booking' %}">Добавить бронь</a>
+    {% elif can_add_cottage %}
+      <a class="button" href="{% url 'owner_add_cottage' %}">Добавить объект</a>
+    {% endif %}
   </div>
   <nav class="header-actions" aria-label="Разделы бронирования">
     {% if pending_cleaning %}
@@ -47,6 +51,12 @@
         <span>{{ page.number }} из {{ page.paginator.num_pages }}</span>
         {% if page.has_next %}<a class="nav-link" href="?{% if pending_cleaning %}cleaning=pending&amp;{% endif %}page={{ page.next_page_number }}">Дальше</a>{% endif %}
       </nav>
+    {% endif %}
+  {% elif not has_cottages %}
+    {% if can_add_cottage %}
+      <p class="intro">Добавьте первый объект. Затем вы сможете внести брони и открыть витрину для гостей.</p>
+    {% else %}
+      <p class="intro">Попросите владельца добавить объект, чтобы вы могли внести бронь.</p>
     {% endif %}
   {% elif pending_cleaning %}
     <p class="intro">Нет задач, ожидающих уборки.</p>

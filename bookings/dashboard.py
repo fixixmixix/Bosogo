@@ -87,9 +87,12 @@ def home(request):
     if pending_cleaning:
         bookings = bookings.filter(cleaning_task__isnull=False, cleaning_task__done_at__isnull=True)
     page = Paginator(bookings, 20).get_page(request.GET.get("page"))
+    is_owner = owner_memberships(request.user).exists()
+    has_cottages = page.paginator.count > 0 or managed_cottages(request.user.pk).exists()
     return render(request, "bookings/owner_home.html", {
         "page": page, "pending_cleaning": pending_cleaning,
-        "promise_enabled": settings.BOSOGO_PROMISE_ENGINE_ENABLED and owner_memberships(request.user).exists(),
+        "has_cottages": has_cottages, "can_add_cottage": is_owner,
+        "promise_enabled": settings.BOSOGO_PROMISE_ENGINE_ENABLED and is_owner,
     })
 
 
@@ -493,6 +496,10 @@ def add_booking(request):
     cottages = managed_cottages(request.user.pk)
     initial = {"request_key": uuid.uuid4()}
     if request.method != "POST":
+        if not cottages.exists():
+            if owner_memberships(request.user).exists():
+                return redirect("owner_add_cottage")
+            return redirect("owner_home")
         initial["cottage"] = requested_cottage_id(request, cottages)
     form = ManualBookingForm(
         request.POST if request.method == "POST" else None,

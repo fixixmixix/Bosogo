@@ -282,6 +282,11 @@ class OwnerWorkflowTests(TestCase):
         self.client.force_login(user)
         setup = reverse("owner_setup")
         add = reverse("owner_add_cottage")
+        add_booking_url = reverse("owner_add_booking")
+        home = self.client.get(reverse("owner_home"))
+        self.assertContains(home, add)
+        self.assertNotContains(home, add_booking_url)
+        self.assertRedirects(self.client.get(add_booking_url), add)
         self.assertContains(self.client.get(setup), add)
         initial = self.client.get(add).context["form"].initial
         self.assertEqual(initial["organization"], organization.pk)
@@ -303,7 +308,7 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(self.client.get(storefront).status_code, 404)
         setup_page = self.client.get(setup)
         self.assertNotContains(setup_page, storefront)
-        add_booking_url = reverse("owner_add_booking")
+        self.assertContains(self.client.get(reverse("owner_home")), add_booking_url)
         blocks_url = reverse("owner_calendar_blocks")
         for target in (add_booking_url, blocks_url):
             self.assertContains(setup_page, f"{target}?cottage={cottage.pk}")
@@ -1367,6 +1372,19 @@ class OwnerWorkflowTests(TestCase):
             self.client.force_login(user)
             token = signing.dumps([incident.pk, user.pk], salt=PHOTO_LINK_SALT)
             self.assertEqual(self.client.get(reverse("owner_incident_photo", args=[token])).status_code, 404)
+
+    def test_manager_of_empty_organization_is_directed_to_its_owner(self):
+        organization = Organization.objects.create(name="Empty", slug="empty")
+        user = get_user_model().objects.create_user(username="empty-manager")
+        Membership.objects.create(organization=organization, user=user, role=Membership.Role.MANAGER)
+        self.client.force_login(user)
+        home_url = reverse("owner_home")
+        manual_booking_url = reverse("owner_add_booking")
+        home = self.client.get(home_url)
+        self.assertContains(home, "Попросите владельца добавить объект")
+        self.assertNotContains(home, reverse("owner_add_cottage"))
+        self.assertNotContains(home, manual_booking_url)
+        self.assertRedirects(self.client.get(manual_booking_url), home_url)
 
     def test_manager_can_operate_own_bookings_but_cannot_manage_telegram(self):
         membership = Membership.objects.create(
