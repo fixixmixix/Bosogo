@@ -27,6 +27,8 @@ urlpatterns = [
     path("owner/bookings/new/", dashboard.add_booking, name="owner_add_booking"),
     path("owner/bookings/<uuid:reference>/", dashboard.booking_detail, name="owner_booking"),
     path("owner/bookings/<uuid:reference>/payments/new/", dashboard.add_payment, name="owner_add_payment"),
+    path("owner/bookings/<uuid:reference>/late-transfer/", dashboard.late_transfer,
+         name="owner_late_transfer"),
     path("owner/bookings/<uuid:reference>/dates/", dashboard.change_dates, name="owner_change_dates"),
     path("owner/bookings/<uuid:reference>/<slug:action>/", dashboard.booking_action,
          name="owner_booking_action"),

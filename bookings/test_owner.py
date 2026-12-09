@@ -191,6 +191,50 @@ class OwnerWorkflowTests(TestCase):
         self.client.force_login(self.cleaner.user)
         self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_late_transfer_keeps_other_booking_and_creates_only_one_replacement(self):
+        expired = self.booking(expires=timezone.now() - timedelta(minutes=1))
+        competing = self.booking(status=Booking.Status.CONFIRMED)
+        self.client.force_login(self.other)
+        url = reverse("owner_late_transfer", args=[expired.reference])
+        payment = {"action": "record", "amount": 2000, "reason": "Перевод после истечения резерва"}
+        self.assertEqual(self.client.post(url, payment).status_code, 404)
+
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(url, payment).status_code, 302)
+        self.assertEqual(self.client.post(url, payment).status_code, 302)
+        self.assertContains(self.client.get(url), payment["reason"])
+        dates = {"action": "replace", "check_in": expired.check_in, "check_out": expired.check_out}
+        self.assertEqual(self.client.post(url, dates).status_code, 409)
+        competing.refresh_from_db()
+        self.assertEqual(competing.status, Booking.Status.CONFIRMED)
+        self.assertIsNone(expired.late_transfer.resolved_at)
+
+        dates.update(check_in=expired.check_out, check_out=expired.check_out + timedelta(days=1))
+        self.assertEqual(self.client.post(url, dates).status_code, 302)
+        self.assertEqual(self.client.post(url, dates).status_code, 302)
+        expired.refresh_from_db()
+        replacement = expired.late_transfer.replacement
+        self.assertTrue(expired.hold_expired)
+        self.assertEqual(expired.amount_paid, 0)
+        self.assertEqual(replacement.prepayment_amount, 2000)
+        self.assertEqual(Booking.objects.count(), 3)
+        self.assertEqual(self.client.post(url, {"action": "refund"}).status_code, 409)
+
+    def test_late_transfer_refund_is_recorded_once(self):
+        expired = self.booking(expires=timezone.now() - timedelta(minutes=1))
+        self.client.force_login(self.owner)
+        url = reverse("owner_late_transfer", args=[expired.reference])
+        payment = {"action": "record", "amount": 2000, "reason": "Поздний перевод"}
+        self.assertEqual(self.client.post(url, payment).status_code, 302)
+        self.assertEqual(self.client.post(url, {"action": "refund"}).status_code, 302)
+        resolved_at = expired.late_transfer.resolved_at
+        self.assertEqual(self.client.post(url, {"action": "refund"}).status_code, 302)
+        expired.refresh_from_db()
+        self.assertTrue(expired.late_transfer.refunded)
+        self.assertEqual(expired.late_transfer.resolved_at, resolved_at)
+        self.assertContains(self.client.get(url), "Возврат записан")
+        self.assertEqual(Booking.objects.count(), 1)
+
     def test_late_prepayment_does_not_restore_hold(self):
         expired = self.booking(expires=timezone.now() - timedelta(seconds=1))
         current = self.booking()

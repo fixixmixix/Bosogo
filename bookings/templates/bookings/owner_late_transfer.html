@@ -1,0 +1,52 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Поздний перевод · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap receipt">
+  <a class="nav-link" href="{% url 'owner_booking' booking.reference %}">← К исходному резерву</a>
+  <section class="booking-panel">
+    <h1>Поздний перевод</h1>
+    {% if transfer %}
+      <dl class="receipt-details">
+        <div><dt>Получено</dt><dd>{{ transfer.amount }} сом</dd></div>
+        <div><dt>Причина</dt><dd>{{ transfer.reason }}</dd></div>
+        <div><dt>Записан</dt><dd>{{ transfer.recorded_at|date:"j E Y, H:i" }} · {{ transfer.recorded_by.get_username|default:"Пользователь удалён" }}</dd></div>
+        {% if transfer.resolved_at %}
+          <div><dt>Обработан</dt><dd>{{ transfer.resolved_at|date:"j E Y, H:i" }} · {{ transfer.resolved_by.get_username|default:"Пользователь удалён" }}</dd></div>
+        {% endif %}
+      </dl>
+    {% endif %}
+
+    {% if form.non_field_errors %}
+      <div class="form-notice" role="alert">{{ form.non_field_errors }}</div>
+    {% endif %}
+
+    {% if transfer.refunded %}
+      <p class="intro">Возврат записан на сумму {{ transfer.amount }} сом.</p>
+    {% elif transfer.replacement %}
+      <a class="nav-link" href="{% url 'owner_booking' transfer.replacement.reference %}">Открыть новую бронь</a>
+    {% else %}
+      {% if transfer %}
+        <h2>Создать новую бронь</h2>
+        <p class="intro">Выберите согласованные с гостем даты. Перевод будет учтён как предоплата.</p>
+      {% endif %}
+      <form class="owner-form" method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="{% if transfer %}replace{% else %}record{% endif %}">
+        {% for field in form.visible_fields %}
+          <div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
+        {% endfor %}
+        <button class="button" type="submit">{% if transfer %}Создать бронь с предоплатой{% else %}Сохранить перевод{% endif %}</button>
+      </form>
+      {% if transfer %}
+        <h2>Записать возврат</h2>
+        <p class="intro">После возврата денег гостю отметьте операцию здесь.</p>
+        <form method="post">
+          {% csrf_token %}
+          <button class="button" type="submit" name="action" value="refund">Отметить возврат {{ transfer.amount }} сом</button>
+        </form>
+      {% endif %}
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

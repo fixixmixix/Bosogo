@@ -86,6 +86,11 @@ class CottageBlockForm(DateChangeForm):
         self.fields["check_out"].label = "Открыть с"
 
 
+class LateTransferForm(forms.Form):
+    amount = forms.IntegerField(label="Сумма перевода, сом", min_value=1, max_value=2**63 - 1)
+    reason = forms.CharField(label="Причина позднего зачисления", max_length=250)
+
+
 class BookingPaymentForm(forms.Form):
     amount = forms.IntegerField(label="Сумма, сом", min_value=1, max_value=2**63 - 1)
     method = forms.ChoiceField(label="Способ оплаты", choices=BookingPayment.Method.choices)

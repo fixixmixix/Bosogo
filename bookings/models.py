@@ -135,6 +135,36 @@ class BookingPayment(models.Model):
         ]
 
 
+class LateTransfer(models.Model):
+    booking = models.OneToOneField(Booking, on_delete=models.PROTECT, related_name="late_transfer")
+    amount = models.PositiveBigIntegerField()
+    reason = models.CharField(max_length=250)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    replacement = models.OneToOneField(
+        Booking, null=True, blank=True, on_delete=models.PROTECT, related_name="applied_late_transfer",
+    )
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="late_transfer_positive"),
+            models.CheckConstraint(
+                condition=Q(replacement__isnull=True) | Q(resolved_at__isnull=False),
+                name="late_transfer_replacement_resolved",
+            ),
+        ]
+
+    @property
+    def refunded(self):
+        return self.resolved_at is not None and self.replacement_id is None
+
+
 class CottageBlock(models.Model):
     class Reason(models.TextChoices):
         MAINTENANCE = "maintenance", "Ремонт или обслуживание"

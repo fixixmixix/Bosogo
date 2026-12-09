@@ -24,6 +24,9 @@
       {% if amount_due > 0 and booking.status == "confirmed" or amount_due > 0 and booking.status == "completed" %}
         <a class="nav-link" href="{% url 'owner_add_payment' booking.reference %}">Внести доплату</a>
       {% endif %}
+      {% if booking.applied_late_transfer %}
+        <a class="nav-link" href="{% url 'owner_late_transfer' booking.applied_late_transfer.booking.reference %}">Источник предоплаты</a>
+      {% endif %}
       {% if booking.cottage.is_demo %}<p class="hint">Демо-бронь. Суммы используются для проверки сценария.</p>{% endif %}
     </section>
     <section class="booking-panel">
@@ -52,7 +55,10 @@
       {% elif booking.status == "hold" %}
         <h2>Предоплата</h2>
         {% if booking.hold_expired %}
-          <p class="intro">Окно резерва закончилось. Сверьте возможный перевод и предложите гостю отправить новую заявку.</p>
+          <p class="intro">Окно резерва закончилось.</p>
+          <a class="nav-link" href="{% url 'owner_late_transfer' booking.reference %}">
+            {% if booking.late_transfer %}Открыть поздний перевод{% else %}Записать поздний перевод{% endif %}
+          </a>
           {% if form.non_field_errors %}<div class="form-notice" role="alert">{{ form.non_field_errors }}</div>{% endif %}
         {% else %}
           <p class="intro">Резерв до {{ booking.hold_expires_at|date:"j E в H:i" }} по Бишкеку.</p>

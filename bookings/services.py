@@ -1,4 +1,5 @@
 from datetime import timedelta
+from uuid import uuid4
 
 from django.db import transaction
 from django.db.models import F, Q
@@ -6,7 +7,7 @@ from django.utils import timezone
 
 from .models import (
     Booking, BookingDateChange, BookingPayment, CleaningTask, Cottage, CottageBlock, Membership,
-    ProductEvent, TelegramNotice,
+    LateTransfer, ProductEvent, TelegramNotice,
 )
 
 
@@ -270,6 +271,50 @@ def record_booking_payment(user_id, reference, *, amount, method, request_key):
     return booking.payments.create(
         request_key=request_key, amount=amount, method=method, recorded_by_id=user_id,
     )
+
+
+@transaction.atomic
+def record_late_transfer(user_id, reference, *, amount, reason):
+    _, booking = lock_owner_booking(user_id, reference)
+    if not booking.hold_expired:
+        raise BookingRejected("Поздний перевод можно записать только для истёкшего резерва.")
+    if not 0 < amount <= 2**63 - 1 or not reason.strip() or len(reason) > 250:
+        raise BookingRejected("Укажите положительную сумму и причину перевода.")
+    transfer, created = LateTransfer.objects.get_or_create(
+        booking=booking,
+        defaults={"amount": amount, "reason": reason, "recorded_by_id": user_id},
+    )
+    if not created and (transfer.amount, transfer.reason) != (amount, reason):
+        raise BookingRejected("По этому резерву уже записан поздний перевод.")
+    return transfer
+
+
+@transaction.atomic
+def resolve_late_transfer(user_id, reference, *, check_in=None, check_out=None):
+    cottage, booking = lock_owner_booking(user_id, reference)
+    transfer = LateTransfer.objects.select_related("replacement").get(booking=booking)
+    refund = check_in is None and check_out is None
+    if transfer.resolved_at:
+        if refund and transfer.refunded:
+            return transfer
+        if transfer.replacement_id and (check_in, check_out) == (
+            transfer.replacement.check_in, transfer.replacement.check_out,
+        ):
+            return transfer
+        raise BookingRejected("Этот перевод уже обработан.")
+    if not refund:
+        replacement, _ = create_on_locked_cottage(
+            cottage, check_in=check_in, check_out=check_out,
+            guest_name=booking.guest_name, guest_phone=booking.guest_phone,
+            request_key=uuid4(), source=booking.source, status=Booking.Status.CONFIRMED,
+            prepayment_amount=transfer.amount,
+        )
+        transfer.replacement = replacement
+        ProductEvent.objects.create(booking=replacement, name=ProductEvent.Name.BOOKING_CONFIRMED)
+    transfer.resolved_at = timezone.now()
+    transfer.resolved_by_id = user_id
+    transfer.save(update_fields=["replacement", "resolved_at", "resolved_by"])
+    return transfer
 
 
 @transaction.atomic

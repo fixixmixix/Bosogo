@@ -15,8 +15,8 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .forms import BookingPaymentForm, CottageBlockForm, DateChangeForm, ManualBookingForm
-from .models import Booking, CleaningTask, Cottage, CottageBlock, Membership, ProductEvent, TelegramNotice
+from .forms import BookingPaymentForm, CottageBlockForm, DateChangeForm, LateTransferForm, ManualBookingForm
+from .models import Booking, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, ProductEvent, TelegramNotice
 from .notifications import issue_invite
 from .services import (
     BookingRejected,
@@ -33,8 +33,10 @@ from .services import (
     owner_cottages,
     record_booking_payment,
     record_checkout,
+    record_late_transfer,
     reopen_dates,
     reschedule_booking,
+    resolve_late_transfer,
 )
 
 
@@ -299,6 +301,53 @@ def add_payment(request, reference):
     eligible = booking.status in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED) and amount_due > 0
     return render(request, "bookings/owner_add_payment.html", {
         "booking": booking, "form": form, "amount_due": amount_due, "eligible": eligible,
+    }, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def late_transfer(request, reference):
+    booking = get_object_or_404(
+        owner_bookings(request.user.pk).select_related("cottage", "late_transfer__replacement"),
+        reference=reference,
+    )
+    transfer = getattr(booking, "late_transfer", None)
+    if transfer is None and not booking.hold_expired:
+        raise Http404
+    status = 200
+    action = request.POST.get("action") if request.method == "POST" else None
+    if request.method == "POST" and action not in ("record", "replace", "refund"):
+        raise Http404
+    refund = action == "refund"
+    use_dates = action == "replace" or (transfer is not None and action != "record")
+    form_class = DateChangeForm if use_dates else LateTransferForm
+    if refund:
+        form_class = forms.Form
+    form = form_class(
+        request.POST if request.method == "POST" else None,
+        label_suffix="",
+    )
+    if request.method == "POST":
+        if refund or form.is_valid():
+            try:
+                if refund:
+                    resolve_late_transfer(request.user.pk, reference)
+                elif action == "replace":
+                    resolve_late_transfer(request.user.pk, reference, **form.cleaned_data)
+                else:
+                    record_late_transfer(request.user.pk, reference, **form.cleaned_data)
+            except (Booking.DoesNotExist, LateTransfer.DoesNotExist) as error:
+                raise Http404 from error
+            except BookingRejected as error:
+                form.add_error(None, str(error))
+                status = 409
+            else:
+                return redirect("owner_late_transfer", reference=reference)
+        else:
+            status = 400
+    return render(request, "bookings/owner_late_transfer.html", {
+        "booking": booking, "transfer": transfer, "form": form,
     }, status=status)
 
 
