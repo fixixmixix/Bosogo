@@ -17,6 +17,43 @@ class Organization(models.Model):
         return self.name
 
 
+class OrganizationSubscription(models.Model):
+    class Status(models.TextChoices):
+        TRIAL = "trial", "Пробный период"
+        ACTIVE = "active", "Активна"
+        GRACE = "grace", "Льготный период"
+        EXPIRED = "expired", "Срок истёк"
+
+    organization = models.OneToOneField(Organization, on_delete=models.CASCADE, related_name="subscription")
+    plan_name = models.CharField("Тариф", max_length=80)
+    monthly_price_per_cottage = models.PositiveBigIntegerField("Сом за объект в месяц", null=True, blank=True)
+    trial_ends_on = models.DateField("Пробный период по", null=True, blank=True)
+    paid_through = models.DateField("Активный период по", null=True, blank=True)
+    grace_days = models.PositiveSmallIntegerField("Дней льготного периода", default=0)
+    pause_public_on_expiry = models.BooleanField("Приостанавливать заявки после истечения срока", default=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(trial_ends_on__isnull=False) | Q(paid_through__isnull=False),
+                name="subscription_has_end_date",
+            ),
+        ]
+
+    def status_on(self, day):
+        if self.paid_through and day <= self.paid_through:
+            return self.Status.ACTIVE
+        if self.trial_ends_on and day <= self.trial_ends_on:
+            return self.Status.TRIAL
+        ended_on = max(value for value in (self.paid_through, self.trial_ends_on) if value is not None)
+        if (day - ended_on).days <= self.grace_days:
+            return self.Status.GRACE
+        return self.Status.EXPIRED
+
+    def public_reservations_paused(self, day):
+        return self.pause_public_on_expiry and self.status_on(day) == self.Status.EXPIRED
+
+
 class Membership(models.Model):
     class Role(models.TextChoices):
         OWNER = "owner", "Владелец"

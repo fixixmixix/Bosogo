@@ -9,7 +9,8 @@ from django.utils import timezone
 from .booking_terms import record_baseline, record_terms
 from .models import (
     Booking, BookingDateChange, BookingDepositMovement, BookingPayment, BookingTermsVersion, CleaningTask, Cottage,
-    CottageBlock, LateTransfer, Membership, ProductEvent, Promise, RecoveryOffer, Resource, ResourceReservation,
+    CottageBlock, LateTransfer, Membership, OrganizationSubscription, ProductEvent, Promise, RecoveryOffer,
+    Resource, ResourceReservation,
     TelegramNotice,
 )
 from .operations import cleaning_tasks_for_chat
@@ -136,6 +137,9 @@ def reserve(
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [quota_key])
     if not Booking.objects.filter(cottage=cottage, request_key=request_key).exists():
         now = timezone.now()
+        subscription = OrganizationSubscription.objects.filter(organization_id=cottage.organization_id).first()
+        if subscription and subscription.public_reservations_paused(timezone.localdate(now)):
+            raise BookingRejected("Сейчас объект не принимает новые заявки через витрину.")
         if (limits.filter(status=Booking.Status.HOLD, hold_expires_at__gt=now).count() >= 3
                 or limits.filter(productevent__name=ProductEvent.Name.HOLD_CREATED,
                                  created_at__gt=now - timedelta(minutes=1)).count() >= 8):

@@ -133,6 +133,23 @@ def owned_cottages(user):
 @never_cache
 @login_required
 @require_safe
+def subscriptions(request):
+    organizations = list(owned_organizations(request.user).select_related("subscription"))
+    if not organizations:
+        raise Http404
+    today = timezone.localdate()
+    rows = []
+    for organization in organizations:
+        subscription = getattr(organization, "subscription", None)
+        status = subscription.status_on(today) if subscription else None
+        paused = bool(subscription and subscription.public_reservations_paused(today))
+        rows.append((organization, subscription, status, paused))
+    return render(request, "bookings/owner_subscriptions.html", {"rows": rows})
+
+
+@never_cache
+@login_required
+@require_safe
 def owner_exports(request):
     organizations = owned_organizations(request.user)
     if not organizations.exists():

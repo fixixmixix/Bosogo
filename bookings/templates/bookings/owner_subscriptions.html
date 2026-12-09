@@ -1,0 +1,34 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Подписка · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <h1>Подписка</h1>
+  <ul class="booking-list">
+    {% for organization, subscription, status, paused in rows %}
+      <li class="booking-panel">
+        <h2>{{ organization.name }}</h2>
+        {% if subscription %}
+          <dl class="receipt-details">
+            <div><dt>Статус</dt><dd>{{ status.label }}</dd></div>
+            <div><dt>Тариф</dt><dd>{{ subscription.plan_name }}</dd></div>
+            {% if subscription.monthly_price_per_cottage != None %}
+              <div><dt>Стоимость</dt><dd>{{ subscription.monthly_price_per_cottage }} сом за объект в месяц</dd></div>
+            {% endif %}
+            {% if subscription.trial_ends_on %}<div><dt>Пробный период по</dt><dd>{{ subscription.trial_ends_on|date:"j E Y" }}</dd></div>{% endif %}
+            {% if subscription.paid_through %}<div><dt>Активный период по</dt><dd>{{ subscription.paid_through|date:"j E Y" }}</dd></div>{% endif %}
+            <div><dt>Льготный период</dt><dd>{{ subscription.grace_days }} дн.</dd></div>
+          </dl>
+          {% if paused %}
+            <p class="owner-message">Приём новых заявок с витрины приостановлен. Календарь и экспорт доступны.</p>
+          {% elif subscription.pause_public_on_expiry %}
+            <p class="hint">После окончания подписки и льготного периода приём новых заявок с витрины приостановится.</p>
+          {% endif %}
+        {% else %}
+          <p>Тариф пока не назначен.</p>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</main>
+{% endblock %}

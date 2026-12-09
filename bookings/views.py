@@ -35,7 +35,9 @@ def demo(request):
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 def storefront(request, slug):
-    cottage = get_object_or_404(Cottage, slug=slug, is_published=True)
+    cottage = get_object_or_404(
+        Cottage.objects.select_related("organization__subscription"), slug=slug, is_published=True,
+    )
     if request.method == "POST":
         retry_after = consume_storefront_attempt(request)
         if retry_after is not None:
@@ -46,6 +48,8 @@ def storefront(request, slug):
             response["Retry-After"] = str(retry_after)
             return response
     today = timezone.localdate()
+    subscription = getattr(cottage.organization, "subscription", None)
+    paused = bool(subscription and subscription.public_reservations_paused(today))
     resources = None
     if settings.BOSOGO_PROMISE_ENGINE_ENABLED:
         resources = Resource.objects.filter(
@@ -82,7 +86,7 @@ def storefront(request, slug):
             status = 400
 
     return render(
-        request, "bookings/storefront.html", {"cottage": cottage, "form": form}, status=status
+        request, "bookings/storefront.html", {"cottage": cottage, "form": form, "paused": paused}, status=status
     )
 
 

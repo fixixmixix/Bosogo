@@ -40,6 +40,9 @@
 
       <div class="booking-panel" id="booking">
         <h2>Даты поездки</h2>
+        {% if paused %}
+          <p class="intro">Сейчас объект не принимает новые заявки через витрину.</p>
+        {% else %}
         <p class="intro">После заявки даты будут зарезервированы на 30 минут.</p>
         <form class="booking-form" method="post" action="{% url 'storefront' cottage.slug %}#booking"
               data-weekday-price="{{ cottage.weekday_price|unlocalize }}"
@@ -69,6 +72,7 @@
           <button class="button" type="submit">Зарезервировать даты</button>
           {% if cottage.is_demo %}<p class="hint">Для теста используйте вымышленные имя и телефон.</p>{% endif %}
         </form>
+        {% endif %}
       </div>
     </div>
   </section>

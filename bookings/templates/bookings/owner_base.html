@@ -11,6 +11,7 @@
       {% is_organization_owner request.user as is_organization_owner %}
       {% if is_organization_owner %}
         <a class="nav-link" href="{% url 'owner_setup' %}">Настройка</a>
+        <a class="nav-link" href="{% url 'owner_subscriptions' %}">Подписка</a>
         <a class="nav-link" href="{% url 'owner_exports' %}">Экспорт</a>
         <a class="nav-link" href="{% url 'owner_telegram' %}">Telegram</a>
       {% endif %}
