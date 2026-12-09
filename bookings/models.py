@@ -463,6 +463,28 @@ class IncidentRecovery(models.Model):
     applied_at = models.DateTimeField(auto_now_add=True)
 
 
+class BookingTermsVersion(models.Model):
+    class Reason(models.TextChoices):
+        BASELINE = "baseline", "Исходные условия"
+        CONFIRMED = "confirmed", "Подтверждение брони"
+        DATES = "dates", "Перенос дат"
+        REPLACEMENT = "replacement", "Замена услуги"
+
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="terms_versions")
+    number = models.PositiveIntegerField()
+    reason = models.CharField(max_length=12, choices=Reason.choices)
+    check_in = models.DateField()
+    check_out = models.DateField()
+    total_price = models.PositiveBigIntegerField()
+    service_slots = models.JSONField(default=list)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["booking", "number"], name="unique_booking_terms_version"),
+        ]
+
+
 class BookingDateChange(models.Model):
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="date_changes")
     changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)

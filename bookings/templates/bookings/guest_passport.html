@@ -7,14 +7,19 @@
   <section class="booking-panel" aria-labelledby="passport-title">
     <p class="location">{{ cottage_name }}</p>
     <h1 id="passport-title">Паспорт брони</h1>
-    <dl class="receipt-details">
-      <div><dt>Заезд</dt><dd>{{ check_in|date:"j E Y" }}, с 14:00</dd></div>
-      <div><dt>Выезд</dt><dd>{{ check_out|date:"j E Y" }}, до 12:00</dd></div>
-      {% for slot in services %}
-        <div><dt>{{ slot.resource__name }}</dt><dd>{{ slot.start_at|date:"j E H:i" }} – {{ slot.end_at|date:"j E H:i" }}</dd></div>
-      {% endfor %}
-    </dl>
+    <h2>Текущие условия{% if terms.number %} · версия {{ terms.number }}{% endif %}</h2>
+    {% include "bookings/passport_terms.html" with terms=terms services=services only %}
     <p class="hint">Время по Бишкеку.</p>
+    {% if history %}
+      <details>
+        <summary>Предыдущие условия</summary>
+        {% for previous, previous_services in history %}
+          <h3>Версия {{ previous.number }} · {{ previous.get_reason_display }}</h3>
+          <p class="hint">Записано {{ previous.recorded_at|date:"j E Y, H:i" }}.</p>
+          {% include "bookings/passport_terms.html" with terms=previous services=previous_services only %}
+        {% endfor %}
+      </details>
+    {% endif %}
     {% if error_message %}<p class="form-notice" role="alert">{{ error_message }}</p>{% endif %}
     {% if offers %}
       <h2>Предложенная замена</h2>

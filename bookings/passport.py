@@ -10,7 +10,8 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from .models import Booking, RecoveryOffer, Resource, ResourceReservation
+from .booking_terms import confirmed_services, snapshot_services
+from .models import Booking, RecoveryOffer
 from .readiness import assess, can_check, latest_cottage_incident, preparation, with_latest_evidence
 from .recovery_offers import accept_offer, available_offers
 from .services import BookingRejected
@@ -67,10 +68,12 @@ def guest_passport(request, token):
             return response
 
     offers = RecoveryOffer.objects.filter(original__booking=booking).select_related("target", "original__resource")
-    services = booking.resource_reservations.filter(
-        status=ResourceReservation.Status.CONFIRMED,
-        resource__kind__in=(Resource.Kind.SAUNA, Resource.Kind.TRANSPORT),
-    ).order_by("start_at", "pk").values("resource__name", "start_at", "end_at")
+    versions = list(booking.terms_versions.order_by("-number")[:11])
+    current = versions[0] if versions else None
+    services = snapshot_services(current) if current else [
+        {"name": slot.resource.name, "start_at": slot.start_at, "end_at": slot.end_at}
+        for slot in confirmed_services(booking)
+    ]
     prep = preparation(booking, now)
     incident_at = latest_cottage_incident(booking)
     promises = list(with_latest_evidence(booking.promises.order_by("due_at", "pk")))
@@ -78,9 +81,9 @@ def guest_passport(request, token):
         raise Http404
     response = render(request, "bookings/guest_passport.html", {
         "cottage_name": booking.cottage.name,
-        "check_in": booking.check_in,
-        "check_out": booking.check_out,
+        "terms": current or booking,
         "services": services,
+        "history": [(version, snapshot_services(version)) for version in versions[1:]],
         "offers": available_offers(offers, now).order_by("start_at", "pk"),
         "applied_offers": offers.filter(recovery__isnull=False).order_by("-recovery__applied_at"),
         "error_message": error_message,

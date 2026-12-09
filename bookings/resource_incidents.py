@@ -5,8 +5,9 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
+from .booking_terms import record_baseline, record_terms
 from .models import (
-    Booking, Cottage, Incident, IncidentImpact, IncidentRecovery, Membership, Promise, Resource,
+    Booking, BookingTermsVersion, Cottage, Incident, IncidentImpact, IncidentRecovery, Membership, Promise, Resource,
     ResourceReservation,
 )
 from .notifications import enqueue_incident_notice
@@ -106,6 +107,7 @@ def apply_outage_replacement(user_id, incident_id, original_id, *, resource_id, 
     )
     if promise.state in (Promise.State.FULFILLED, Promise.State.WAIVED):
         raise BookingRejected("Услуга уже закрыта. Изменение слота недоступно.")
+    record_baseline(booking)
     replacement = booking.resource_reservations.create(
         resource=target, actor_id=user_id, start_at=start, end_at=end,
         status=ResourceReservation.Status.CONFIRMED, source=ResourceReservation.Source.BOOKING,
@@ -121,6 +123,7 @@ def apply_outage_replacement(user_id, incident_id, original_id, *, resource_id, 
     promise.save(update_fields=[
         "due_at", "version", "state", "verified_by", "verified_at", "verification_valid_until", "updated_at",
     ])
+    record_terms(booking, BookingTermsVersion.Reason.REPLACEMENT)
     return IncidentRecovery.objects.create(
         incident=incident, original=original, replacement=replacement, consent_note=consent_note, applied_by_id=user_id,
     )
