@@ -14,6 +14,7 @@ from django.views.decorators.http import require_http_methods
 from icalendar import Calendar
 
 from .calendar_network import CalendarDownloadError, MAX_FILE_BYTES, SYNC_INTERVAL_MINUTES, download_calendar
+from .calendar_recurrence import excluded_dates, expanded_dates
 from .dashboard import owned_cottages
 from .models import Booking, CottageBlock, CottageCalendarSource
 from .promises import LOCAL, local_time
@@ -80,19 +81,28 @@ def read_ical(content):
         raise forms.ValidationError("В файле должно быть не более 1000 событий.")
 
     spans = []
+    occurrences = 0
     for event in events:
         if event.name != "VEVENT" or event.errors:
             raise forms.ValidationError("Файл содержит повреждённое событие или неподдерживаемый компонент.")
+        if "RECURRENCE-ID" in event:
+            raise forms.ValidationError("Отдельные изменения событий серии пока не поддерживаются.")
         if str(event.get("STATUS", "")).upper() == "CANCELLED" or str(event.get("TRANSP", "OPAQUE")).upper() == "TRANSPARENT":
             continue
-        if any(name in event for name in ("RRULE", "RDATE", "EXDATE", "EXRULE", "RECURRENCE-ID")):
-            raise forms.ValidationError("Загрузите календарь с отдельными датами без повторяющихся событий.")
+        recurring = "RRULE" in event
+        if "RDATE" in event or "EXRULE" in event or ("EXDATE" in event and not recurring):
+            raise forms.ValidationError("Правило повторения содержит неподдерживаемые исключения.")
         start = getattr(event.get("DTSTART"), "dt", None)
         end = getattr(event.get("DTEND"), "dt", None)
         if "DTEND" in event and "DURATION" in event:
             raise forms.ValidationError("У события должен быть один способ указать окончание.")
         if isinstance(start, datetime) or isinstance(end, datetime):
+            if recurring:
+                raise forms.ValidationError("Повторения поддерживаются только для событий на весь день.")
             spans.append(timed_event_span(event, start, end))
+            occurrences += 1
+            if occurrences > MAX_EVENTS:
+                raise forms.ValidationError("Суммарное число событий с повторениями должно быть не больше 1000.")
             continue
         if type(start) is not date or ("DTEND" in event and type(end) is not date):
             raise forms.ValidationError("Укажите дату начала и проверьте формат окончания события.")
@@ -106,7 +116,16 @@ def read_ical(content):
                 raise forms.ValidationError("Событие выходит за диапазон дат.") from error
         if end <= start:
             raise forms.ValidationError("Дата окончания события должна быть позже начала.")
-        spans.append((start, end))
+        starts = expanded_dates(event, start, MAX_EVENTS - occurrences) if recurring else [start]
+        occurrences += len(starts)
+        if occurrences > MAX_EVENTS:
+            raise forms.ValidationError("Суммарное число событий с повторениями должно быть не больше 1000.")
+        excluded = excluded_dates(event) if recurring else set()
+        duration = end - start
+        try:
+            spans.extend((day, day + duration) for day in starts if day not in excluded)
+        except OverflowError as error:
+            raise forms.ValidationError("Одно из повторений выходит за диапазон дат.") from error
     return merge_spans(spans)
 
 

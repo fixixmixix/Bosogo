@@ -17,7 +17,7 @@
         <button class="nav-link owner-logout" type="submit" name="action" value="disconnect">Отключить автообновление</button>
       </form>
     {% else %}
-      <p>Можно импортировать события на весь день и со временем начала и окончания. Повторяющиеся события пока недоступны.</p>
+      <p>Поддерживаются отдельные события и конечные ежедневные или еженедельные серии на весь день.</p>
       <form class="owner-form" method="post" enctype="multipart/form-data">
         {% csrf_token %}
         <div class="field">{{ form.calendar.label_tag }}{{ form.calendar }}{{ form.calendar.errors }}</div>

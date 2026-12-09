@@ -117,7 +117,7 @@ class CalendarImportTests(TestCase):
         imported = CottageBlock.objects.get()
         self.assertEqual(imported.check_out, self.day(4))
         self.assertContains(
-            self.preview((4, 5), extra="RRULE:FREQ=DAILY;COUNT=2"), "без повторяющихся событий", status_code=400,
+            self.preview((4, 5), extra="RRULE:FREQ=DAILY"), "число повторений, либо дату окончания", status_code=400,
         )
         empty = self.preview()
         self.assertContains(empty, "Открыть ранее загруженные периоды")
@@ -156,6 +156,45 @@ class CalendarImportTests(TestCase):
                 response = self.preview_file(self.serialize_calendar([(start, end)]))
                 self.assertEqual(response.status_code, 400)
                 self.assertFalse(response.context["preview"])
+        self.assertFalse(CottageBlock.objects.exists())
+
+    def test_finite_all_day_series_respects_start_duration_until_and_exclusions(self):
+        monday = (7 - self.today.weekday()) % 7 + 7
+        first = self.day(monday)
+        wednesday = first + timedelta(days=2)
+        daily_start = first + timedelta(days=33)
+        daily_end = daily_start + timedelta(days=2)
+        daily_until = daily_start + timedelta(days=6)
+        content = self.serialize_calendar([
+            (
+                f"DTSTART;VALUE=DATE:{first:%Y%m%d}", "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;INTERVAL=2;COUNT=5",
+                f"EXDATE;VALUE=DATE:{wednesday:%Y%m%d}",
+            ),
+            (
+                f"DTSTART;VALUE=DATE:{daily_start:%Y%m%d}", f"DTEND;VALUE=DATE:{daily_end:%Y%m%d}",
+                f"RRULE:FREQ=DAILY;INTERVAL=3;UNTIL={daily_until:%Y%m%d}",
+            ),
+        ])
+        result = self.preview_file(content)
+        self.assertContains(result, "Закрыть периоды")
+        self.assertRedirects(self.apply(result.context["preview"]), self.url)
+        base = [(first + timedelta(days=offset), first + timedelta(days=offset + 1)) for offset in (0, 14, 16, 28)]
+        daily = [(daily_start + timedelta(days=offset), daily_end + timedelta(days=offset)) for offset in (0, 3, 6)]
+        self.assertEqual(list(CottageBlock.objects.order_by("check_in").values_list("check_in", "check_out")),
+                         base + daily)
+        self.assertEqual(self.book(monday + 2, monday + 3).status, Booking.Status.HOLD)
+
+    def test_oversized_and_overridden_series_are_rejected_as_a_whole(self):
+        result = self.preview_file(self.serialize_calendar([
+            (f"DTSTART;VALUE=DATE:{self.day(2):%Y%m%d}", "RRULE:FREQ=DAILY;COUNT=1000"),
+            (f"DTSTART;VALUE=DATE:{self.day(5):%Y%m%d}",),
+        ]))
+        self.assertContains(result, "не больше 1000", status_code=400)
+        day = self.day(4).strftime("%Y%m%d")
+        override = self.preview_file(self.serialize_calendar([
+            (f"DTSTART;VALUE=DATE:{day}", f"RECURRENCE-ID;VALUE=DATE:{day}", "STATUS:CANCELLED"),
+        ]))
+        self.assertContains(override, "Отдельные изменения событий серии", status_code=400)
         self.assertFalse(CottageBlock.objects.exists())
 
     def preview_source(self, *spans):
@@ -206,7 +245,8 @@ class CalendarImportTests(TestCase):
         self.assertEqual(list(active.values_list("check_in", "check_out")), [(self.day(5), self.day(7))])
 
         self.book(8, 9)
-        with patch("bookings.calendar_sync.download_calendar", return_value=self.calendar_file((8, 10))):
+        series = self.calendar_file((6, None), extra="RRULE:FREQ=DAILY;INTERVAL=2;COUNT=2")
+        with patch("bookings.calendar_sync.download_calendar", return_value=series):
             check_due_source()
         self.assertEqual(source.state, state.CONFLICT)
         self.assertEqual(source.last_success_at, last_success)
