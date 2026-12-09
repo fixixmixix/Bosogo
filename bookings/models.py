@@ -431,6 +431,34 @@ class CleaningIncident(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class Evidence(models.Model):
+    class Kind(models.TextChoices):
+        CHECKBOX = "checkbox", "Чек-лист"
+        PHOTO = "photo", "Фото JPEG"
+
+    promise = models.ForeignKey(Promise, on_delete=models.PROTECT, related_name="evidence")
+    task = models.ForeignKey(CleaningTask, null=True, blank=True, on_delete=models.SET_NULL)
+    promise_version = models.PositiveIntegerField()
+    verification_policy = models.CharField(max_length=12, choices=Promise.Verification.choices)
+    request_key = models.UUIDField(editable=False)
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(default=timezone.now)
+    valid_until = models.DateTimeField()
+    description = models.CharField(max_length=500, blank=True)
+    photo = models.BinaryField(null=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["promise", "-created_at", "-id"], name="promise_evidence_latest"),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=["promise", "request_key"], name="promise_evidence_request"),
+            models.CheckConstraint(condition=Q(valid_until__gt=F("created_at")), name="evidence_validity_order"),
+            models.CheckConstraint(condition=Q(photo__isnull=True) | Q(kind="photo"), name="evidence_photo_kind"),
+        ]
+
+
 class ProductEvent(models.Model):
     class Name(models.TextChoices):
         HOLD_CREATED = "hold_created", "Резервы с витрины"

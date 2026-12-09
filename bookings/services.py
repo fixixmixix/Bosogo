@@ -295,7 +295,9 @@ def reschedule_booking(user_id, reference, *, check_in, check_out, old, quoted_t
         ).update(
             start_at=local_time(check_in), end_at=local_time(check_out),
         )
-        booking.promises.filter(kind__in=(Promise.Kind.ACCESS, Promise.Kind.CLEANLINESS)).update(
+        booking.promises.filter(kind__in=(
+            Promise.Kind.ACCESS, Promise.Kind.CLEANLINESS, Promise.Kind.HEATING, Promise.Kind.HOT_WATER, Promise.Kind.WIFI,
+        )).update(
             due_at=local_time(check_in, 14), version=F("version") + 1,
             state=Promise.State.PLANNED, verified_at=None, verified_by=None,
             verification_valid_until=None, updated_at=timezone.now(),

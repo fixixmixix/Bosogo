@@ -1,0 +1,170 @@
+from datetime import timedelta
+from io import BytesIO, StringIO
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+from PIL import Image
+
+from .incidents import record_incident
+from .models import Booking, CleaningTask, Cottage, Evidence, Membership, Organization, Promise, Resource
+from .promises import local_time
+from .readiness import EVIDENCE_TTL, PHOTO_RETENTION
+
+
+class ReadinessTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        org = Organization.objects.create(name="Readiness", slug="readiness")
+        elsewhere = Organization.objects.create(name="Other", slug="other")
+        users = get_user_model()
+        cls.owner = users.objects.create_user(username="proof-owner")
+        cls.manager = users.objects.create_user(username="proof-manager")
+        cls.outsider = users.objects.create_user(username="proof-outsider")
+        Membership.objects.create(organization=org, user=cls.owner, role=Membership.Role.OWNER)
+        Membership.objects.create(organization=org, user=cls.manager, role=Membership.Role.MANAGER)
+        Membership.objects.create(organization=elsewhere, user=cls.outsider, role=Membership.Role.OWNER)
+        cls.cleaner = Membership.objects.create(
+            organization=org, user=users.objects.create_user(username="proof-cleaner"),
+            role=Membership.Role.CLEANER, telegram_chat_id=500,
+        )
+        cls.cottage = Cottage.objects.create(
+            name="Домик", slug="proof-home", location="Чон-Кемин", organization=org,
+            weekday_price=5000, weekend_price=5000,
+        )
+        cls.room = Resource.objects.create(
+            name=cls.cottage.name, cottage=cls.cottage, organization=org, kind=Resource.Kind.COTTAGE,
+        )
+        cls.today = timezone.localdate() + timedelta(days=1)
+        cls.now = local_time(cls.today, 13)
+        cls.booking = Booking.objects.create(
+            cottage=cls.cottage, check_in=cls.today, check_out=cls.today + timedelta(days=3),
+            guest_name="Гость", guest_phone="+0000000000", status=Booking.Status.CONFIRMED,
+            total_price=15000, hold_expires_at=cls.now, request_key=uuid4(),
+        )
+        cls.promise = Promise.objects.create(
+            booking=cls.booking, kind=Promise.Kind.HEATING, title="Отопление", due_at=local_time(cls.today, 14),
+        )
+        cls.promise.resources.add(cls.room)
+
+    def setUp(self):
+        self.client.force_login(self.owner)
+        clock = patch("django.utils.timezone.now", return_value=self.now)
+        self.clock = clock.start()
+        self.addCleanup(clock.stop)
+        self.graph = reverse("owner_booking_promises", args=[self.booking.reference])
+        self.check = reverse("owner_promise_check", args=[self.booking.reference, self.promise.pk])
+
+    @staticmethod
+    def photo():
+        buffer = BytesIO()
+        Image.new("RGB", (32, 32), "beige").save(buffer, format="JPEG")
+        return buffer.getvalue()
+
+    def submit(self, **overrides):
+        return self.client.post(self.check, {
+            "action": "record", "version": self.promise.version, "request_key": uuid4(), "checked": "on", **overrides,
+        })
+
+    def test_photo_policy_requires_valid_photo_and_scopes_access_and_retention(self):
+        result = self.client.post(self.check, {
+            "action": "policy", "version": self.promise.version, "policy": Promise.Verification.PHOTO,
+        })
+        self.assertRedirects(result, self.check)
+        self.promise.refresh_from_db()
+        self.assertContains(self.submit(), "обязательно фото JPEG", status_code=409)
+        bogus = SimpleUploadedFile("proof.jpg", b"fake image", content_type="image/jpeg")
+        self.assertContains(self.submit(photo=bogus), "Отправьте корректное фото JPEG", status_code=400)
+        self.assertFalse(Evidence.objects.exists())
+        self.promise.refresh_from_db()
+        self.assertEqual(self.promise.state, Promise.State.PLANNED)
+
+        self.client.force_login(self.manager)
+        self.assertEqual(self.client.post(self.check, {"action": "policy"}).status_code, 404)
+        photo = SimpleUploadedFile("proof.jpg", self.photo(), content_type="image/jpeg")
+        self.assertRedirects(self.submit(photo=photo), self.check)
+        evidence = Evidence.objects.get(promise=self.promise)
+        self.assertEqual(evidence.created_by, self.manager)
+        self.assertContains(self.client.get(self.graph), "Готово")
+        url = reverse("owner_evidence_photo", args=[self.booking.reference, evidence.pk])
+        response = self.client.get(url)
+        self.assertEqual(response["Content-Type"], "image/jpeg")
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertTrue(response.content.startswith(b"\xff\xd8"))
+
+        self.client.force_login(self.outsider)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.submit().status_code, 404)
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.clock.return_value = self.now + PHOTO_RETENTION
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        call_command("purge_evidence_photos", stdout=StringIO())
+        evidence.refresh_from_db()
+        self.assertIsNone(evidence.photo)
+        self.assertEqual(evidence.kind, Evidence.Kind.PHOTO)
+
+    def test_incident_and_expiration_require_fresh_check_without_duplicates(self):
+        key = uuid4()
+        for _ in range(2):
+            self.assertRedirects(self.submit(request_key=key), self.check)
+        self.assertEqual(self.promise.evidence.count(), 1)
+        self.assertContains(self.client.get(self.graph), "Готово")
+
+        departure = Booking.objects.create(
+            cottage=self.cottage, check_in=self.today - timedelta(days=1), check_out=self.today,
+            guest_name="Гость", guest_phone="+0000000000", status=Booking.Status.COMPLETED,
+            total_price=5000, hold_expires_at=self.now, request_key=uuid4(),
+        )
+        task = CleaningTask.objects.create(booking=departure, cleaner=self.cleaner)
+        self.clock.return_value = self.now + timedelta(minutes=10)
+        record_incident(task.pk, self.cleaner.telegram_chat_id, 1, "Сбой отопления", self.photo())
+        graph = self.client.get(self.graph)
+        self.assertContains(graph, "После проверки есть сообщение о поломке.")
+        self.assertNotContains(graph, "Готово")
+
+        self.clock.return_value = self.now + timedelta(minutes=20)
+        self.assertRedirects(self.submit(), self.check)
+        self.assertContains(self.client.get(self.graph), "Готово")
+        self.clock.return_value += EVIDENCE_TTL
+        graph = self.client.get(self.graph)
+        self.assertContains(graph, "Срок подтверждения истёк")
+        self.assertNotContains(graph, "Готово")
+        self.assertEqual(self.promise.evidence.count(), 2)
+
+    def test_cleanliness_uses_previous_cleaning_and_blocks_verification_until_finished(self):
+        self.promise.kind = Promise.Kind.CLEANLINESS
+        self.promise.title = "Чистота"
+        self.promise.save(update_fields=["kind", "title"])
+        self.assertContains(self.client.get(self.graph), "Недостаточно данных")
+        departure = Booking.objects.create(
+            cottage=self.cottage, check_in=self.today - timedelta(days=1), check_out=self.today,
+            guest_name="Гость", guest_phone="+0000000000", status=Booking.Status.COMPLETED,
+            total_price=5000, hold_expires_at=self.now, request_key=uuid4(),
+        )
+        task = CleaningTask.objects.create(booking=departure, started_at=local_time(self.today, 12))
+        self.assertContains(self.client.get(self.graph), "Запас 25 мин.")
+        self.assertContains(self.submit(), "завершите уборку", status_code=409)
+        task.done_at = self.now
+        task.save(update_fields=["done_at"])
+        self.assertNotContains(self.client.get(self.graph), "Готово")
+        self.assertRedirects(self.submit(), self.check)
+        self.assertEqual(Evidence.objects.get().task_id, task.pk)
+        self.assertContains(self.client.get(self.graph), "Готово")
+
+    def test_policy_change_preserves_history_and_rejects_outdated_form(self):
+        self.assertRedirects(self.submit(), self.check)
+        self.assertRedirects(self.client.post(self.check, {
+            "action": "policy", "version": self.promise.version, "policy": Promise.Verification.PHOTO,
+        }), self.check)
+        graph = self.client.get(self.graph)
+        self.assertNotContains(graph, "Готово")
+        self.assertContains(graph, "Условия проверки изменились")
+        self.assertContains(self.submit(), "Условия изменились", status_code=409)
+        self.assertEqual(Evidence.objects.get().promise_version, self.promise.version)

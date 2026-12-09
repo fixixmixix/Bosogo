@@ -201,7 +201,7 @@ class PromiseBackfillTests(TransactionTestCase):
         before = [("bookings", "0014_booking_deposit_movements")]
         after = [("bookings", "0016_cleaning_task_start")]
         MigrationExecutor(connection).migrate([("bookings", "0007_bookingpayment")])
-        self.addCleanup(lambda: MigrationExecutor(connection).migrate(after))
+        self.addCleanup(self.restore_latest_migrations)
         executor = MigrationExecutor(connection)
         executor.migrate(before)
         legacy = executor.loader.project_state(before).apps
@@ -238,3 +238,8 @@ class PromiseBackfillTests(TransactionTestCase):
         self.assertEqual(ResourceReservation.objects.filter(
             resource__cottage_id=cottage.pk, status="confirmed",
         ).count(), 2)
+
+    @staticmethod
+    def restore_latest_migrations():
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
