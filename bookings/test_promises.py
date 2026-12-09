@@ -20,7 +20,7 @@ from .models import (
 from .notifications import acknowledge_notice, claim_notice
 from .promises import Slot, cottage_resource, evaluate_booking_request, local_time, within_weekly_hours
 from .services import BookingRejected, confirm_prepayment, record_late_transfer, reserve, resolve_late_transfer
-from .telegram import send_notice, show_outage
+from .telegram import send_notice, show_outage, staff_outage
 
 
 class PromiseEngineTests(TransactionTestCase):
@@ -49,6 +49,55 @@ class PromiseEngineTests(TransactionTestCase):
             guest_name="Демо", guest_phone="+0000000000", request_key=uuid4(),
             services=(slot or self.slot,),
         )
+
+    def test_staff_reports_assigned_resource_from_telegram_once(self):
+        cleaner = Membership.objects.create(
+            organization=self.org, user=get_user_model().objects.create_user(username="telegram-staff"),
+            role=Membership.Role.CLEANER, telegram_chat_id=500,
+        )
+        self.a.cleaner = cleaner
+        self.a.save(update_fields=["cleaner"])
+        room = cottage_resource(self.a)
+        other_room = cottage_resource(self.b)
+        staff = Resource.objects.create(
+            organization=self.org, name="Test staff resource", kind=Resource.Kind.STAFF,
+            staff_member=cleaner,
+        )
+        Membership.objects.filter(user=self.owner).update(telegram_chat_id=501)
+        booking = self.hold(self.a)
+        answer = AsyncMock()
+        message = Mock(chat=Mock(id=500), message_id=101, answer=answer)
+
+        async_to_sync(staff_outage)(message, Mock(args=None))
+        resources = answer.await_args.args[0]
+        self.assertIn(f"#{room.pk} {room.name}", resources)
+        self.assertIn(f"#{staff.pk} {staff.name}", resources)
+        self.assertNotIn(f"#{other_room.pk} {other_room.name}", resources)
+        self.assertNotIn(f"#{self.sauna.pk} {self.sauna.name}", resources)
+        for denied in (other_room, self.sauna):
+            async_to_sync(staff_outage)(message, Mock(args=f"{denied.pk} Not assigned"))
+            answer.assert_awaited_with("Ресурс недоступен.")
+        self.assertFalse(Incident.objects.exists())
+
+        command = Mock(args=f"{room.pk} Broken lock")
+        async_to_sync(staff_outage)(message, command)
+        async_to_sync(staff_outage)(message, command)
+        incident = Incident.objects.get()
+        self.assertEqual(incident.resource, room)
+        self.assertEqual(incident.reported_by, cleaner.user)
+        self.assertEqual(incident.description, "Broken lock")
+        self.assertIsNone(incident.expected_end)
+        self.assertTrue(incident.impacts.filter(reservation__booking=booking).exists())
+        self.assertEqual(TelegramNotice.objects.filter(incident=incident).count(), 1)
+        self.client.force_login(self.owner)
+        detail = reverse("owner_incident", args=[incident.pk])
+        self.assertContains(self.client.get(detail), "Broken lock")
+
+        cleaner.telegram_chat_id = None
+        cleaner.save(update_fields=["telegram_chat_id"])
+        async_to_sync(staff_outage)(message, Mock(args=f"{staff.pk} Cannot work"))
+        answer.assert_awaited_with("Ресурс недоступен.")
+        self.assertEqual(Incident.objects.count(), 1)
 
     def test_shared_sauna_outage_links_both_bookings_and_invalidates_evidence(self):
         first = self.hold(self.a)

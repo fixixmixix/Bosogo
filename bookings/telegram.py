@@ -18,14 +18,14 @@ from .incidents import (
     active_task_for_chat,
     record_incident,
 )
-from .models import CleaningTask, Incident, Membership, TelegramNotice
+from .models import CleaningTask, Cottage, Incident, Membership, Resource, TelegramNotice
 from .notifications import (
     acknowledge_notice, claim_notice, claimed_notice, current_notices, link_chat, retry_notice,
 )
 from .promises import LOCAL
-from .resource_incidents import impacted_bookings
+from .resource_incidents import impacted_bookings, report_staff_outage, staff_outage_resources
 from .operations import cleaning_plans, cleaning_tasks_for_chat, upcoming_cleaning_tasks
-from .services import finish_cleaning_in_telegram, start_cleaning_in_telegram
+from .services import BookingRejected, finish_cleaning_in_telegram, start_cleaning_in_telegram
 
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,7 @@ router = Router()
 router.message.filter(F.chat.type == ChatType.PRIVATE)
 router.callback_query.filter(F.message.chat.type == ChatType.PRIVATE)
 TASKS_PER_PAGE = 8
+OUTAGE_RESOURCES_PER_PAGE = 10
 
 
 @router.message(CommandStart())
@@ -183,6 +184,43 @@ async def report_incident(message: Message, bot: Bot):
         await message.answer("Не удалось загрузить фото. Попробуйте отправить его ещё раз.")
     else:
         await message.answer("Инцидент сохранён в карточке брони.")
+
+
+@router.message(Command("outage"))
+async def staff_outage(message: Message, command: CommandObject):
+    arguments = (command.args or "").strip()
+    page = re.fullmatch(r"page ([1-9][0-9]{0,3})", arguments)
+    if not arguments or page:
+        number = int(page[1]) if page else 1
+        offset = (number - 1) * OUTAGE_RESOURCES_PER_PAGE
+        resources = [
+            row async for row in staff_outage_resources(message.chat.id)
+            .order_by("name", "pk").values_list("pk", "name")[offset:offset + OUTAGE_RESOURCES_PER_PAGE + 1]
+        ]
+        if not resources:
+            await message.answer("На этой странице нет ресурсов." if offset else "У вас нет ресурсов для отчёта о сбое.")
+            return
+        lines = ["Отправьте /outage НОМЕР описание сбоя."]
+        lines.extend(f"#{resource_id} {name}" for resource_id, name in resources[:OUTAGE_RESOURCES_PER_PAGE])
+        if len(resources) > OUTAGE_RESOURCES_PER_PAGE:
+            lines.append(f"Следующая страница: /outage page {number + 1}")
+        await message.answer("\n".join(lines))
+        return
+
+    match = re.fullmatch(r"([1-9][0-9]{0,18})\s+(.+)", arguments, re.DOTALL)
+    if not match or int(match[1]) > 2**63 - 1:
+        await message.answer("Укажите номер ресурса и описание. Команда /outage покажет доступные ресурсы.")
+        return
+    try:
+        incident = await sync_to_async(report_staff_outage)(
+            int(match[1]), message.chat.id, message.message_id, match[2],
+        )
+    except (Cottage.DoesNotExist, Resource.DoesNotExist, Membership.DoesNotExist):
+        await message.answer("Ресурс недоступен.")
+    except BookingRejected as error:
+        await message.answer(str(error))
+    else:
+        await message.answer(f"Сбой №{incident.pk} зарегистрирован. Он появится у владельца в разделе «Инциденты».")
 
 
 @router.callback_query(F.data.regexp(r"^outage:[0-9]{1,19}\Z"))

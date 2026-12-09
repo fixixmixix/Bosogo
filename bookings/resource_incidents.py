@@ -1,10 +1,11 @@
 from collections import defaultdict
+from uuid import NAMESPACE_URL, uuid5
 
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
-from .models import Booking, Incident, IncidentImpact, Membership, Promise, ResourceReservation
+from .models import Booking, Cottage, Incident, IncidentImpact, Membership, Promise, Resource, ResourceReservation
 from .notifications import enqueue_incident_notice
 from .promises import active_slots
 from .services import BookingRejected
@@ -29,9 +30,53 @@ def impacted_bookings(incident):
     return Booking.objects.filter(pk__in=incident.impacts.values("reservation__booking_id"))
 
 
+def staff_outage_resources(chat_id):
+    return Resource.objects.filter(is_active=True).filter(
+        Q(
+            cottage__cleaner__telegram_chat_id=chat_id,
+            cottage__cleaner__role=Membership.Role.CLEANER,
+            cottage__cleaner__user__is_active=True,
+            cottage__cleaner__organization_id=F("organization_id"),
+            cottage__organization_id=F("organization_id"),
+        ) | Q(
+            staff_member__telegram_chat_id=chat_id,
+            staff_member__role=Membership.Role.CLEANER,
+            staff_member__user__is_active=True,
+            staff_member__organization_id=F("organization_id"),
+        )
+    )
+
+
+@transaction.atomic
+def report_staff_outage(resource_id, chat_id, message_id, description):
+    resources = staff_outage_resources(chat_id)
+    cottage_id = resources.values_list("cottage_id", flat=True).get(pk=resource_id)
+    if cottage_id is not None:
+        cottage = Cottage.objects.select_for_update().get(pk=cottage_id)
+    resource = resources.select_for_update(of=("self",)).get(pk=resource_id, cottage_id=cottage_id)
+    member_id = cottage.cleaner_id if cottage_id is not None else resource.staff_member_id
+    member = Membership.objects.select_for_update(of=("self",)).get(
+        pk=member_id, telegram_chat_id=chat_id, role=Membership.Role.CLEANER,
+        organization_id=resource.organization_id, user__is_active=True,
+    )
+    return record_outage(
+        resource, actor_id=member.user_id, description=description, expected_end=None,
+        request_key=uuid5(NAMESPACE_URL, f"bosogo:staff-outage:{chat_id}:{message_id}"),
+    )
+
+
 @transaction.atomic
 def report_outage(resources, resource_id, *, actor_id, request_key, description, expected_end):
-    resource = resources.select_for_update().get(pk=resource_id)
+    resource = resources.select_for_update(of=("self",)).get(pk=resource_id)
+    return record_outage(
+        resource, actor_id=actor_id, request_key=request_key, description=description, expected_end=expected_end,
+    )
+
+
+def record_outage(resource, *, actor_id, request_key, description, expected_end):
+    description = description.strip()
+    if not 1 <= len(description) <= 500:
+        raise BookingRejected("Добавьте описание сбоя до 500 символов.")
     previous = resource.outages.filter(request_key=request_key).first()
     if previous:
         if (previous.description, previous.expected_end) != (description, expected_end):
