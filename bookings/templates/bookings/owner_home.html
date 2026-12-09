@@ -17,6 +17,7 @@
     <a class="nav-link" href="{% url 'owner_calendar' %}">Календарь</a>
     <a class="nav-link" href="{% url 'owner_statistics' %}">Статистика</a>
     {% if promise_enabled %}
+      <a class="nav-link" href="{% url 'owner_attention' %}">Что требует внимания</a>
       <a class="nav-link" href="{% url 'owner_incidents' %}">Инциденты</a>
       <a class="nav-link" href="{% url 'owner_resources' %}">Ресурсы</a>
       <a class="nav-link" href="{% url 'owner_simulation' %}">Симулятор</a>

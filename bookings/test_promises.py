@@ -496,6 +496,69 @@ class PromiseEngineTests(TransactionTestCase):
         self.assertFalse(Booking.objects.filter(cottage=self.b).exists())
         self.assertEqual(ResourceReservation.objects.count(), 2)
 
+    def test_owner_attention_links_current_issues_without_applying_changes(self):
+        booking = self.hold(self.a)
+        self.b.is_demo = True
+        self.b.save(update_fields=["is_demo"])
+        demo = self.hold(self.b, Slot(self.backup, local_time(self.day, 15), local_time(self.day, 17)))
+        other_org = Organization.objects.create(name="Другая организация", slug="attention-other")
+        other_cottage = self.cottage("other-attention")
+        other_cottage.organization = other_org
+        other_cottage.save(update_fields=["organization"])
+        other_resource = Resource.objects.create(organization=other_org, name="Другая баня", kind=Resource.Kind.SAUNA)
+        other_booking = self.hold(other_cottage, Slot(other_resource, self.slot.start_at, self.slot.end_at))
+        Membership.objects.create(organization=other_org, user=self.owner, role=Membership.Role.MANAGER)
+        for row in (booking, demo, other_booking):
+            confirm_prepayment(self.owner.pk, row.reference, 1000)
+        self.client.force_login(self.owner)
+        attention_url = reverse("owner_attention")
+        first = self.client.get(attention_url)
+        self.assertEqual([row.reference for row, _ in first.context["arrival_rows"]], [booking.reference])
+        self.assertEqual(
+            {label for label, _, _ in first.context["arrival_rows"][0][1]},
+            {"Доступ в домик", "Чистота"},
+        )
+        self.assertEqual(
+            {row.reference for row, _ in self.client.get(attention_url, {"demo": "1"}).context["arrival_rows"]},
+            {booking.reference, demo.reference},
+        )
+        access = booking.promises.get(kind=Promise.Kind.ACCESS)
+        Evidence.objects.create(
+            promise=access, promise_version=access.version, verification_policy=access.verification_policy,
+            kind=Evidence.Kind.CHECKBOX, request_key=uuid4(),
+            valid_until=access.due_at + timedelta(hours=1),
+        )
+        self.client.post(reverse("owner_incidents"), {
+            "resource": self.sauna.pk, "description": "Отказ бани", "request_key": uuid4(),
+        })
+        incident = Incident.objects.get(resource=self.sauna)
+        original = booking.resource_reservations.get(resource=self.sauna)
+        replacement_url = reverse("owner_recover_incident", args=[incident.pk, original.pk])
+        _, choice = self.client.get(replacement_url).context["options"][0]
+        self.client.post(replacement_url, {"action": "propose", "choice": choice})
+        offer = RecoveryOffer.objects.get()
+        passport = urlsplit(self.client.get(replacement_url).context["passport_url"]).path
+        self.assertEqual(Client().post(passport, {"offer_id": offer.pk}).status_code, 303)
+
+        response = self.client.get(attention_url)
+        self.assertContains(response, replacement_url)
+        self.assertContains(response, reverse("owner_incident", args=[incident.pk]))
+        self.assertIn(("Доступ в домик", "Готово", ""), response.context["arrival_rows"][0][1])
+        self.assertEqual(response.context["offers"], [offer])
+        self.assertFalse(IncidentRecovery.objects.exists())
+        original.refresh_from_db()
+        booking.refresh_from_db()
+        self.assertEqual(original.status, ResourceReservation.Status.CONFIRMED)
+        self.assertEqual((booking.status, booking.prepayment_amount), (Booking.Status.CONFIRMED, 1000))
+        self.assertEqual(self.client.post(attention_url).status_code, 405)
+        RecoveryOffer.objects.filter(pk=offer.pk).update(expires_at=timezone.now())
+        self.assertEqual(self.client.get(attention_url).context["offers"], [])
+
+        manager = get_user_model().objects.create_user(username="attention-manager")
+        Membership.objects.create(organization=self.org, user=manager, role=Membership.Role.MANAGER)
+        self.client.force_login(manager)
+        self.assertEqual(self.client.get(attention_url).status_code, 404)
+
     def test_reliability_report_uses_period_current_evidence_and_owner_scope(self):
         local = self.hold(self.a)
         self.b.is_demo = True

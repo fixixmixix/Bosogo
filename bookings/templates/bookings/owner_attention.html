@@ -1,0 +1,80 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Что требует внимания · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <a class="nav-link" href="{% url 'owner_home' %}">← Все брони</a>
+  <h1>Что требует внимания</h1>
+  <p class="hint">
+    {% if include_demo %}
+      <a class="nav-link" href="{% querystring demo=None page=None %}">Скрыть демоданные</a>
+    {% else %}
+      <a class="nav-link" href="{% querystring demo='1' page=None %}">Включить демоданные</a>
+    {% endif %}
+  </p>
+  <section class="booking-panel owner-form">
+    <h2>Согласованные замены</h2>
+    {% if offers %}
+      <ul>
+        {% for offer in offers %}
+          <li>
+            {{ offer.original.booking.cottage.name }} · {{ offer.target.name }} · {{ offer.start_at|date:"j E H:i" }}.
+            Согласие действительно до {{ offer.expires_at|date:"j E H:i" }}.
+            <a class="nav-link" href="{% url 'owner_recover_incident' offer.incident_id offer.original_id %}">Открыть замену</a>
+          </li>
+        {% endfor %}
+      </ul>
+      {% if more_offers %}
+        <a class="nav-link" href="{% url 'owner_incidents' %}">Все инциденты и замены</a>
+      {% endif %}
+    {% else %}
+      <p>Нет замен, которые гость согласовал и владелец ещё может применить.</p>
+    {% endif %}
+  </section>
+  <section class="booking-panel owner-form">
+    <h2>Инциденты по слотам сегодня и завтра</h2>
+    {% if incidents %}
+      <ul>
+        {% for incident in incidents %}
+          <li>
+            {{ incident.resource.name }} · ближайший затронутый слот {{ incident.next_slot|date:"j E H:i" }}.
+            <a class="nav-link" href="{% url 'owner_incident' incident.pk %}">Карточка инцидента</a>
+          </li>
+        {% endfor %}
+      </ul>
+      {% if more_incidents %}
+        <a class="nav-link" href="{% url 'owner_incidents' %}">Все инциденты</a>
+      {% endif %}
+    {% else %}
+      <p>Нет открытых инцидентов по подтверждённым слотам на этот период.</p>
+    {% endif %}
+  </section>
+  <section class="booking-panel owner-form">
+    <h2>Заезды сегодня и завтра</h2>
+    {% for booking, checks in arrival_rows %}
+      <div>
+        <h3>{{ booking.cottage.name }} · {{ booking.check_in|date:"j E" }}</h3>
+        {% if checks %}
+          <dl class="receipt-details">
+            {% for label, state, reason in checks %}
+              <div><dt>{{ label }}</dt><dd>{{ state }}{% if reason %}. {{ reason }}{% endif %}</dd></div>
+            {% endfor %}
+          </dl>
+        {% else %}
+          <p>Для этой брони ещё нет проверок заезда.</p>
+        {% endif %}
+        <a class="nav-link" href="{% url 'owner_booking_promises' booking.reference %}">Проверки по брони</a>
+      </div>
+    {% empty %}
+      <p>Подтверждённых заездов на этот период нет.</p>
+    {% endfor %}
+    {% if page.has_other_pages %}
+      <nav class="page-nav" aria-label="Страницы заездов">
+        {% if page.has_previous %}<a class="nav-link" href="{% querystring page=page.previous_page_number %}">Назад</a>{% endif %}
+        <span>{{ page.number }} из {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a class="nav-link" href="{% querystring page=page.next_page_number %}">Дальше</a>{% endif %}
+      </nav>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}
