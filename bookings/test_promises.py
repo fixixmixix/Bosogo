@@ -11,7 +11,10 @@ from django.test import Client, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Booking, CleaningTask, Cottage, Membership, Organization, Promise, Resource, ResourceReservation, TelegramNotice
+from .models import (
+    Booking, CleaningTask, Cottage, Membership, Organization, ProductEvent, Promise, Resource,
+    ResourceReservation, TelegramNotice,
+)
 from .promises import Slot, cottage_resource, evaluate_booking_request, local_time, within_weekly_hours
 from .services import BookingRejected, confirm_prepayment, record_late_transfer, reserve, resolve_late_transfer
 
@@ -143,6 +146,68 @@ class PromiseEngineTests(TransactionTestCase):
         self.assertFalse(within_weekly_hours(hours, start, end + timedelta(minutes=1)))
         hours[following] = ("02:01", "04:00")
         self.assertFalse(within_weekly_hours(hours, start, end))
+
+    def two_service_request(self):
+        transport = Resource.objects.create(
+            organization=self.org, name="Трансфер «Ала-Тоо»", kind=Resource.Kind.TRANSPORT,
+        )
+        return transport, {
+            "check_in": self.day.isoformat(), "check_out": self.out.isoformat(), "request_key": uuid4(),
+            "guest_name": "Гость", "guest_phone": "+996555000000", "guest_count": 4,
+            "service_resource": self.sauna.pk, "service_start": self.slot.start_at.isoformat(),
+            "service_end": self.slot.end_at.isoformat(), "second_service_resource": transport.pk,
+            "second_service_start": local_time(self.day, 15).isoformat(),
+            "second_service_end": local_time(self.day, 16).isoformat(),
+        }
+
+    def test_two_services_get_one_reserve_and_confirm_together(self):
+        transport, data = self.two_service_request()
+        storefront = reverse("storefront", args=[self.a.slug])
+        self.assertContains(self.client.get(storefront), "Вторая услуга")
+        response = self.client.post(storefront, data)
+        self.assertEqual(response.status_code, 303)
+        booking = Booking.objects.get(cottage=self.a)
+        self.assertEqual(booking.resource_reservations.filter(status="held").count(), 3)
+        self.assertSetEqual(
+            set(booking.promises.values_list("kind", flat=True)),
+            {Promise.Kind.ACCESS, Promise.Kind.CLEANLINESS, Promise.Kind.SAUNA, Promise.Kind.TRANSFER},
+        )
+        self.assertContains(self.client.get(response["Location"]), transport.name, html=False)
+        self.assertContains(self.client.get(response["Location"]), self.sauna.name)
+        self.assertEqual(self.client.post(storefront, data)["Location"], response["Location"])
+        self.assertEqual(Booking.objects.count(), 1)
+        confirm_prepayment(self.owner.pk, booking.reference, 1000)
+        self.assertEqual(booking.resource_reservations.filter(status="confirmed").count(), 3)
+
+    def test_unavailable_second_service_does_not_leave_partial_booking(self):
+        transport, data = self.two_service_request()
+        transport.weekly_hours = {}
+        transport.save(update_fields=["weekly_hours"])
+        storefront = reverse("storefront", args=[self.a.slug])
+        self.assertContains(self.client.post(storefront, data), "не работает в выбранное время", status_code=409)
+        self.assertFalse(Booking.objects.exists())
+        self.assertFalse(ResourceReservation.objects.exists())
+        self.assertFalse(Promise.objects.exists())
+        self.assertFalse(ProductEvent.objects.exists())
+        transport.is_active = False
+        transport.save(update_fields=["is_active"])
+        self.assertEqual(self.client.post(storefront, data).status_code, 400)
+        self.assertFalse(Booking.objects.exists())
+
+    def test_owner_preview_and_manual_booking_accept_both_types(self):
+        transport, data = self.two_service_request()
+        self.client.force_login(self.owner)
+        url = reverse("owner_add_booking")
+        data.update(cottage=self.a.pk, source=Booking.Source.PHONE)
+        duplicate = self.client.post(url, {**data, "action": "evaluate", "second_service_resource": self.backup.pk})
+        self.assertContains(duplicate, "Выберите услугу другого типа", status_code=400)
+        preview = self.client.post(url, {**data, "action": "evaluate"})
+        self.assertEqual(preview.context["result"].status, "AT_RISK")
+        self.assertFalse(Booking.objects.exists())
+        self.assertEqual(self.client.post(url, {**data, "action": "save"}).status_code, 302)
+        booking = Booking.objects.get(cottage=self.a)
+        self.assertTrue(booking.resource_reservations.filter(resource=transport, status="confirmed").exists())
+        self.assertEqual(booking.resource_reservations.filter(status="confirmed").count(), 3)
 
     def test_shared_service_concurrent_public_posts_and_adjacent_intervals(self):
         barrier = Barrier(2, timeout=10)

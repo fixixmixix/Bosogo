@@ -192,7 +192,7 @@ def evaluate_booking_request(
     if slack < 20:
         risk.append(("PREPARATION_CONFLICT", "Запас времени на уборку и проверку меньше 20 минут."))
     status = "INFEASIBLE" if hard else "AT_RISK" if risk else "FEASIBLE"
-    return Feasibility(status, tuple(hard + risk), ready, slack, deadline, tuple(alternatives[:3]))
+    return Feasibility(status, tuple(hard + risk), ready, slack, deadline, tuple(alternatives))
 
 
 def lock_resources(cottage, services):

@@ -36,8 +36,8 @@
           <ul>{% for code, reason in result.reasons %}<li>{{ reason }} <small>{{ code }}</small></li>{% endfor %}</ul>
         {% endif %}
         {% if result.alternatives %}
-          <h2>Свободные варианты</h2>
-          <ul>{% for slot in result.alternatives %}<li>{{ slot.resource.name }} · {{ slot.start_at|date:"j E H:i" }}–{{ slot.end_at|date:"H:i" }}</li>{% endfor %}</ul>
+          <h2>Варианты для отдельных услуг</h2>
+          <ul>{% for slot in result.alternatives %}<li>{{ slot.resource.get_kind_display }} · {{ slot.resource.name }} · {{ slot.start_at|date:"j E H:i" }}–{{ slot.end_at|date:"H:i" }}</li>{% endfor %}</ul>
         {% endif %}
       {% endif %}
       {% if promise_enabled %}

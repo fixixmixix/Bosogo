@@ -92,7 +92,7 @@ def reservation(request, reference):
             "services": booking.resource_reservations.exclude(
                 resource__kind=Resource.Kind.COTTAGE,
             ).filter(status=ResourceReservation.Status.HELD if active_hold
-                     else ResourceReservation.Status.CONFIRMED).select_related("resource")
+                     else ResourceReservation.Status.CONFIRMED).select_related("resource").order_by("start_at", "pk")
             if active_hold or booking.status == Booking.Status.CONFIRMED else (),
         },
     )

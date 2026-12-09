@@ -50,34 +50,54 @@ class BookingForm(forms.Form):
         return data
 
 
+class ServiceResourceField(forms.ModelChoiceField):
+    def label_from_instance(self, resource):
+        return f"{resource.get_kind_display()} · {resource.name}"
+
+
 class ResourceBookingForm(BookingForm):
     guest_count = forms.IntegerField(label="Число гостей", min_value=1, max_value=32767, required=False)
-    service_resource = forms.ModelChoiceField(queryset=Resource.objects.none(), label="Дополнительная услуга", required=False)
-    service_start = forms.DateTimeField(label="Начало услуги", required=False,
-        widget=forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}))
-    service_end = forms.DateTimeField(label="Конец услуги", required=False,
-        widget=forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}))
+    SERVICE_FIELDS = (
+        ("service", ("Дополнительная услуга", "Начало услуги", "Конец услуги")),
+        ("second_service", ("Вторая услуга", "Начало второй услуги", "Конец второй услуги")),
+    )
 
     def __init__(self, *args, resources=None, **kwargs):
         super().__init__(*args, **kwargs)
         if resources is None:
             self.fields.pop("guest_count")
-        if resources is None or not resources.exists():
-            for name in ("service_resource", "service_start", "service_end"):
-                self.fields.pop(name)
-        else:
-            self.fields["service_resource"].queryset = resources.order_by("kind", "name", "pk")
+            resources = Resource.objects.none()
+        kinds = set(resources.order_by().values_list("kind", flat=True).distinct())
+        for index, (prefix, labels) in enumerate(self.SERVICE_FIELDS):
+            submitted = self.is_bound and any(
+                self.data.get(self.add_prefix(f"{prefix}_{suffix}")) for suffix in ("resource", "start", "end")
+            )
+            if index >= len(kinds) and not submitted:
+                continue
+            self.fields[f"{prefix}_resource"] = ServiceResourceField(
+                queryset=resources.order_by("kind", "name", "pk"), label=labels[0], required=False,
+            )
+            for suffix, label in zip(("start", "end"), labels[1:]):
+                self.fields[f"{prefix}_{suffix}"] = forms.DateTimeField(
+                    label=label, required=False,
+                    widget=forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}),
+                )
 
     def clean(self):
         data = super().clean()
-        resource = data.pop("service_resource", None)
-        start = data.pop("service_start", None)
-        end = data.pop("service_end", None)
-        data["services"] = ()
-        if any((resource, start, end)) and not all((resource, start, end)):
-            raise forms.ValidationError("Для услуги укажите ресурс, начало и конец.")
-        if resource:
-            data["services"] = (Slot(resource, start, end),)
+        services = []
+        for prefix, _ in self.SERVICE_FIELDS:
+            names = tuple(f"{prefix}_{suffix}" for suffix in ("resource", "start", "end"))
+            resource, start, end = (data.pop(name, None) for name in names)
+            if any(name in self.errors for name in names) or not any((resource, start, end)):
+                continue
+            if not all((resource, start, end)):
+                self.add_error(None, "Для каждой выбранной услуги укажите ресурс, начало и конец.")
+            elif any(slot.resource.kind == resource.kind for slot in services):
+                self.add_error(names[0], "Выберите услугу другого типа. Можно добавить одну баню и один трансфер.")
+            else:
+                services.append(Slot(resource, start, end))
+        data["services"] = tuple(services)
         return data
 
 
