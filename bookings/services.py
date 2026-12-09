@@ -4,7 +4,10 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
-from .models import Booking, CleaningTask, Cottage, Membership, ProductEvent, TelegramNotice
+from .models import (
+    Booking, BookingDateChange, BookingPayment, CleaningTask, Cottage, CottageBlock, Membership,
+    ProductEvent, TelegramNotice,
+)
 
 
 HOLD_DURATION = timedelta(minutes=30)
@@ -19,6 +22,19 @@ def blocking_bookings(bookings, *, check_in, check_out, now):
         Q(status=Booking.Status.CONFIRMED)
         | Q(status=Booking.Status.HOLD, hold_expires_at__gt=now)
     )
+
+
+def active_blocks(blocks, *, check_in, check_out):
+    return blocks.filter(
+        reopened_at__isnull=True, check_in__lt=check_out, check_out__gt=check_in,
+    )
+
+
+def ensure_dates_open(cottage_id, check_in, check_out):
+    if active_blocks(
+        CottageBlock.objects.filter(cottage_id=cottage_id), check_in=check_in, check_out=check_out,
+    ).exists():
+        raise BookingRejected("Владелец закрыл часть выбранных дат. Выберите другой период.")
 
 
 def stay_price(cottage, check_in, check_out):
@@ -62,6 +78,7 @@ def create_on_locked_cottage(
     )
     if overlap.exists():
         raise BookingRejected("Часть выбранных дат уже занята. Выберите другие даты.")
+    ensure_dates_open(cottage.pk, check_in, check_out)
 
     total_price = stay_price(cottage, check_in, check_out)
     if prepayment_amount is not None and not 0 <= prepayment_amount <= total_price:
@@ -128,12 +145,94 @@ def owner_bookings(user_id):
     return Booking.objects.filter(cottage__in=owner_cottages(user_id))
 
 
+@transaction.atomic
+def block_dates(user_id, cottage, *, check_in, check_out, reason):
+    cottage = owner_cottages(user_id).select_for_update(of=("self",)).get(pk=cottage.pk)
+    now = timezone.now()
+    if check_in < timezone.localdate(now) or check_out <= check_in:
+        raise BookingRejected("Укажите сегодняшний или будущий день и более позднюю дату открытия.")
+    blocks = CottageBlock.objects.filter(cottage=cottage)
+    existing = blocks.filter(
+        check_in=check_in, check_out=check_out, reason=reason, reopened_at__isnull=True,
+    ).first()
+    if existing:
+        return existing
+    if blocking_bookings(
+        Booking.objects.filter(cottage=cottage), check_in=check_in, check_out=check_out, now=now,
+    ).exists():
+        raise BookingRejected("На эти даты уже есть бронь или активный резерв.")
+    if active_blocks(blocks, check_in=check_in, check_out=check_out).exists():
+        raise BookingRejected("Часть выбранных дат уже закрыта.")
+    return blocks.create(cottage=cottage, check_in=check_in, check_out=check_out, reason=reason)
+
+
+@transaction.atomic
+def reopen_dates(user_id, block_id):
+    owner_blocks = CottageBlock.objects.filter(cottage__in=owner_cottages(user_id))
+    cottage_id = owner_blocks.values_list("cottage_id", flat=True).get(pk=block_id)
+    owner_cottages(user_id).select_for_update(of=("self",)).get(pk=cottage_id)
+    block = owner_blocks.get(pk=block_id, cottage_id=cottage_id)
+    if block.reopened_at is None:
+        block.reopened_at = timezone.now()
+        block.save(update_fields=["reopened_at"])
+
+
 def lock_owner_booking(user_id, reference):
     scope = owner_bookings(user_id)
     cottage_id = scope.values_list("cottage_id", flat=True).get(reference=reference)
     cottage = Cottage.objects.select_for_update().get(pk=cottage_id)
     booking = scope.select_for_update(of=("self",)).get(reference=reference, cottage=cottage)
     return cottage, booking
+
+
+def date_change_quote(booking, check_in, check_out):
+    now = timezone.now()
+    today = timezone.localdate(now)
+    if booking.status != Booking.Status.CONFIRMED or booking.check_in < today:
+        raise BookingRejected("Перенос доступен для подтверждённой брони до начала проживания.")
+    if check_in < today or check_out <= check_in:
+        raise BookingRejected("Выберите дату заезда и более позднюю дату выезда.")
+    if (check_in, check_out) == (booking.check_in, booking.check_out):
+        raise BookingRejected("Выберите новые даты для переноса.")
+    if blocking_bookings(
+        Booking.objects.filter(cottage_id=booking.cottage_id).exclude(pk=booking.pk),
+        check_in=check_in, check_out=check_out, now=now,
+    ).exists():
+        raise BookingRejected("На новые даты уже есть бронь или активный резерв.")
+    ensure_dates_open(booking.cottage_id, check_in, check_out)
+    total = stay_price(booking.cottage, check_in, check_out)
+    if total < booking.amount_paid:
+        raise BookingRejected("Новая стоимость меньше уже полученной оплаты. Сначала согласуйте возврат с гостем.")
+    return total
+
+
+def date_change_snapshot(booking):
+    return [booking.check_in.isoformat(), booking.check_out.isoformat(), booking.total_price,
+            booking.amount_paid]
+
+
+@transaction.atomic
+def reschedule_booking(user_id, reference, *, check_in, check_out, old, quoted_total):
+    cottage, booking = lock_owner_booking(user_id, reference)
+    if date_change_snapshot(booking) != old:
+        if (booking.status == Booking.Status.CONFIRMED
+                and (booking.check_in, booking.check_out, booking.total_price)
+                == (check_in, check_out, quoted_total)
+                and booking.amount_paid == old[3]):
+            return booking
+        raise BookingRejected("Бронь изменилась. Проверьте новые даты и стоимость ещё раз.")
+    booking.cottage = cottage
+    total = date_change_quote(booking, check_in, check_out)
+    if total != quoted_total:
+        raise BookingRejected("Тариф изменился. Проверьте новую стоимость перед сохранением.")
+    BookingDateChange.objects.create(
+        booking=booking, changed_by_id=user_id,
+        old_check_in=booking.check_in, old_check_out=booking.check_out, old_total=booking.total_price,
+        new_check_in=check_in, new_check_out=check_out, new_total=total,
+    )
+    booking.check_in, booking.check_out, booking.total_price = check_in, check_out, total
+    booking.save(update_fields=["check_in", "check_out", "total_price"])
+    return booking
 
 
 @transaction.atomic
@@ -154,6 +253,23 @@ def confirm_prepayment(user_id, reference, amount):
     booking.save(update_fields=["prepayment_amount", "prepaid_at", "status"])
     ProductEvent.objects.create(booking=booking, name=ProductEvent.Name.BOOKING_CONFIRMED)
     return booking
+
+
+@transaction.atomic
+def record_booking_payment(user_id, reference, *, amount, method, request_key):
+    _, booking = lock_owner_booking(user_id, reference)
+    previous = booking.payments.filter(request_key=request_key).first()
+    if previous:
+        if (previous.amount, previous.method) == (amount, method):
+            return previous
+        raise BookingRejected("Этот платёж уже сохранён. Откройте новую форму для ещё одной доплаты.")
+    if booking.status not in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED):
+        raise BookingRejected("Доплата доступна для подтверждённой или завершённой брони.")
+    if not 0 < amount <= booking.amount_due:
+        raise BookingRejected("Сумма доплаты должна быть больше нуля и укладываться в остаток.")
+    return booking.payments.create(
+        request_key=request_key, amount=amount, method=method, recorded_by_id=user_id,
+    )
 
 
 @transaction.atomic

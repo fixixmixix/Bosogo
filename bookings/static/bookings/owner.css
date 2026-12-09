@@ -62,6 +62,7 @@
   background: #eeeae3;
   color: var(--muted);
 }
+.booking-status[data-status="closed"] { background: #e8e5dc; color: #4b4b45; }
 .page-nav { display: flex; align-items: center; gap: 1rem; margin-top: 1rem; }
 .booking-summary {
   display: grid;

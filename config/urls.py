@@ -15,6 +15,9 @@ urlpatterns = [
     path("reservation/<uuid:reference>/", views.reservation, name="reservation"),
     path("owner/", dashboard.home, name="owner_home"),
     path("owner/calendar/", dashboard.calendar, name="owner_calendar"),
+    path("owner/calendar/blocks/", dashboard.calendar_blocks, name="owner_calendar_blocks"),
+    path("owner/calendar/blocks/<int:block_id>/reopen/", dashboard.reopen_calendar_block,
+         name="owner_reopen_block"),
     path("owner/statistics/", dashboard.statistics, name="owner_statistics"),
     path("owner/login/", auth_views.LoginView.as_view(
         template_name="bookings/owner_login.html", redirect_authenticated_user=True,
@@ -23,6 +26,8 @@ urlpatterns = [
     path("owner/telegram/", dashboard.telegram_settings, name="owner_telegram"),
     path("owner/bookings/new/", dashboard.add_booking, name="owner_add_booking"),
     path("owner/bookings/<uuid:reference>/", dashboard.booking_detail, name="owner_booking"),
+    path("owner/bookings/<uuid:reference>/payments/new/", dashboard.add_payment, name="owner_add_payment"),
+    path("owner/bookings/<uuid:reference>/dates/", dashboard.change_dates, name="owner_change_dates"),
     path("owner/bookings/<uuid:reference>/<slug:action>/", dashboard.booking_action,
          name="owner_booking_action"),
 ]

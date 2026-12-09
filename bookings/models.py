@@ -2,7 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
-from django.db.models import F, Q
+from django.db.models import F, Q, Sum
 from django.utils import timezone
 
 
@@ -106,8 +106,69 @@ class Booking(models.Model):
         return self.status == self.Status.HOLD and self.hold_expires_at <= timezone.now()
 
     @property
+    def amount_paid(self):
+        supplements = self.payments.aggregate(total=Sum("amount", default=0))["total"]
+        return (self.prepayment_amount or 0) + supplements
+
+    @property
     def amount_due(self):
-        return self.total_price - (self.prepayment_amount or 0)
+        return self.total_price - self.amount_paid
+
+
+class BookingPayment(models.Model):
+    class Method(models.TextChoices):
+        CASH = "cash", "Наличные"
+        TRANSFER = "transfer", "Перевод"
+        OTHER = "other", "Другой способ"
+
+    booking = models.ForeignKey(Booking, on_delete=models.PROTECT, related_name="payments")
+    request_key = models.UUIDField(editable=False)
+    amount = models.PositiveBigIntegerField()
+    method = models.CharField(max_length=10, choices=Method.choices)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="booking_payment_positive"),
+            models.UniqueConstraint(fields=["booking", "request_key"], name="unique_booking_payment_request"),
+        ]
+
+
+class CottageBlock(models.Model):
+    class Reason(models.TextChoices):
+        MAINTENANCE = "maintenance", "Ремонт или обслуживание"
+        PERSONAL = "personal", "Личное использование"
+        OTHER = "other", "Другая причина"
+
+    cottage = models.ForeignKey(Cottage, on_delete=models.PROTECT)
+    check_in = models.DateField()
+    check_out = models.DateField()
+    reason = models.CharField(max_length=12, choices=Reason.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reopened_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(check_out__gt=F("check_in")), name="cottage_block_dates_in_order",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["cottage", "check_in"], name="cottage_block_available_idx"),
+        ]
+
+
+class BookingDateChange(models.Model):
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="date_changes")
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    changed_at = models.DateTimeField(auto_now_add=True)
+    old_check_in = models.DateField()
+    old_check_out = models.DateField()
+    old_total = models.PositiveBigIntegerField()
+    new_check_in = models.DateField()
+    new_check_out = models.DateField()
+    new_total = models.PositiveBigIntegerField()
 
 
 class CleaningTask(models.Model):

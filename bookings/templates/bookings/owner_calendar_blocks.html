@@ -1,0 +1,55 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Закрытие дат · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <a class="nav-link" href="{% url 'owner_calendar' %}">← К календарю</a>
+  <h1>Закрытие дат</h1>
+  {% for message in messages %}<p class="owner-message" role="status">{{ message }}</p>{% endfor %}
+  <div class="booking-summary">
+    <section class="booking-panel">
+      <h2>Закрыть период</h2>
+      <p class="intro">В дату открытия снова можно заселять гостей.</p>
+      <form class="owner-form manual-form" method="post">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+          <div class="form-notice" role="alert">{{ form.non_field_errors }}</div>
+        {% endif %}
+        <div class="form-fields">
+          {% for field in form %}
+            <div class="field">
+              {{ field.label_tag }}
+              {{ field }}
+              {{ field.errors }}
+            </div>
+          {% endfor %}
+        </div>
+        <button type="submit" class="button">Закрыть даты</button>
+      </form>
+    </section>
+    <section class="booking-panel">
+      <h2>Закрытые периоды</h2>
+      {% for block in blocks %}
+        <dl class="receipt-details">
+          <div><dt>{{ block.cottage.name }}</dt><dd>{{ block.get_reason_display }}</dd></div>
+          <div><dt>Закрыто с</dt><dd>{{ block.check_in|date:"j E Y" }}</dd></div>
+          <div><dt>Откроется</dt><dd>{{ block.check_out|date:"j E Y" }}</dd></div>
+        </dl>
+        <form method="post" action="{% url 'owner_reopen_block' block.pk %}">
+          {% csrf_token %}
+          <button class="nav-link owner-logout" type="submit">Открыть этот период</button>
+        </form>
+      {% empty %}
+        <p class="intro">Закрытых периодов пока нет.</p>
+      {% endfor %}
+      {% if blocks.paginator.num_pages > 1 %}
+        <nav class="page-nav" aria-label="Страницы закрытых периодов">
+          {% if blocks.has_previous %}<a class="nav-link" href="?page={{ blocks.previous_page_number }}">Назад</a>{% endif %}
+          <span>{{ blocks.number }} из {{ blocks.paginator.num_pages }}</span>
+          {% if blocks.has_next %}<a class="nav-link" href="?page={{ blocks.next_page_number }}">Дальше</a>{% endif %}
+        </nav>
+      {% endif %}
+    </section>
+  </div>
+</main>
+{% endblock %}

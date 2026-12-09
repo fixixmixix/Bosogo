@@ -1,10 +1,12 @@
 import uuid
 from datetime import date, timedelta
+from itertools import chain
 
 from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core import signing
 from django.core.paginator import Paginator
 from django.db.models import Count
 from django.http import Http404
@@ -13,19 +15,26 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .forms import ManualBookingForm
-from .models import Booking, CleaningTask, Cottage, Membership, ProductEvent, TelegramNotice
+from .forms import BookingPaymentForm, CottageBlockForm, DateChangeForm, ManualBookingForm
+from .models import Booking, CleaningTask, Cottage, CottageBlock, Membership, ProductEvent, TelegramNotice
 from .notifications import issue_invite
 from .services import (
     BookingRejected,
+    active_blocks,
+    block_dates,
     blocking_bookings,
     cancel_booking,
     confirm_prepayment,
     create_manual_booking,
+    date_change_quote,
+    date_change_snapshot,
     finish_cleaning_as_owner,
     owner_bookings,
     owner_cottages,
+    record_booking_payment,
     record_checkout,
+    reopen_dates,
+    reschedule_booking,
 )
 
 
@@ -73,14 +82,16 @@ def calendar(request):
     bookings = blocking_bookings(
         owner_bookings(request.user.pk), check_in=start, check_out=end, now=now,
     ).order_by("status", "pk")
-    for booking in bookings:
-        first = max(start, booking.check_in)
-        nights = (min(end, booking.check_out) - first).days
+    cottages = owner_cottages(request.user.pk)
+    blocks = active_blocks(CottageBlock.objects.filter(cottage__in=cottages), check_in=start, check_out=end)
+    for occupancy in chain(bookings, blocks):
+        first = max(start, occupancy.check_in)
+        nights = (min(end, occupancy.check_out) - first).days
         for offset in range(nights):
-            occupied.setdefault((booking.cottage_id, first + timedelta(days=offset)), booking)
+            occupied.setdefault((occupancy.cottage_id, first + timedelta(days=offset)), occupancy)
     rows = [
         (cottage, [occupied.get((cottage.pk, day)) for day in days])
-        for cottage in owner_cottages(request.user.pk).order_by("name", "pk")
+        for cottage in cottages.order_by("name", "pk")
     ]
     return render(request, "bookings/owner_calendar.html", {
         "days": days,
@@ -89,6 +100,57 @@ def calendar(request):
         "previous_date": start - min(window, start - date.min),
         "next_date": min(end, date.max - window),
     })
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def calendar_blocks(request):
+    if not owner_memberships(request.user).exists():
+        raise Http404
+    cottages = owner_cottages(request.user.pk)
+    today = timezone.localdate()
+    form = CottageBlockForm(
+        request.POST if request.method == "POST" else None, cottages=cottages,
+        label_suffix="",
+    )
+    form.fields["check_in"].widget.attrs["min"] = today.isoformat()
+    form.fields["check_out"].widget.attrs["min"] = (today + timedelta(days=1)).isoformat()
+    status = 200
+    if request.method == "POST":
+        if form.is_valid():
+            try:
+                block_dates(request.user.pk, **form.cleaned_data)
+            except Cottage.DoesNotExist as error:
+                raise Http404 from error
+            except BookingRejected as error:
+                form.add_error(None, str(error))
+                status = 409
+            else:
+                messages.success(request, "Период закрыт для бронирования.")
+                return redirect("owner_calendar_blocks")
+        else:
+            status = 400
+    blocks = CottageBlock.objects.filter(
+        cottage__in=cottages, check_out__gt=today, reopened_at__isnull=True,
+    ).select_related("cottage").order_by("check_in", "pk")
+    return render(request, "bookings/owner_calendar_blocks.html", {
+        "form": form, "blocks": Paginator(blocks, 20).get_page(request.GET.get("page")),
+    }, status=status)
+
+
+@never_cache
+@login_required
+@require_POST
+def reopen_calendar_block(request, block_id):
+    if not 0 < block_id <= 2**63 - 1:
+        raise Http404
+    try:
+        reopen_dates(request.user.pk, block_id)
+    except (Cottage.DoesNotExist, CottageBlock.DoesNotExist) as error:
+        raise Http404 from error
+    messages.success(request, "Период снова доступен для бронирования.")
+    return redirect("owner_calendar_blocks")
 
 
 @never_cache
@@ -187,6 +249,7 @@ def booking_detail(request, reference):
             kind=TelegramNotice.Kind.CLEANING_CREATED,
         ).first()
 
+    amount_paid = booking.amount_paid
     return render(
         request,
         "bookings/owner_booking.html",
@@ -196,9 +259,107 @@ def booking_detail(request, reference):
             "cleaning": cleaning,
             "notice": notice,
             "today": timezone.localdate(),
+            "amount_paid": amount_paid,
+            "amount_due": booking.total_price - amount_paid,
+            "payments": booking.payments.select_related("recorded_by").order_by("-recorded_at", "-pk"),
+            "date_changes": booking.date_changes.select_related("changed_by").order_by("-changed_at", "-pk"),
         },
         status=status,
     )
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def add_payment(request, reference):
+    booking = get_object_or_404(
+        owner_bookings(request.user.pk).select_related("cottage"), reference=reference,
+    )
+    amount_due = booking.amount_due
+    form = BookingPaymentForm(
+        request.POST if request.method == "POST" else None,
+        initial={"request_key": uuid.uuid4()}, label_suffix="",
+    )
+    status = 200
+    if request.method == "POST":
+        if form.is_valid():
+            try:
+                record_booking_payment(request.user.pk, reference, **form.cleaned_data)
+            except Booking.DoesNotExist as error:
+                raise Http404 from error
+            except BookingRejected as error:
+                form.add_error(None, str(error))
+                amount_due = booking.amount_due
+                status = 409
+            else:
+                messages.success(request, "Доплата сохранена.")
+                return redirect("owner_booking", reference=reference)
+        else:
+            status = 400
+    eligible = booking.status in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED) and amount_due > 0
+    return render(request, "bookings/owner_add_payment.html", {
+        "booking": booking, "form": form, "amount_due": amount_due, "eligible": eligible,
+    }, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def change_dates(request, reference):
+    booking = get_object_or_404(
+        owner_bookings(request.user.pk).select_related("cottage"), reference=reference,
+    )
+    initial = {"check_in": booking.check_in, "check_out": booking.check_out}
+    applying = request.method == "POST" and "quote" in request.POST
+    form = DateChangeForm(
+        request.POST if request.method == "POST" and not applying else None,
+        initial=initial, label_suffix="",
+    )
+    quote = None
+    total = None
+    status = 200
+    issue = None
+    if applying:
+        try:
+            proposal = signing.loads(request.POST["quote"], salt="bosogo-change-dates", max_age=900)
+            if proposal["reference"] != str(reference):
+                raise signing.BadSignature
+            reschedule_booking(
+                request.user.pk, reference,
+                check_in=date.fromisoformat(proposal["check_in"]),
+                check_out=date.fromisoformat(proposal["check_out"]),
+                old=proposal["old"], quoted_total=proposal["total"],
+            )
+        except Booking.DoesNotExist as error:
+            raise Http404 from error
+        except signing.BadSignature:
+            issue = "Подтверждение устарело. Проверьте даты ещё раз."
+            status = 409
+        except BookingRejected as error:
+            issue = str(error)
+            status = 409
+        else:
+            messages.success(request, "Даты брони обновлены.")
+            return redirect("owner_booking", reference=reference)
+    elif request.method == "POST":
+        if form.is_valid():
+            try:
+                total = date_change_quote(booking, **form.cleaned_data)
+            except BookingRejected as error:
+                issue = str(error)
+                status = 409
+            else:
+                quote = signing.dumps({
+                    "reference": str(reference), "old": date_change_snapshot(booking), "total": total,
+                    "check_in": form.cleaned_data["check_in"].isoformat(),
+                    "check_out": form.cleaned_data["check_out"].isoformat(),
+                }, salt="bosogo-change-dates")
+        else:
+            status = 400
+    return render(request, "bookings/owner_change_dates.html", {
+        "booking": booking, "form": form, "quote": quote,
+        "total": total, "issue": issue,
+    }, status=status)
 
 
 OWNER_ACTIONS = {

@@ -12,6 +12,7 @@
     <a class="nav-link" href="?start={{ previous_date|date:'Y-m-d' }}">← Назад</a>
     <a class="nav-link" href="{% url 'owner_calendar' %}">Сегодня</a>
     <a class="nav-link" href="?start={{ next_date|date:'Y-m-d' }}">Дальше →</a>
+    <a class="nav-link" href="{% url 'owner_calendar_blocks' %}">Закрыть даты</a>
   </nav>
   {% if rows %}
     <div class="calendar-scroll" tabindex="0" role="region" aria-label="Занятость домиков по дням">
@@ -33,7 +34,11 @@
               <th scope="row">{{ cottage.name }}</th>
               {% for booking in cells %}
                 <td>
-                  {% if booking %}
+                  {% if booking.reason %}
+                    <a class="calendar-booking booking-status" data-status="closed"
+                       href="{% url 'owner_calendar_blocks' %}"
+                       aria-label="Закрыто: {{ booking.get_reason_display }}">Закрыто</a>
+                  {% elif booking %}
                     <a class="calendar-booking booking-status" data-status="{{ booking.status }}"
                        href="{% url 'owner_booking' booking.reference %}"
                        aria-label="{{ booking.get_status_display }}: {{ booking.guest_name }}">

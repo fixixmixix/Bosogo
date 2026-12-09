@@ -8,7 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Booking, CleaningTask, Cottage, Membership, Organization, ProductEvent, TelegramInvite, TelegramNotice
+from .models import Booking, CleaningTask, Cottage, CottageBlock, Membership, Organization, ProductEvent, TelegramInvite, TelegramNotice
 from .notifications import acknowledge_notice, claim_notice, issue_invite, link_chat, retry_notice
 from .services import reserve
 from .telegram import complete_task, send_notice
@@ -74,6 +74,27 @@ class OwnerWorkflowTests(TestCase):
         booking.refresh_from_db()
         self.assertEqual(booking.prepaid_at, paid_at)
         self.assertEqual(self.client.post(detail, {"amount": 3000}).status_code, 409)
+
+    def test_partial_payments_track_balance_and_reject_replays_or_overpayment(self):
+        booking = self.booking(status=Booking.Status.CONFIRMED)
+        booking.prepayment_amount = 2000
+        booking.save(update_fields=["prepayment_amount"])
+        url = reverse("owner_add_payment", args=[booking.reference])
+        first = {"amount": 1000, "method": "cash", "request_key": uuid4()}
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url, first).status_code, 404)
+        self.client.force_login(self.owner)
+        for _ in range(2):
+            self.assertEqual(self.client.post(url, first).status_code, 302)
+        self.assertEqual(self.client.post(url, {**first, "amount": 1100}).status_code, 409)
+        self.assertEqual(booking.payments.count(), 1)
+        self.assertEqual(booking.amount_due, 3500)
+        second = {"amount": 3500, "method": "transfer", "request_key": uuid4()}
+        self.assertEqual(self.client.post(url, {**second, "amount": 3501}).status_code, 409)
+        self.assertEqual(self.client.post(url, second).status_code, 302)
+        self.assertEqual(booking.payments.count(), 2)
+        self.assertEqual(booking.amount_due, 0)
+        self.assertContains(self.client.get(url), "Бронь оплачена полностью")
 
     def manual_data(self):
         tomorrow = timezone.localdate() + timedelta(days=1)
@@ -181,6 +202,34 @@ class OwnerWorkflowTests(TestCase):
             self.assertEqual(booking.status, Booking.Status.HOLD)
             self.assertIsNone(booking.prepayment_amount)
 
+    def test_reschedule_rechecks_dates_and_keeps_prepayment(self):
+        booking = self.booking(status=Booking.Status.CONFIRMED)
+        booking.prepayment_amount = 2000
+        booking.save(update_fields=["prepayment_amount"])
+        self.client.force_login(self.owner)
+        url = reverse("owner_change_dates", args=[booking.reference])
+        new_start = booking.check_in + timedelta(days=5)
+        dates = {"check_in": new_start.isoformat(),
+                 "check_out": (new_start + timedelta(days=2)).isoformat()}
+        preview = self.client.post(url, dates)
+        self.assertContains(preview, "Новая стоимость")
+        quote = preview.context["quote"]
+        conflict = self.booking(arrival=new_start)
+        self.assertContains(self.client.post(url, {"quote": quote}), "На новые даты уже есть", status_code=409)
+        booking.refresh_from_db()
+        self.assertNotEqual(booking.check_in, new_start)
+        conflict.delete()
+        for _ in range(2):
+            self.assertEqual(self.client.post(url, {"quote": quote}).status_code, 302)
+        booking.refresh_from_db()
+        self.assertEqual(booking.check_in, new_start)
+        self.assertEqual(booking.prepayment_amount, 2000)
+        change = booking.date_changes.get()
+        self.assertEqual(change.changed_by, self.owner)
+        self.assertEqual(change.new_total, booking.total_price)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url, {"quote": quote}).status_code, 404)
+
     def test_future_booking_cannot_be_checked_out(self):
         future = self.booking(
             status=Booking.Status.CONFIRMED, arrival=timezone.localdate() + timedelta(days=2),
@@ -190,6 +239,28 @@ class OwnerWorkflowTests(TestCase):
         future.refresh_from_db()
         self.assertEqual(future.status, Booking.Status.CONFIRMED)
         self.assertFalse(CleaningTask.objects.exists())
+
+    def test_closed_dates_block_guest_and_manual_bookings_and_can_be_reopened(self):
+        self.client.force_login(self.owner)
+        url = reverse("owner_calendar_blocks")
+        manual = self.manual_data()
+        data = {key: manual[key] for key in ("cottage", "check_in", "check_out")}
+        data["reason"] = CottageBlock.Reason.MAINTENANCE
+        for _ in range(2):
+            self.assertEqual(self.client.post(url, data).status_code, 302)
+        block = CottageBlock.objects.get()
+        self.assertContains(self.client.get(reverse("owner_calendar")), "Закрыто")
+        storefront = reverse("storefront", args=[self.cottage.slug])
+        fields = {key: manual[key] for key in ("check_in", "check_out", "guest_name", "guest_phone", "request_key")}
+        self.assertContains(self.client.post(storefront, fields), "закрыл часть выбранных дат", status_code=409)
+        self.assertEqual(self.client.post(reverse("owner_add_booking"), manual).status_code, 409)
+        reopen = reverse("owner_reopen_block", args=[block.pk])
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(reopen).status_code, 404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(reopen).status_code, 302)
+        self.assertEqual(self.client.post(storefront, fields).status_code, 303)
+        self.assertEqual(self.client.post(url, data).status_code, 409)
 
     def test_checkout_notices_and_telegram_callback(self):
         self.client.force_login(self.owner)

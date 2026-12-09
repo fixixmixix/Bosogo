@@ -18,8 +18,12 @@
         <div><dt>Источник</dt><dd>{{ booking.get_source_display }}</dd></div>
         <div><dt>Стоимость</dt><dd>{{ booking.total_price }} сом</dd></div>
         <div><dt>Предоплата</dt><dd>{% if booking.prepayment_amount is None %}—{% else %}{{ booking.prepayment_amount }} сом{% endif %}</dd></div>
-        <div><dt>Остаток</dt><dd>{{ booking.amount_due }} сом</dd></div>
+        <div><dt>Всего получено</dt><dd>{{ amount_paid }} сом</dd></div>
+        <div><dt>Остаток</dt><dd>{{ amount_due }} сом</dd></div>
       </dl>
+      {% if amount_due > 0 and booking.status == "confirmed" or amount_due > 0 and booking.status == "completed" %}
+        <a class="nav-link" href="{% url 'owner_add_payment' booking.reference %}">Внести доплату</a>
+      {% endif %}
       {% if booking.cottage.is_demo %}<p class="hint">Демо-бронь. Суммы используются для проверки сценария.</p>{% endif %}
     </section>
     <section class="booking-panel">
@@ -66,6 +70,9 @@
       {% else %}
         <h2>Действия</h2>
         {% if booking.status == "confirmed" %}
+          {% if booking.check_in >= today %}
+            <a class="nav-link" href="{% url 'owner_change_dates' booking.reference %}">Перенести даты</a>
+          {% endif %}
           {% if booking.check_in <= today %}
             <p class="intro">После выезда гостя создайте задачу на подготовку домика.</p>
             <form action="{% url 'owner_booking_action' booking.reference 'checkout' %}" method="post">
@@ -87,5 +94,40 @@
       {% endif %}
     </section>
   </div>
+  {% if payments or booking.prepayment_amount %}
+    <section class="owner-form">
+      <h2>История поступлений</h2>
+      <ul class="booking-list">
+        {% for payment in payments %}
+          <li class="member-row">
+            <span><strong>{{ payment.recorded_at|date:"j E Y, H:i" }}</strong><small>{{ payment.recorded_by.get_username|default:"Пользователь удалён" }}</small></span>
+            <span>{{ payment.get_method_display }}</span>
+            <span>{{ payment.amount }} сом</span>
+          </li>
+        {% endfor %}
+        {% if booking.prepayment_amount %}
+          <li class="member-row">
+            <span>{{ booking.prepaid_at|date:"j E Y, H:i"|default:"Дата не указана" }}</span>
+            <span>Предоплата</span>
+            <span>{{ booking.prepayment_amount }} сом</span>
+          </li>
+        {% endif %}
+      </ul>
+    </section>
+  {% endif %}
+  {% if date_changes %}
+    <section class="owner-form">
+      <h2>История переносов</h2>
+      <ul class="booking-list">
+        {% for change in date_changes %}
+          <li class="member-row">
+            <span><strong>{{ change.changed_at|date:"j E Y, H:i" }}</strong><small>{{ change.changed_by.get_username|default:"Пользователь удалён" }}</small></span>
+            <span>{{ change.old_check_in|date:"d.m.Y" }} – {{ change.old_check_out|date:"d.m.Y" }}<br>{{ change.old_total }} сом</span>
+            <span>{{ change.new_check_in|date:"d.m.Y" }} – {{ change.new_check_out|date:"d.m.Y" }}<br>{{ change.new_total }} сом</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
 </main>
 {% endblock %}

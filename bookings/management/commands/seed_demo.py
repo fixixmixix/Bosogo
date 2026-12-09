@@ -7,11 +7,10 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 
-from bookings.models import Booking, Cottage, Membership, Organization
-from bookings.services import stay_price
+from bookings.models import Booking, Cottage, CottageBlock, Membership, Organization
+from bookings.services import active_blocks, blocking_bookings, stay_price
 
 
 class Command(BaseCommand):
@@ -63,14 +62,12 @@ class Command(BaseCommand):
         key = uuid5(NAMESPACE_URL, f"bosogo-demo/checkout/{today.isoformat()}")
         if Booking.objects.filter(cottage=cottage, request_key=key).exists():
             return
-        busy = Booking.objects.filter(
-            cottage=cottage, check_in__lt=today, check_out__gt=yesterday,
-        ).filter(
-            Q(status=Booking.Status.CONFIRMED)
-            | Q(status=Booking.Status.HOLD, hold_expires_at__gt=now)
+        busy = blocking_bookings(
+            Booking.objects.filter(cottage=cottage), check_in=yesterday, check_out=today, now=now,
         )
-        if busy.exists():
-            self.stdout.write("Existing bookings overlap the demonstration checkout period.")
+        closed = active_blocks(CottageBlock.objects.filter(cottage=cottage), check_in=yesterday, check_out=today)
+        if busy.exists() or closed.exists():
+            self.stdout.write("The demonstration checkout period is unavailable.")
             return
         total_price = stay_price(cottage, yesterday, today)
         Booking.objects.create(

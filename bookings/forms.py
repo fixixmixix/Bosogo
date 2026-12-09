@@ -1,7 +1,7 @@
 from django import forms
 from django.core.validators import RegexValidator
 
-from .models import Booking, Cottage
+from .models import Booking, BookingPayment, Cottage, CottageBlock
 
 class BookingForm(forms.Form):
     check_in = forms.DateField(
@@ -67,3 +67,26 @@ class ManualBookingForm(BookingForm):
     def __init__(self, *args, cottages, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["cottage"].queryset = cottages.order_by("name", "pk")
+
+
+class DateChangeForm(forms.Form):
+    check_in = BookingForm.base_fields["check_in"]
+    check_out = BookingForm.base_fields["check_out"]
+
+
+class CottageBlockForm(DateChangeForm):
+    cottage = forms.ModelChoiceField(queryset=Cottage.objects.none(), label="Домик")
+    reason = forms.ChoiceField(choices=CottageBlock.Reason.choices, label="Причина")
+    field_order = ["cottage", "check_in", "check_out", "reason"]
+
+    def __init__(self, *args, cottages, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["cottage"].queryset = cottages.order_by("name", "pk")
+        self.fields["check_in"].label = "Закрыть с"
+        self.fields["check_out"].label = "Открыть с"
+
+
+class BookingPaymentForm(forms.Form):
+    amount = forms.IntegerField(label="Сумма, сом", min_value=1, max_value=2**63 - 1)
+    method = forms.ChoiceField(label="Способ оплаты", choices=BookingPayment.Method.choices)
+    request_key = forms.UUIDField(widget=forms.HiddenInput())
