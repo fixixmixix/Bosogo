@@ -505,7 +505,7 @@ class OwnerWorkflowTests(TestCase):
         CleaningTask.objects.filter(pk=older_task.pk).update(created_at=now - timedelta(days=31))
 
         report = self.client.get(reverse("owner_statistics"))
-        self.assertEqual(report.context["sources"], [("Instagram", 1, 1, 1), ("Партнёр", 0, 1, 0)])
+        self.assertEqual(report.context["sources"], [("Instagram", 1, 1, 1, 1, 100.0), ("Партнёр", 0, 1, 0, 0, None)])
         self.assertEqual(report.context["receipts"], {"count": 3, "total": 2700})
         self.assertEqual(report.context["cleaning_delay"], {"overdue": 1, "completed_late": 1})
         self.assertEqual(ProductEvent.objects.filter(
@@ -533,12 +533,48 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual([count for _, count in self.client.get(url).context["metrics"]], [0] * 5)
         report = self.client.get(url, {"demo": "1"})
         self.assertEqual([count for _, count in report.context["metrics"]], [1, 1, 1, 1, 0])
-        self.assertEqual(report.context["sources"], [("Витрина", 1, 1, 0)])
+        self.assertEqual(report.context["sources"], [("Витрина", 1, 1, 0, 1, 100.0)])
         self.assertEqual(ProductEvent.objects.filter(booking=booking).count(), 4)
 
         self.client.force_login(self.other)
         report = self.client.get(url, {"demo": "1"})
         self.assertEqual([count for _, count in report.context["metrics"]], [0] * 5)
+        self.assertEqual(report.context["sources"], [])
+
+    def test_funnel_matches_each_hold_to_a_confirmation_by_period_end(self):
+        day = timezone.localdate() - timedelta(days=1)
+        noon = timezone.make_aware(datetime.combine(day, time(12)))
+        one_day = timedelta(days=1)
+        one_minute = timedelta(minutes=1)
+        for held_at, confirmed_at in (
+            (noon, noon + one_minute),
+            (noon, noon + one_day),
+            (noon, noon - one_minute),
+            (noon, None),
+            (noon - one_day, noon),
+            (None, noon),
+        ):
+            booking = self.booking()
+            Booking.objects.filter(pk=booking.pk).update(source=Booking.Source.INSTAGRAM)
+            for name, occurred_at in (
+                (ProductEvent.Name.HOLD_CREATED, held_at),
+                (ProductEvent.Name.BOOKING_CONFIRMED, confirmed_at),
+            ):
+                if occurred_at is not None:
+                    event = ProductEvent.objects.create(booking=booking, name=name)
+                    ProductEvent.objects.filter(pk=event.pk).update(occurred_at=occurred_at)
+
+        self.client.force_login(self.owner)
+        url = reverse("owner_statistics")
+        period = {"date_from": day.isoformat(), "date_to": day.isoformat()}
+        page = self.client.get(url, period)
+        self.assertEqual(page.context["sources"], [("Instagram", 4, 4, 0, 1, 25.0)])
+        self.assertContains(page, "Конверсия резервов")
+        response = self.client.get(url, {**period, "format": "csv"})
+        rows = csv.DictReader(StringIO(b"".join(response.streaming_content).decode("utf-8-sig")))
+        source = {row["Показатель"]: row["Значение"] for row in rows if row["Раздел"] == "Instagram"}
+        self.assertEqual(source["Подтверждённые резервы периода"], "1")
+        self.assertEqual(source["Конверсия резервов, %"], "25.0")
 
     def test_calendar_uses_the_same_dates_and_scope_as_reservation(self):
         today = timezone.localdate()

@@ -117,10 +117,12 @@ def report_rows(report, include_demo):
     yield "Период", "Демоданные", "Да" if include_demo else "Нет"
     for label, total in report["metrics"]:
         yield "События", label, total
-    for label, holds, confirmed, cancelled in report["sources"]:
+    for label, holds, confirmed, cancelled, converted, rate in report["sources"]:
         yield label, "Резервы", holds
         yield label, "Подтверждения", confirmed
         yield label, "Отмены", cancelled
+        yield label, "Подтверждённые резервы периода", converted
+        yield label, "Конверсия резервов, %", rate
     occupancy = report["occupancy"]
     if occupancy["last_night"]:
         yield "Загрузка", "Первая ночь", occupancy["start"].isoformat()

@@ -140,16 +140,30 @@ def pilot_report(cottages, *, date_from=None, date_to=None, reliability_cottages
         ProductEvent.Name.HOLD_CREATED, ProductEvent.Name.BOOKING_CONFIRMED, ProductEvent.Name.BOOKING_CANCELLED,
     )
     events = ProductEvent.objects.filter(booking__in=bookings, occurred_at__range=period)
+    confirmation = ProductEvent.objects.filter(
+        booking_id=OuterRef("booking_id"), name=ProductEvent.Name.BOOKING_CONFIRMED,
+        occurred_at__gte=OuterRef("occurred_at"), occurred_at__lte=period[1],
+    )
     counts = Counter()
     source_totals = defaultdict(Counter)
-    for name, source, total in events.values_list("name", "booking__source").annotate(total=Count("pk")):
+    converted_by_source = {}
+    grouped_events = events.values_list("name", "booking__source").annotate(
+        total=Count("pk"),
+        converted=Count("pk", filter=Q(name=ProductEvent.Name.HOLD_CREATED) & Exists(confirmation)),
+    )
+    for name, source, total, converted in grouped_events:
         counts[name] += total
         if name in funnel_events:
             source_totals[source][name] = total
-    sources = [
-        (label, *(source_totals[source][name] for name in funnel_events))
-        for source, label in Booking.Source.choices if source in source_totals
-    ]
+        if name == ProductEvent.Name.HOLD_CREATED:
+            converted_by_source[source] = converted
+    sources = []
+    for source, label in Booking.Source.choices:
+        if source in source_totals:
+            holds, confirmed, cancelled = (source_totals[source][name] for name in funnel_events)
+            converted = converted_by_source.get(source, 0)
+            rate = round(100 * converted / holds, 1) if holds else None
+            sources.append((label, holds, confirmed, cancelled, converted, rate))
 
     prepayments = bookings.filter(
         prepaid_at__range=period, prepayment_amount__gt=0, applied_late_transfer__isnull=True,
