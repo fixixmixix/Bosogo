@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, time, timedelta
 
 from django.db.models import Avg, BigIntegerField, Count, Exists, F, OuterRef, Q, Sum
@@ -136,23 +136,18 @@ def pilot_report(cottages, *, date_from=None, date_to=None, reliability_cottages
     arrivals = bookings.filter(
         status__in=CONFIRMED_STATUSES, check_in__range=(night_start, date_to or today),
     )
-    events = ProductEvent.objects.filter(booking__in=bookings, occurred_at__range=period)
-    counts = dict(events.values_list("name").annotate(total=Count("pk")))
-    source_counts = (
-        events.filter(name__in=(
-            ProductEvent.Name.HOLD_CREATED,
-            ProductEvent.Name.BOOKING_CONFIRMED,
-            ProductEvent.Name.BOOKING_CANCELLED,
-        )).values("booking__source").annotate(
-            holds=Count("pk", filter=Q(name=ProductEvent.Name.HOLD_CREATED)),
-            confirmed=Count("pk", filter=Q(name=ProductEvent.Name.BOOKING_CONFIRMED)),
-            cancelled=Count("pk", filter=Q(name=ProductEvent.Name.BOOKING_CANCELLED)),
-        )
+    funnel_events = (
+        ProductEvent.Name.HOLD_CREATED, ProductEvent.Name.BOOKING_CONFIRMED, ProductEvent.Name.BOOKING_CANCELLED,
     )
-    source_totals = {row["booking__source"]: row for row in source_counts}
+    events = ProductEvent.objects.filter(booking__in=bookings, occurred_at__range=period)
+    counts = Counter()
+    source_totals = defaultdict(Counter)
+    for name, source, total in events.values_list("name", "booking__source").annotate(total=Count("pk")):
+        counts[name] += total
+        if name in funnel_events:
+            source_totals[source][name] = total
     sources = [
-        (label, source_totals[source]["holds"], source_totals[source]["confirmed"],
-         source_totals[source]["cancelled"])
+        (label, *(source_totals[source][name] for name in funnel_events))
         for source, label in Booking.Source.choices if source in source_totals
     ]
 
@@ -162,13 +157,14 @@ def pilot_report(cottages, *, date_from=None, date_to=None, reliability_cottages
     supplements = BookingPayment.objects.filter(
         booking__in=bookings, recorded_at__range=period,
     ).aggregate(count=Count("pk"), total=Sum("amount", default=0))
-    transfers = LateTransfer.objects.filter(booking__in=bookings)
-    late_transfers = transfers.filter(recorded_at__range=period).aggregate(
-        count=Count("pk"), total=Sum("amount", default=0),
+    recorded = Q(recorded_at__range=period)
+    refund = Q(resolved_at__range=period, replacement__isnull=True)
+    late_transfers = LateTransfer.objects.filter(booking__in=bookings).filter(recorded | refund).aggregate(
+        count=Count("pk", filter=recorded),
+        total=Sum("amount", filter=recorded, default=0),
+        refunded=Sum("amount", filter=refund, default=0),
     )
-    refunded = transfers.filter(resolved_at__range=period, replacement__isnull=True).aggregate(
-        total=Sum("amount", default=0),
-    )["total"]
+    refunded = late_transfers["refunded"]
     due_before_supplements = arrivals.aggregate(
         total=Sum(F("total_price") - Coalesce("prepayment_amount", 0, output_field=BigIntegerField()), default=0),
     )["total"]
@@ -179,13 +175,13 @@ def pilot_report(cottages, *, date_from=None, date_to=None, reliability_cottages
         field: prepayments[field] + supplements[field] + late_transfers[field] for field in ("count", "total")
     }
 
-    movements = BookingDepositMovement.objects.filter(booking__in=bookings)
-    period_deposits = dict(movements.filter(recorded_at__range=period).values_list("kind").annotate(
-        total=Sum("amount"),
-    ))
-    deposit_balance = movements.filter(recorded_at__lte=period[1]).aggregate(
-        total=Sum(BookingDepositMovement.balance_delta(), default=0),
-    )["total"]
+    deposit_kind = BookingDepositMovement.Kind
+    deposits = BookingDepositMovement.objects.filter(booking__in=bookings, recorded_at__lte=period[1]).aggregate(
+        received=Sum("amount", filter=recorded & Q(kind=deposit_kind.RECEIVED), default=0),
+        refunded=Sum("amount", filter=recorded & Q(kind=deposit_kind.REFUNDED), default=0),
+        retained=Sum("amount", filter=recorded & Q(kind=deposit_kind.RETAINED), default=0),
+        balance=Sum(BookingDepositMovement.balance_delta(), default=0),
+    )
     cleaning = CleaningTask.objects.filter(
         booking__in=bookings, created_at__range=period,
     ).aggregate(
@@ -193,16 +189,16 @@ def pilot_report(cottages, *, date_from=None, date_to=None, reliability_cottages
         completed_late=Count("pk", filter=Q(done_at__gt=F("created_at") + CLEANING_DELAY)),
     )
     return {
-        "metrics": [(label, counts.get(name, 0)) for name, label in ProductEvent.Name.choices],
+        "metrics": [(label, counts[name]) for name, label in ProductEvent.Name.choices],
         "sources": sources,
         "receipts": receipts,
         "cleaning_delay": cleaning,
         "occupancy": occupancy_report(cottages, bookings, night_start, night_end),
         "deposits": [
-            ("Получено", period_deposits.get(BookingDepositMovement.Kind.RECEIVED, 0)),
-            ("Возвращено", period_deposits.get(BookingDepositMovement.Kind.REFUNDED, 0)),
-            ("Удержано", period_deposits.get(BookingDepositMovement.Kind.RETAINED, 0)),
-            ("Остаток залогов на конец периода", deposit_balance),
+            ("Получено", deposits["received"]),
+            ("Возвращено", deposits["refunded"]),
+            ("Удержано", deposits["retained"]),
+            ("Остаток залогов на конец периода", deposits["balance"]),
         ],
         "cash_totals": [
             ("Записанные возвраты", refunded),

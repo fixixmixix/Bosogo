@@ -22,6 +22,7 @@ from .models import (
     Organization, ProductEvent, Promise, Resource, TelegramInvite, TelegramNotice, WeatherSnapshot,
 )
 from .notifications import MAX_ATTEMPTS, acknowledge_notice, claim_notice, issue_invite, link_chat, retry_notice
+from .reporting import pilot_report
 from .services import finish_cleaning_in_telegram, reserve
 from .telegram import begin_task, complete_task, list_tasks, report_incident, send_notice
 
@@ -740,6 +741,12 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(page.context["occupancy"]["booked"], 1)
         cash_totals = dict(page.context["cash_totals"])
         self.assertEqual(list(cash_totals.values()), [400, 600, 5250])
+        with self.assertNumQueries(11):
+            report = pilot_report(
+                Cottage.objects.filter(pk=self.cottage.pk), date_from=selected_day, date_to=selected_day,
+            )
+        self.assertEqual(report["receipts"], page.context["receipts"])
+        self.assertEqual(report["cash_totals"], page.context["cash_totals"])
         response = self.client.get(statistics, {**period, "format": "csv"})
         csv_report = list(csv.DictReader(StringIO(b"".join(response.streaming_content).decode("utf-8-sig"))))
         for row in csv_report:
