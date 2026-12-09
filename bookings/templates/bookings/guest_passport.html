@@ -1,0 +1,26 @@
+{% extends "bookings/base.html" %}
+
+{% block title %}Паспорт брони · BosoGo{% endblock %}
+
+{% block content %}
+<main id="main" class="wrap receipt">
+  <section class="booking-panel" aria-labelledby="passport-title">
+    <p class="location">{{ cottage_name }}</p>
+    <h1 id="passport-title">Паспорт брони</h1>
+    <dl class="receipt-details">
+      <div><dt>Заезд</dt><dd>{{ check_in|date:"j E Y" }}, с 14:00</dd></div>
+      <div><dt>Выезд</dt><dd>{{ check_out|date:"j E Y" }}, до 12:00</dd></div>
+      {% for slot in services %}
+        <div><dt>{{ slot.resource__name }}</dt><dd>{{ slot.start_at|date:"j E H:i" }} – {{ slot.end_at|date:"j E H:i" }}</dd></div>
+      {% endfor %}
+    </dl>
+    <p class="hint">Время по Бишкеку.</p>
+    <h2>Готовность</h2>
+    <dl class="receipt-details">
+      {% for label, state in readiness %}
+        <div><dt>{{ label }}</dt><dd>{{ state }}</dd></div>
+      {% endfor %}
+    </dl>
+  </section>
+</main>
+{% endblock %}

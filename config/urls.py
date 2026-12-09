@@ -3,7 +3,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 from django.views.generic import RedirectView
 
-from bookings import dashboard, incident_views, promise_views, views
+from bookings import dashboard, incident_views, passport, promise_views, views
 
 
 urlpatterns = [
@@ -13,6 +13,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("cottages/<slug:slug>/", views.storefront, name="storefront"),
     path("reservation/<uuid:reference>/", views.reservation, name="reservation"),
+    path("passport/<str:token>/", passport.guest_passport, name="guest_passport"),
     path("owner/", dashboard.home, name="owner_home"),
     path("owner/tasks/", dashboard.tasks, name="owner_tasks"),
     path("owner/setup/", dashboard.owner_setup, name="owner_setup"),

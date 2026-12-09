@@ -29,6 +29,13 @@
       {% if promise_enabled %}
         <a class="nav-link" href="{% url 'owner_booking_promises' booking.reference %}">Обещания по брони</a>
       {% endif %}
+      {% if guest_passport %}
+        <div class="field">
+          <label for="guest-passport-link">Ссылка на паспорт для гостя</label>
+          <input id="guest-passport-link" type="url" value="{{ guest_passport }}" readonly>
+          <p class="hint">Ссылка действует 7 дней или до выезда, если он раньше.</p>
+        </div>
+      {% endif %}
       {% if amount_due > 0 and booking.status == "confirmed" or amount_due > 0 and booking.status == "completed" %}
         <a class="nav-link" href="{% url 'owner_add_payment' booking.reference %}">Внести доплату</a>
       {% endif %}

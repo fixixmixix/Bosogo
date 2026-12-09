@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier
 from unittest.mock import AsyncMock, Mock, patch
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from asgiref.sync import async_to_sync
@@ -49,6 +50,38 @@ class PromiseEngineTests(TransactionTestCase):
             guest_name="Демо", guest_phone="+0000000000", request_key=uuid4(),
             services=(slot or self.slot,),
         )
+
+    def test_guest_passport_shows_live_statuses_with_a_time_limited_link(self):
+        booking = self.hold(self.a)
+        owner_url = reverse("owner_booking", args=[booking.reference])
+        self.client.force_login(self.owner)
+        self.assertNotContains(self.client.get(owner_url), "Ссылка на паспорт для гостя")
+        confirm_prepayment(self.owner.pk, booking.reference, 1000)
+
+        url = urlsplit(self.client.get(owner_url).context["guest_passport"]).path
+        guest = Client()
+        response = guest.get(url)
+        self.assertContains(response, "Паспорт брони")
+        self.assertContains(response, self.sauna.name)
+        self.assertNotContains(response, booking.guest_phone)
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(response["Referrer-Policy"], "no-referrer")
+        self.assertEqual(response["X-Robots-Tag"], "noindex, nofollow")
+        self.assertEqual(guest.get(reverse("guest_passport", args=[booking.reference])).status_code, 404)
+        self.assertEqual(guest.get(url.rstrip("/") + "bad/").status_code, 404)
+        self.assertEqual(guest.post(url).status_code, 405)
+
+        self.client.post(reverse("owner_incidents"), {
+            "resource": self.sauna.pk, "description": "Внутренний комментарий", "request_key": uuid4(),
+        })
+        response = guest.get(url)
+        self.assertContains(response, "Заблокировано")
+        self.assertNotContains(response, "Внутренний комментарий")
+        with patch("django.core.signing.time.time", return_value=timezone.now().timestamp() + timedelta(days=8).total_seconds()):
+            self.assertEqual(guest.get(url).status_code, 404)
+        booking.status = Booking.Status.CANCELLED
+        booking.save(update_fields=["status"])
+        self.assertEqual(guest.get(url).status_code, 404)
 
     def test_outage_replacement_requires_consent_and_rechecks_availability(self):
         booking = self.hold(self.a)
