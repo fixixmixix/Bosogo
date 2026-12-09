@@ -134,6 +134,16 @@ class Cottage(models.Model):
         return self.name
 
 
+class CottageRateChange(models.Model):
+    cottage = models.ForeignKey(Cottage, on_delete=models.CASCADE, related_name="rate_changes")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    previous_weekday_price = models.PositiveIntegerField()
+    previous_weekend_price = models.PositiveIntegerField()
+    weekday_price = models.PositiveIntegerField()
+    weekend_price = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class WeatherSnapshot(models.Model):
     latitude = models.DecimalField(max_digits=7, decimal_places=4)
     longitude = models.DecimalField(max_digits=7, decimal_places=4)

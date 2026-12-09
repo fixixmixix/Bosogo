@@ -3,7 +3,10 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 from django.views.generic import RedirectView
 
-from bookings import attention_views, calendar_feeds, calendar_imports, dashboard, incident_views, passport, promise_views, views
+from bookings import (
+    attention_views, bulk_pricing, calendar_feeds, calendar_imports, dashboard, incident_views, passport,
+    promise_views, views,
+)
 
 
 urlpatterns = [
@@ -26,6 +29,7 @@ urlpatterns = [
     path("owner/exports/<int:organization_id>/<slug:report>/", dashboard.download_owner_export,
          name="owner_download_export"),
     path("owner/cottages/new/", dashboard.add_cottage, name="owner_add_cottage"),
+    path("owner/cottages/prices/", bulk_pricing.bulk_pricing, name="owner_bulk_pricing"),
     path("owner/cottages/<int:cottage_id>/settings/", dashboard.cottage_settings, name="owner_cottage_settings"),
     path("owner/cottages/<int:cottage_id>/calendar-feed/", calendar_feeds.cottage_feed_settings,
          name="owner_cottage_calendar_feed"),

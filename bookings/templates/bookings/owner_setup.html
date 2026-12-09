@@ -5,7 +5,10 @@
 <main id="main" class="wrap owner-main">
   <div class="owner-page-heading">
     <h1>Настройка объектов</h1>
-    <a class="button" href="{% url 'owner_add_cottage' %}">Добавить объект</a>
+    <div class="header-actions">
+      {% if rows.1 %}<a class="nav-link" href="{% url 'owner_bulk_pricing' %}">Изменить тарифы</a>{% endif %}
+      <a class="button" href="{% url 'owner_add_cottage' %}">Добавить объект</a>
+    </div>
   </div>
   {% for message in messages %}
     <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>

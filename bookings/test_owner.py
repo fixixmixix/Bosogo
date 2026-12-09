@@ -18,8 +18,8 @@ from PIL import Image
 
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
 from .models import (
-    Booking, BookingPayment, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership,
-    Organization, ProductEvent, Promise, Resource, TelegramInvite, TelegramNotice, WeatherSnapshot,
+    Booking, BookingPayment, CleaningIncident, CleaningTask, Cottage, CottageBlock, CottageRateChange, LateTransfer,
+    Membership, Organization, ProductEvent, Promise, Resource, TelegramInvite, TelegramNotice, WeatherSnapshot,
 )
 from .notifications import MAX_ATTEMPTS, acknowledge_notice, claim_notice, issue_invite, link_chat, retry_notice
 from .reporting import pilot_report
@@ -364,9 +364,78 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(self.client.get(reverse("owner_setup")).status_code, 404)
         self.assertEqual(self.client.get(reverse("owner_add_cottage")).status_code, 404)
         self.assertEqual(self.client.post(reverse("owner_add_cottage"), rates).status_code, 404)
+        self.assertEqual(self.client.get(reverse("owner_bulk_pricing")).status_code, 404)
         self.assertEqual(self.client.post(settings_url, rates).status_code, 404)
         self.cottage.refresh_from_db()
         self.assertEqual(self.cottage.weekday_price, 6500)
+
+    def test_bulk_pricing_requires_preview_and_preserves_bookings_and_unselected_rates(self):
+        second = Cottage.objects.create(
+            organization=self.cottage.organization, name="Второй домик", slug="bulk-second",
+            weekday_price=5000, weekend_price=7200,
+        )
+        booking = self.booking(status=Booking.Status.CONFIRMED)
+        self.client.force_login(self.owner)
+        url = reverse("owner_bulk_pricing")
+        setup = reverse("owner_setup")
+        self.assertContains(self.client.get(setup), url)
+        data = {"action": "preview", "cottages": [self.cottage.pk, second.pk], "weekday_price": 4100}
+        self.assertEqual(self.client.post(url, {**data, "weekday_price": 2**31}).status_code, 400)
+        preview = self.client.post(url, data)
+        self.assertContains(preview, "5000 → 4100")
+        self.assertContains(preview, "7200 → 7200")
+        self.assertFalse(CottageRateChange.objects.exists())
+        second.refresh_from_db()
+        self.assertEqual(second.weekday_price, 5000)
+
+        apply = {"action": "apply", "preview": preview.context["preview"]}
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url, apply).status_code, 409)
+        self.client.force_login(self.owner)
+        self.assertRedirects(self.client.post(url, apply), setup)
+        self.assertRedirects(self.client.post(url, apply), setup)
+        booking.refresh_from_db()
+        self.cottage.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual(booking.total_price, 6500)
+        self.assertEqual((self.cottage.weekday_price, self.cottage.weekend_price), (4100, 8500))
+        self.assertTrue(self.cottage.is_published)
+        self.assertEqual((second.weekday_price, second.weekend_price), (4100, 7200))
+        self.assertEqual(list(CottageRateChange.objects.order_by("cottage_id").values_list(
+            "actor_id", "previous_weekday_price", "weekday_price",
+        )), [(self.owner.pk, 6500, 4100), (self.owner.pk, 5000, 4100)])
+        tomorrow = timezone.localdate() + timedelta(days=1)
+        sunday = tomorrow + timedelta(days=(6 - tomorrow.weekday()) % 7)
+        new_booking = reserve(
+            self.cottage.pk, check_in=sunday, check_out=sunday + timedelta(days=1),
+            guest_name="Демо гость", guest_phone="+0000000000", request_key=uuid4(),
+        )
+        self.assertEqual(new_booking.total_price, 4100)
+
+    def test_bulk_pricing_rolls_back_when_one_rate_changes_or_owner_loses_access(self):
+        other_org = Membership.objects.get(user=self.other).organization
+        second = Cottage.objects.create(
+            organization=other_org, name="Другой домик", slug="bulk-other",
+            weekday_price=5000, weekend_price=7200,
+        )
+        self.client.force_login(self.owner)
+        url = reverse("owner_bulk_pricing")
+        data = {"action": "preview", "cottages": [self.cottage.pk, second.pk], "weekend_price": 9000}
+        self.assertEqual(self.client.post(url, data).status_code, 400)
+        granted = Membership.objects.create(organization=other_org, user=self.owner, role=Membership.Role.OWNER)
+        preview = self.client.post(url, data).context["preview"]
+        Cottage.objects.filter(pk=second.pk).update(weekend_price=8000)
+        self.assertContains(
+            self.client.post(url, {"action": "apply", "preview": preview}),
+            "Тарифы изменились после предпросмотра", status_code=409,
+        )
+        preview = self.client.post(url, data).context["preview"]
+        granted.delete()
+        self.assertEqual(self.client.post(url, {"action": "apply", "preview": preview}).status_code, 404)
+        self.cottage.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((self.cottage.weekend_price, second.weekend_price), (8500, 8000))
+        self.assertFalse(CottageRateChange.objects.exists())
 
     def test_login_and_scope_exclude_other_organizations(self):
         booking = self.booking()
