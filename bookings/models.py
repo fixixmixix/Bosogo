@@ -28,6 +28,7 @@ class OrganizationSubscription(models.Model):
     plan_name = models.CharField("Тариф", max_length=80)
     monthly_price_per_cottage = models.PositiveBigIntegerField("Сом за объект в месяц", null=True, blank=True)
     trial_ends_on = models.DateField("Пробный период по", null=True, blank=True)
+    paid_from = models.DateField("Активный период с", null=True, blank=True)
     paid_through = models.DateField("Активный период по", null=True, blank=True)
     grace_days = models.PositiveSmallIntegerField("Дней льготного периода", default=0)
     pause_public_on_expiry = models.BooleanField("Приостанавливать заявки после истечения срока", default=False)
@@ -38,20 +39,49 @@ class OrganizationSubscription(models.Model):
                 condition=Q(trial_ends_on__isnull=False) | Q(paid_through__isnull=False),
                 name="subscription_has_end_date",
             ),
+            models.CheckConstraint(
+                condition=Q(paid_from__isnull=True) | Q(paid_through__isnull=False, paid_through__gte=F("paid_from")),
+                name="subscription_paid_dates_order",
+            ),
         ]
 
     def status_on(self, day):
-        if self.paid_through and day <= self.paid_through:
+        if self.paid_through and day <= self.paid_through and (self.paid_from is None or day >= self.paid_from):
             return self.Status.ACTIVE
         if self.trial_ends_on and day <= self.trial_ends_on:
             return self.Status.TRIAL
-        ended_on = max(value for value in (self.paid_through, self.trial_ends_on) if value is not None)
-        if (day - ended_on).days <= self.grace_days:
+        ended_on = max(
+            (value for value in (self.paid_through, self.trial_ends_on) if value is not None and value < day),
+            default=None,
+        )
+        if ended_on and (day - ended_on).days <= self.grace_days:
             return self.Status.GRACE
         return self.Status.EXPIRED
 
     def public_reservations_paused(self, day):
         return self.pause_public_on_expiry and self.status_on(day) == self.Status.EXPIRED
+
+    def __str__(self):
+        return str(self.organization)
+
+
+class SubscriptionPayment(models.Model):
+    subscription = models.ForeignKey(OrganizationSubscription, on_delete=models.PROTECT, related_name="payments")
+    reference = models.CharField("Номер операции", max_length=100)
+    amount = models.PositiveBigIntegerField("Получено, сом")
+    period_start = models.DateField("Период с")
+    period_end = models.DateField("Период по")
+    confirmed_at = models.DateTimeField("Подтверждено", default=timezone.now)
+    confirmed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["subscription", "reference"], name="unique_subscription_payment_ref"),
+            models.CheckConstraint(condition=Q(amount__gt=0), name="subscription_payment_positive"),
+            models.CheckConstraint(
+                condition=Q(period_end__gte=F("period_start")), name="subscription_payment_dates_order",
+            ),
+        ]
 
 
 class Membership(models.Model):

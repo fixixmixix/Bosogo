@@ -150,6 +150,22 @@ def subscriptions(request):
 @never_cache
 @login_required
 @require_safe
+def subscription_payments(request, organization_id):
+    if not 0 < organization_id <= 2**63 - 1:
+        raise Http404
+    organization = get_object_or_404(owned_organizations(request.user).select_related("subscription"), pk=organization_id)
+    subscription = getattr(organization, "subscription", None)
+    if subscription is None:
+        raise Http404
+    rows = subscription.payments.order_by("-confirmed_at", "-pk")
+    return render(request, "bookings/owner_subscription_payments.html", {
+        "organization": organization, "page": Paginator(rows, 20).get_page(request.GET.get("page")),
+    })
+
+
+@never_cache
+@login_required
+@require_safe
 def owner_exports(request):
     organizations = owned_organizations(request.user)
     if not organizations.exists():

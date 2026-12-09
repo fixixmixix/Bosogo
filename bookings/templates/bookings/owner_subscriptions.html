@@ -16,6 +16,7 @@
               <div><dt>Стоимость</dt><dd>{{ subscription.monthly_price_per_cottage }} сом за объект в месяц</dd></div>
             {% endif %}
             {% if subscription.trial_ends_on %}<div><dt>Пробный период по</dt><dd>{{ subscription.trial_ends_on|date:"j E Y" }}</dd></div>{% endif %}
+            {% if subscription.paid_from %}<div><dt>Активный период с</dt><dd>{{ subscription.paid_from|date:"j E Y" }}</dd></div>{% endif %}
             {% if subscription.paid_through %}<div><dt>Активный период по</dt><dd>{{ subscription.paid_through|date:"j E Y" }}</dd></div>{% endif %}
             <div><dt>Льготный период</dt><dd>{{ subscription.grace_days }} дн.</dd></div>
           </dl>
@@ -24,6 +25,7 @@
           {% elif subscription.pause_public_on_expiry %}
             <p class="hint">После окончания подписки и льготного периода приём новых заявок с витрины приостановится.</p>
           {% endif %}
+          <a class="nav-link" href="{% url 'owner_subscription_payments' organization.pk %}">История оплат подписки</a>
         {% else %}
           <p>Тариф пока не назначен.</p>
         {% endif %}

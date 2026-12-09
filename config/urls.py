@@ -19,6 +19,8 @@ urlpatterns = [
     path("owner/attention/", attention_views.attention, name="owner_attention"),
     path("owner/setup/", dashboard.owner_setup, name="owner_setup"),
     path("owner/subscription/", dashboard.subscriptions, name="owner_subscriptions"),
+    path("owner/subscription/<int:organization_id>/payments/", dashboard.subscription_payments,
+         name="owner_subscription_payments"),
     path("owner/exports/", dashboard.owner_exports, name="owner_exports"),
     path("owner/exports/<int:organization_id>/<slug:report>/", dashboard.download_owner_export,
          name="owner_download_export"),

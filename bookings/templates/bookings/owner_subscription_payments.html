@@ -1,0 +1,30 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Оплаты подписки · BosoGo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <a class="nav-link" href="{% url 'owner_subscriptions' %}">← Подписка</a>
+  <h1>Оплаты подписки</h1>
+  <p>{{ organization.name }}</p>
+  {% if page %}
+    <ul class="booking-list">
+      {% for payment in page %}
+        <li class="member-row">
+          <strong>{{ payment.amount }} сом</strong>
+          <span>{{ payment.period_start|date:"d.m.Y" }}–{{ payment.period_end|date:"d.m.Y" }}</span>
+          <span>Подтверждено {{ payment.confirmed_at|date:"d.m.Y, H:i" }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+    {% if page.paginator.num_pages > 1 %}
+      <nav class="page-nav" aria-label="Страницы оплат">
+        {% if page.has_previous %}<a class="nav-link" href="?page={{ page.previous_page_number }}">Назад</a>{% endif %}
+        <span>{{ page.number }} из {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a class="nav-link" href="?page={{ page.next_page_number }}">Дальше</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <p>Подтверждённых оплат пока нет.</p>
+  {% endif %}
+</main>
+{% endblock %}
