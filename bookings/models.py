@@ -546,13 +546,15 @@ class TelegramNotice(models.Model):
     class Kind(models.TextChoices):
         HOLD_CREATED = "hold", "Новая заявка"
         CLEANING_CREATED = "cleaning", "Новая уборка"
+        INCIDENT_OPENED = "incident", "Сбой ресурса"
 
     class DeliveryError(models.TextChoices):
         API = "api", "Ошибка Telegram"
         RATE_LIMIT = "rate_limit", "Ограничение частоты Telegram"
         LEASE_EXPIRED = "lease_expired", "Попытка прервана"
 
-    booking = models.ForeignKey(Booking, on_delete=models.CASCADE)
+    booking = models.ForeignKey(Booking, null=True, on_delete=models.CASCADE)
+    incident = models.ForeignKey(Incident, null=True, on_delete=models.CASCADE)
     recipient = models.ForeignKey(Membership, on_delete=models.CASCADE)
     kind = models.CharField(max_length=10, choices=Kind.choices)
     attempts = models.PositiveIntegerField(default=0)
@@ -576,5 +578,13 @@ class TelegramNotice(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["booking", "recipient", "kind"], name="unique_telegram_notice"
+            ),
+            models.UniqueConstraint(fields=["incident", "recipient"], name="unique_incident_notice_recipient"),
+            models.CheckConstraint(
+                condition=(
+                    Q(kind="incident", booking__isnull=True, incident__isnull=False)
+                    | Q(kind__in=("hold", "cleaning"), booking__isnull=False, incident__isnull=True)
+                ),
+                name="telegram_notice_matches_subject",
             ),
         ]

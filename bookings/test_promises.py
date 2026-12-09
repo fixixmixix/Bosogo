@@ -1,9 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
+from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db import IntegrityError, connection, connections, transaction
@@ -16,8 +17,10 @@ from .models import (
     Booking, CleaningTask, Cottage, Incident, Membership, Organization, ProductEvent, Promise, Resource,
     ResourceReservation, TelegramNotice,
 )
+from .notifications import acknowledge_notice, claim_notice
 from .promises import Slot, cottage_resource, evaluate_booking_request, local_time, within_weekly_hours
 from .services import BookingRejected, confirm_prepayment, record_late_transfer, reserve, resolve_late_transfer
+from .telegram import send_notice, show_outage
 
 
 class PromiseEngineTests(TransactionTestCase):
@@ -125,6 +128,72 @@ class PromiseEngineTests(TransactionTestCase):
         self.assertEqual(self.client.post(reverse("owner_incidents"), {
             "resource": self.sauna.pk, "description": "Чужой ресурс", "request_key": uuid4(),
         }).status_code, 400)
+
+    def test_incident_notice_deduplicates_and_checks_telegram_owner_access(self):
+        first = self.hold(self.a)
+        self.hold(self.b, Slot(self.sauna, local_time(self.day, 21), local_time(self.day, 23)))
+        ownership = Membership.objects.get(user=self.owner)
+        ownership.telegram_chat_id = 500
+        ownership.save(update_fields=["telegram_chat_id"])
+        Membership.objects.create(
+            organization=self.org, user=get_user_model().objects.create_user(username="incident-cleaner"),
+            role=Membership.Role.CLEANER, telegram_chat_id=501,
+        )
+        self.client.force_login(self.owner)
+        report = reverse("owner_incidents")
+        data = {"resource": self.sauna.pk, "request_key": uuid4(), "description": "Неисправна печь"}
+        for _ in range(2):
+            self.assertEqual(self.client.post(report, data).status_code, 302)
+        incident = Incident.objects.get()
+        notice = claim_notice()
+        self.assertEqual(TelegramNotice.objects.count(), 1)
+        self.assertEqual(notice.kind, TelegramNotice.Kind.INCIDENT_OPENED)
+        self.assertEqual(notice.recipient, ownership)
+        self.assertEqual(notice.incident, incident)
+        bot = Mock(send_message=AsyncMock())
+        self.assertTrue(async_to_sync(send_notice)(bot, notice))
+        args, kwargs = bot.send_message.await_args
+        self.assertEqual(args[0], 500)
+        self.assertIn("Затронуто броней: 2", args[1])
+        self.assertEqual(kwargs["reply_markup"].inline_keyboard[0][0].callback_data, f"outage:{incident.pk}")
+        acknowledge_notice(notice)
+        self.assertIsNone(claim_notice())
+        self.assertContains(self.client.get(reverse("owner_telegram_delivery")), "Сбой ресурса")
+
+        callback = Mock(
+            data=f"outage:{incident.pk}", message=Mock(chat=Mock(id=501)), answer=AsyncMock(), bot=bot,
+        )
+        bot.send_message.reset_mock()
+        async_to_sync(show_outage)(callback)
+        callback.answer.assert_awaited_with("Инцидент недоступен.", show_alert=True)
+        bot.send_message.assert_not_awaited()
+        callback.message.chat.id = 500
+        async_to_sync(show_outage)(callback)
+        self.assertIn(f"• {self.a.name}", bot.send_message.await_args.args[1])
+        self.assertNotIn(first.guest_phone, bot.send_message.await_args.args[1])
+        ownership.telegram_chat_id = None
+        ownership.save(update_fields=["telegram_chat_id"])
+        bot.send_message.reset_mock()
+        async_to_sync(show_outage)(callback)
+        bot.send_message.assert_not_awaited()
+
+    def test_pending_incident_notice_is_skipped_once_resolved(self):
+        Membership.objects.filter(user=self.owner).update(telegram_chat_id=500)
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("owner_incidents"), {
+            "resource": self.sauna.pk, "description": "Проверка очереди", "request_key": uuid4(),
+        })
+        self.assertEqual(response.status_code, 302)
+        notice = claim_notice()
+        self.assertIsNotNone(notice)
+        resolved = reverse("owner_resolve_incident", args=[notice.incident_id])
+        self.assertEqual(self.client.post(resolved).status_code, 302)
+        bot = Mock(send_message=AsyncMock())
+        self.assertFalse(async_to_sync(send_notice)(bot, notice))
+        bot.send_message.assert_not_awaited()
+        acknowledge_notice(notice, sent=False)
+        notice.refresh_from_db()
+        self.assertIsNotNone(notice.skipped_at)
 
     def test_confirm_works_and_unavailable_resource_is_rechecked(self):
         booking = self.hold(self.a)

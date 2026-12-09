@@ -18,11 +18,12 @@ from .incidents import (
     active_task_for_chat,
     record_incident,
 )
-from .models import CleaningTask, Membership, TelegramNotice
+from .models import CleaningTask, Incident, Membership, TelegramNotice
 from .notifications import (
     acknowledge_notice, claim_notice, claimed_notice, current_notices, link_chat, retry_notice,
 )
 from .promises import LOCAL
+from .resource_incidents import impacted_bookings
 from .operations import cleaning_plans, cleaning_tasks_for_chat, upcoming_cleaning_tasks
 from .services import finish_cleaning_in_telegram, start_cleaning_in_telegram
 
@@ -184,12 +185,51 @@ async def report_incident(message: Message, bot: Bot):
         await message.answer("Инцидент сохранён в карточке брони.")
 
 
+@router.callback_query(F.data.regexp(r"^outage:[0-9]{1,19}\Z"))
+async def show_outage(callback: CallbackQuery):
+    incident_id = int(callback.data.split(":")[1])
+    if incident_id > 2**63 - 1:
+        await callback.answer("Инцидент недоступен.", show_alert=True)
+        return
+    chat_id = callback.message.chat.id
+    organizations = Membership.objects.filter(
+        telegram_chat_id=chat_id, role=Membership.Role.OWNER, user__is_active=True,
+    ).values("organization_id")
+    incident = await Incident.objects.filter(
+        pk=incident_id, resource__organization_id__in=organizations,
+    ).select_related("resource").afirst()
+    if incident is None:
+        await callback.answer("Инцидент недоступен.", show_alert=True)
+        return
+    await callback.answer()
+    bookings = impacted_bookings(incident).order_by("check_in", "pk")
+    count = await bookings.acount()
+    lines = [f"{incident.resource.name} · {'устранён' if incident.resolved_at else 'сбой открыт'}",
+             f"Затронуто броней: {count}."]
+    async for name, check_in, check_out in bookings.values_list("cottage__name", "check_in", "check_out")[:5]:
+        lines.append(f"• {name} · {check_in:%d.%m}–{check_out:%d.%m}")
+    lines.append("Полная история в BosoGo → Брони → Инциденты.")
+    await callback.bot.send_message(chat_id, "\n".join(lines))
+
+
 async def send_notice(bot, notice):
     current = await current_notices(claimed_notice(notice), timezone.now()).select_related(
-        "recipient", "booking__cottage", "booking__cleaning_task",
+        "recipient", "booking__cottage", "booking__cleaning_task", "incident__resource",
     ).afirst()
     if current is None:
         return False
+    if current.kind == TelegramNotice.Kind.INCIDENT_OPENED:
+        incident = current.incident
+        count = await impacted_bookings(incident).acount()
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Затронутые брони", callback_data=f"outage:{incident.pk}"),
+        ]])
+        await bot.send_message(
+            current.recipient.telegram_chat_id,
+            f"Сбой ресурса: {incident.resource.name}.\nЗатронуто броней: {count}.",
+            reply_markup=keyboard,
+        )
+        return True
     booking = current.booking
     if current.kind == TelegramNotice.Kind.HOLD_CREATED:
         await bot.send_message(

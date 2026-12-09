@@ -739,7 +739,7 @@ def telegram_delivery(request):
     if not owner_memberships(request.user).exists():
         raise Http404
     notices = owner_notices(request.user.pk).select_related(
-        "recipient__user", "booking__cottage",
+        "recipient__user", "booking__cottage", "incident__resource",
     ).order_by("-pk")
     page = Paginator(notices, 20).get_page(request.GET.get("page"))
     return render(request, "bookings/owner_telegram_delivery.html", {"page": page})

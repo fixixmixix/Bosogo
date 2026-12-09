@@ -12,7 +12,13 @@
     <ul class="booking-list">
       {% for notice in page %}
         <li class="booking-panel">
-          <h2><a href="{% url 'owner_booking' notice.booking.reference %}">{{ notice.get_kind_display }} · {{ notice.booking.cottage.name }}</a></h2>
+          <h2>
+            {% if notice.incident_id %}
+              <a href="{% url 'owner_incident' notice.incident_id %}">{{ notice.get_kind_display }} · {{ notice.incident.resource.name }}</a>
+            {% else %}
+              <a href="{% url 'owner_booking' notice.booking.reference %}">{{ notice.get_kind_display }} · {{ notice.booking.cottage.name }}</a>
+            {% endif %}
+          </h2>
           <dl class="receipt-details">
             <div><dt>Получатель</dt><dd>{{ notice.recipient.user.get_username }}</dd></div>
             <div><dt>Статус</dt><dd>{% if notice.sent_at %}Отправлено{% elif notice.failed_at %}Доставка остановлена{% elif notice.skipped_at %}Пропущено{% else %}В очереди{% endif %}</dd></div>

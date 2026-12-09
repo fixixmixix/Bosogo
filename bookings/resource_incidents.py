@@ -5,6 +5,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from .models import Booking, Incident, IncidentImpact, Membership, Promise, ResourceReservation
+from .notifications import enqueue_incident_notice
 from .promises import active_slots
 from .services import BookingRejected
 
@@ -22,6 +23,10 @@ def active_impacts(impacts):
         incident__resolved_at__isnull=True, reservation__end_at__gt=F("incident__reported_at"),
         reservation__status__in=(ResourceReservation.Status.CONFIRMED, ResourceReservation.Status.HELD),
     ).filter(Q(incident__expected_end__isnull=True) | Q(reservation__start_at__lt=F("incident__expected_end")))
+
+
+def impacted_bookings(incident):
+    return Booking.objects.filter(pk__in=incident.impacts.values("reservation__booking_id"))
 
 
 @transaction.atomic
@@ -56,6 +61,7 @@ def report_outage(resources, resource_id, *, actor_id, request_key, description,
         for reservation_id, booking_id in rows
         for promise_id in links.get(booking_id, (None,))
     ])
+    enqueue_incident_notice(incident)
     return incident
 
 

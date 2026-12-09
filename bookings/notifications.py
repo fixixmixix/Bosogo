@@ -68,12 +68,19 @@ def link_chat(token, chat_id):
     return membership.organization.name
 
 
-def eligible_recipients(notices):
+def same_organization(notices):
     return notices.filter(
+        Q(recipient__organization_id=F("booking__cottage__organization_id"))
+        | Q(recipient__organization_id=F("incident__resource__organization_id")),
+    )
+
+
+def eligible_recipients(notices):
+    return same_organization(notices).filter(
         recipient__telegram_chat_id__isnull=False, recipient__user__is_active=True,
-        recipient__organization_id=F("booking__cottage__organization_id"),
     ).filter(
-        Q(kind=TelegramNotice.Kind.HOLD_CREATED, recipient__role=Membership.Role.OWNER)
+        Q(kind__in=(TelegramNotice.Kind.HOLD_CREATED, TelegramNotice.Kind.INCIDENT_OPENED),
+          recipient__role=Membership.Role.OWNER)
         | Q(
             kind=TelegramNotice.Kind.CLEANING_CREATED, recipient__role=Membership.Role.CLEANER,
             recipient_id=F("booking__cleaning_task__cleaner_id"),
@@ -85,7 +92,8 @@ def current_notices(notices, now):
     return eligible_recipients(notices).filter(
         Q(kind=TelegramNotice.Kind.HOLD_CREATED, booking__status=Booking.Status.HOLD,
           booking__hold_expires_at__gt=now)
-        | Q(kind=TelegramNotice.Kind.CLEANING_CREATED, booking__cleaning_task__done_at__isnull=True),
+        | Q(kind=TelegramNotice.Kind.CLEANING_CREATED, booking__cleaning_task__done_at__isnull=True)
+        | Q(kind=TelegramNotice.Kind.INCIDENT_OPENED, incident__resolved_at__isnull=True),
     )
 
 
@@ -147,10 +155,18 @@ def owner_notices(user_id):
     organizations = Membership.objects.filter(
         user_id=user_id, role=Membership.Role.OWNER, user__is_active=True,
     ).values("organization_id")
-    return TelegramNotice.objects.filter(
-        booking__cottage__organization_id__in=organizations,
-        recipient__organization_id=F("booking__cottage__organization_id"),
+    return same_organization(TelegramNotice.objects.filter(recipient__organization_id__in=organizations))
+
+
+def enqueue_incident_notice(incident):
+    owners = Membership.objects.filter(
+        organization_id=incident.resource.organization_id, role=Membership.Role.OWNER,
+        user__is_active=True, telegram_chat_id__isnull=False,
     )
+    TelegramNotice.objects.bulk_create([
+        TelegramNotice(incident=incident, recipient=owner, kind=TelegramNotice.Kind.INCIDENT_OPENED)
+        for owner in owners
+    ])
 
 
 @transaction.atomic
