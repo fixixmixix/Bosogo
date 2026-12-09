@@ -184,6 +184,19 @@ class CottageSettingsForm(forms.ModelForm):
         }
 
 
+class CottageWeatherForm(forms.ModelForm):
+    class Meta:
+        model = Cottage
+        fields = ["weather_latitude", "weather_longitude"]
+        labels = {"weather_latitude": "Широта", "weather_longitude": "Долгота"}
+
+    def clean(self):
+        data = super().clean()
+        if not self.errors and (data["weather_latitude"] is None) != (data["weather_longitude"] is None):
+            raise forms.ValidationError("Укажите обе координаты или очистите оба поля.")
+        return data
+
+
 class CottageCreateForm(CottageSettingsForm):
     organization = forms.ModelChoiceField(queryset=Organization.objects.none(), label="Организация")
     request_key = forms.UUIDField(widget=forms.HiddenInput())

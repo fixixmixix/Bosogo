@@ -22,6 +22,7 @@ urlpatterns = [
          name="owner_download_export"),
     path("owner/cottages/new/", dashboard.add_cottage, name="owner_add_cottage"),
     path("owner/cottages/<int:cottage_id>/settings/", dashboard.cottage_settings, name="owner_cottage_settings"),
+    path("owner/cottages/<int:cottage_id>/weather/", dashboard.cottage_weather, name="owner_cottage_weather"),
     path("owner/calendar/", dashboard.calendar, name="owner_calendar"),
     path("owner/calendar/blocks/", dashboard.calendar_blocks, name="owner_calendar_blocks"),
     path("owner/calendar/blocks/<int:block_id>/reopen/", dashboard.reopen_calendar_block,

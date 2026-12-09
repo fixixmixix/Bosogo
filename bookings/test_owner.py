@@ -1,7 +1,11 @@
 import csv
+import json
 from datetime import datetime, time, timedelta
+from email.utils import format_datetime
+from gzip import compress
 from io import BytesIO, StringIO
 from unittest.mock import AsyncMock, Mock, patch
+from urllib.error import HTTPError, URLError
 from uuid import uuid4
 
 from asgiref.sync import async_to_sync
@@ -15,7 +19,7 @@ from PIL import Image
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
 from .models import (
     Booking, BookingPayment, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership,
-    Organization, ProductEvent, Promise, Resource, TelegramInvite, TelegramNotice,
+    Organization, ProductEvent, Promise, Resource, TelegramInvite, TelegramNotice, WeatherSnapshot,
 )
 from .notifications import MAX_ATTEMPTS, acknowledge_notice, claim_notice, issue_invite, link_chat, retry_notice
 from .services import finish_cleaning_in_telegram, reserve
@@ -55,6 +59,76 @@ class OwnerWorkflowTests(TestCase):
 
     def action(self, booking, name):
         return reverse("owner_booking_action", args=[booking.reference, name])
+
+    @override_settings(BOSOGO_WEATHER_CONTACT_EMAIL="support@example.org")
+    def test_cottage_weather_caches_provider_data_without_changing_booking(self):
+        booking = self.booking(status=Booking.Status.CONFIRMED)
+        self.client.force_login(self.owner)
+        url = reverse("owner_cottage_weather", args=[self.cottage.pk])
+        self.assertContains(self.client.get(reverse("owner_setup")), url)
+        self.assertEqual(self.client.post(url, {"weather_latitude": "42.1234"}).status_code, 400)
+        self.assertEqual(self.client.post(url, {
+            "weather_latitude": "91", "weather_longitude": "77.1234",
+        }).status_code, 400)
+        self.assertRedirects(self.client.post(url, {
+            "weather_latitude": "42.1234", "weather_longitude": "77.1234",
+        }), url)
+
+        now = timezone.now()
+        last_modified = format_datetime(now - timedelta(hours=1), usegmt=True)
+        expires = now + timedelta(hours=4)
+        payload = {"properties": {
+            "meta": {"updated_at": (now - timedelta(hours=1)).isoformat()},
+            "timeseries": [{
+                "time": (now + timedelta(hours=1)).isoformat(),
+                "data": {
+                    "instant": {"details": {"air_temperature": -3, "wind_speed": 5}},
+                    "next_1_hours": {"details": {"precipitation_amount": 0}},
+                },
+            }],
+        }}
+        weather_response = BytesIO(compress(json.dumps(payload).encode()))
+        weather_response.headers = {
+            "Content-Encoding": "gzip", "Last-Modified": last_modified,
+            "Expires": format_datetime(expires, usegmt=True),
+        }
+        with patch("bookings.weather.urlopen", return_value=weather_response) as fetch:
+            self.assertContains(self.client.get(url), "Обновить прогноз")
+            fetch.assert_not_called()
+            self.assertRedirects(self.client.post(url, {"action": "refresh"}), url)
+            self.assertRedirects(self.client.post(url, {"action": "refresh"}), url)
+            fetch.assert_called_once()
+            self.assertEqual(fetch.call_args.args[0].full_url,
+                             "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=42.1234&lon=77.1234")
+            self.assertIn("support@example.org", fetch.call_args.args[0].get_header("User-agent"))
+        saved = WeatherSnapshot.objects.get()
+        self.assertEqual(saved.next_request_at, expires.replace(microsecond=0))
+        page = self.client.get(url)
+        self.assertContains(page, "MET Norway")
+        self.assertEqual(page.context["forecast"][0]["temperature"], -3)
+
+        def expire_cache():
+            WeatherSnapshot.objects.filter(pk=saved.pk).update(next_request_at=now - timedelta(seconds=1))
+
+        expire_cache()
+        unchanged = HTTPError("https://api.met.no", 304, "Not Modified", {}, BytesIO())
+        with patch("bookings.weather.urlopen", side_effect=unchanged) as fetch:
+            self.client.post(url, {"action": "refresh"})
+            self.assertEqual(fetch.call_args.args[0].get_header("If-modified-since"), last_modified)
+        self.assertEqual(WeatherSnapshot.objects.get().forecast, saved.forecast)
+        expire_cache()
+        with patch("bookings.weather.urlopen", side_effect=URLError("timeout")):
+            response = self.client.post(url, {"action": "refresh"}, follow=True)
+        self.assertContains(response, "Прогноз не обновился")
+        self.assertEqual(response.context["forecast"][0]["precipitation"], 0)
+        self.assertEqual(WeatherSnapshot.objects.get().source_updated_at, saved.source_updated_at)
+        booking.refresh_from_db()
+        self.assertEqual((booking.status, booking.total_price), (Booking.Status.CONFIRMED, 6500))
+        self.client.force_login(self.other)
+        with patch("bookings.weather.urlopen") as fetch:
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.assertEqual(self.client.post(url, {"action": "refresh"}).status_code, 404)
+            fetch.assert_not_called()
 
     @override_settings(BOSOGO_SUPPORT_EMAIL="support@example.org")
     def test_owner_onboarding_preserves_existing_booking_after_closing_storefront(self):

@@ -21,7 +21,7 @@ from .exports import (
     payment_rows, report_rows,
 )
 from .forms import (
-    BookingPaymentForm, CottageBlockForm, CottageCreateForm, CottageSettingsForm, DateChangeForm,
+    BookingPaymentForm, CottageBlockForm, CottageCreateForm, CottageSettingsForm, CottageWeatherForm, DateChangeForm,
     DepositMovementForm, LateTransferForm,
     ManualBookingForm, ReportPeriodForm, StorefrontBookingForm,
 )
@@ -59,6 +59,8 @@ from .services import (
     resolve_late_transfer,
     start_cleaning_from_dashboard,
 )
+
+from .weather import refresh_forecast, snapshot_for, upcoming_forecast
 
 
 class PrepaymentForm(forms.Form):
@@ -235,6 +237,48 @@ def cottage_settings(request, cottage_id):
         status = 200
     return render(request, "bookings/owner_cottage_settings.html", {
         "cottage": cottage, "form": form,
+    }, status=status)
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def cottage_weather(request, cottage_id):
+    if not 0 < cottage_id <= 2**63 - 1:
+        raise Http404
+    cottage = get_object_or_404(owned_cottages(request.user), pk=cottage_id)
+    if request.method == "POST" and request.POST.get("action") == "refresh":
+        outcome = refresh_forecast(cottage)
+        if outcome == "unavailable":
+            messages.warning(request, "Источник временно недоступен. Прогноз не обновился.")
+        elif outcome == "updated":
+            messages.success(request, "Прогноз проверен у источника.")
+        elif outcome == "cached":
+            messages.info(request, "Следующее обновление доступно после указанного времени.")
+        else:
+            messages.info(request, "Для обновления нужны обе координаты и контакт интеграции.")
+        return redirect("owner_cottage_weather", cottage_id=cottage.pk)
+
+    form = CottageWeatherForm(request.POST if request.method == "POST" else None, instance=cottage, label_suffix="")
+    status = 200
+    if request.method == "POST":
+        if form.is_valid():
+            # Coordinate edits must not overwrite a concurrently changed tariff or publication state.
+            owned_cottages(request.user).filter(pk=cottage.pk).update(
+                weather_latitude=form.cleaned_data["weather_latitude"],
+                weather_longitude=form.cleaned_data["weather_longitude"],
+            )
+            messages.success(request, "Координаты сохранены.")
+            return redirect("owner_cottage_weather", cottage_id=cottage.pk)
+        status = 400
+    snapshot = snapshot_for(cottage) if status == 200 and cottage.weather_latitude is not None else None
+    now = timezone.now()
+    return render(request, "bookings/owner_cottage_weather.html", {
+        "cottage": cottage, "form": form,
+        "configured": bool(settings.BOSOGO_WEATHER_CONTACT_EMAIL),
+        "has_coordinates": status == 200 and cottage.weather_latitude is not None and cottage.weather_longitude is not None,
+        "snapshot": snapshot, "forecast": upcoming_forecast(snapshot, now), "now": now,
+        "old_forecast": bool(snapshot and snapshot.source_updated_at and snapshot.source_updated_at < now - timedelta(hours=12)),
     }, status=status)
 
 

@@ -18,6 +18,7 @@
           <span>{% if cottage.is_published %}Витрина открыта{% else %}Витрина закрыта{% endif %}</span>
           <span>
             <a class="nav-link" href="{% url 'owner_cottage_settings' cottage.pk %}">Тариф и публикация</a>
+            <a class="nav-link" href="{% url 'owner_cottage_weather' cottage.pk %}">Прогноз погоды</a>
             {% if cottage.is_published %}
               {% url 'storefront' cottage.slug as storefront_url %}
               <a class="nav-link" href="{{ storefront_url }}">Открыть витрину</a>

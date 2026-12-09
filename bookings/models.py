@@ -3,6 +3,7 @@ import uuid
 from django.conf import settings
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateTimeRangeField, RangeOperators
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import BigIntegerField, Case, F, Func, Q, Sum, When
 from django.utils import timezone
@@ -52,9 +53,32 @@ class Cottage(models.Model):
     weekend_price = models.PositiveIntegerField()
     is_published = models.BooleanField(default=False)
     is_demo = models.BooleanField(default=False)
+    weather_latitude = models.DecimalField(
+        max_digits=7, decimal_places=4, null=True, blank=True,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+    )
+    weather_longitude = models.DecimalField(
+        max_digits=7, decimal_places=4, null=True, blank=True,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+    )
 
     def __str__(self):
         return self.name
+
+
+class WeatherSnapshot(models.Model):
+    latitude = models.DecimalField(max_digits=7, decimal_places=4)
+    longitude = models.DecimalField(max_digits=7, decimal_places=4)
+    source_updated_at = models.DateTimeField(null=True)
+    checked_at = models.DateTimeField(null=True)
+    next_request_at = models.DateTimeField(null=True)
+    last_modified = models.CharField(max_length=100, blank=True)
+    forecast = models.JSONField(default=list)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["latitude", "longitude"], name="weather_snapshot_location"),
+        ]
 
 
 class Booking(models.Model):
