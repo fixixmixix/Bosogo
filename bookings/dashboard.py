@@ -9,7 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Exists, OuterRef
+from django.db.models import Exists, OuterRef
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -18,11 +18,12 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from .forms import (
     BookingPaymentForm, CottageBlockForm, CottageSettingsForm, DateChangeForm, LateTransferForm,
-    ManualBookingForm,
+    ManualBookingForm, StorefrontBookingForm,
 )
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
-from .models import Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, ProductEvent, TelegramInvite, TelegramNotice
+from .models import Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership, TelegramInvite, TelegramNotice
 from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
+from .reporting import pilot_report
 from .services import (
     BookingRejected,
     active_blocks,
@@ -90,6 +91,7 @@ def owner_setup(request):
     return render(request, "bookings/owner_setup.html", {
         "cottages": cottages.order_by("organization__name", "name", "pk"),
         "support_email": settings.BOSOGO_SUPPORT_EMAIL,
+        "tagged_sources": StorefrontBookingForm.tagged_sources,
     })
 
 
@@ -219,22 +221,9 @@ def statistics(request):
     bookings = managed_bookings(request.user.pk)
     if not include_demo:
         bookings = bookings.filter(cottage__is_demo=False)
-    events = ProductEvent.objects.filter(
-        booking__in=bookings, occurred_at__gte=timezone.now() - timedelta(days=30),
-    )
-    totals = dict(events.values_list("name").annotate(total=Count("pk")))
-    confirmed = events.filter(name=ProductEvent.Name.BOOKING_CONFIRMED)
-    by_source = dict(confirmed.values_list("booking__source").annotate(total=Count("pk")))
-    return render(
-        request,
-        "bookings/owner_statistics.html",
-        {
-            "include_demo": include_demo,
-            "metrics": [(label, totals.get(name, 0)) for name, label in ProductEvent.Name.choices],
-            "sources": [(label, by_source[source]) for source, label in Booking.Source.choices
-                        if source in by_source],
-        },
-    )
+    return render(request, "bookings/owner_statistics.html", {
+        "include_demo": include_demo, **pilot_report(bookings),
+    })
 
 
 @never_cache

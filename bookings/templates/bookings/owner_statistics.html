@@ -5,7 +5,7 @@
 <main id="main" class="wrap owner-main">
   <a class="nav-link" href="{% url 'owner_home' %}">← Все брони</a>
   <h1>Статистика</h1>
-  <p class="intro">События по вашим объектам за последние 30 дней. Отсчёт начинается с подключения статистики.</p>
+  <p class="intro">Заявки, поступления и уборки по вашим объектам за последние 30 дней.</p>
   {% if include_demo %}
     <a class="nav-link" href="{% url 'owner_statistics' %}">Скрыть демоданные</a>
   {% else %}
@@ -16,15 +16,40 @@
       <div><dt>{{ label }}</dt><dd>{{ total }}</dd></div>
     {% endfor %}
   </dl>
-  <section class="booking-panel">
-    <h2>Подтверждённые брони по источникам</h2>
+  <section class="booking-panel owner-form">
+    <h2>По источникам</h2>
     {% if sources %}
-      <dl class="receipt-details">
-        {% for label, total in sources %}<div><dt>{{ label }}</dt><dd>{{ total }}</dd></div>{% endfor %}
-      </dl>
+      <div class="calendar-scroll" tabindex="0" role="region" aria-label="События по источникам">
+        <table class="calendar-table">
+          <thead><tr>
+            <th scope="col">Источник</th><th scope="col">Резервы</th>
+            <th scope="col">Подтверждения</th><th scope="col">Отмены</th>
+          </tr></thead>
+          <tbody>
+            {% for label, holds, confirmed, cancelled in sources %}
+              <tr><th scope="row">{{ label }}</th><td>{{ holds }}</td><td>{{ confirmed }}</td><td>{{ cancelled }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     {% else %}
-      <p class="intro">За выбранный период подтверждений пока нет.</p>
+      <p class="intro">За выбранный период событий по источникам пока нет.</p>
     {% endif %}
+  </section>
+  <section class="booking-panel owner-form">
+    <h2>Поступления</h2>
+    <dl class="receipt-details">
+      <div><dt>Платежи</dt><dd>{{ receipts.count }}</dd></div>
+      <div><dt>Получено до вычета возвратов</dt><dd>{{ receipts.total }} сом</dd></div>
+    </dl>
+  </section>
+  <section class="booking-panel owner-form">
+    <h2>Задержки уборки</h2>
+    <dl class="receipt-details">
+      <div><dt>Открыты дольше 24 часов</dt><dd>{{ cleaning_delay.overdue }}</dd></div>
+      <div><dt>Завершены позже 24 часов</dt><dd>{{ cleaning_delay.completed_late }}</dd></div>
+    </dl>
+    <p class="hint">Время отсчитывается с момента оформления выезда.</p>
   </section>
 </main>
 {% endblock %}

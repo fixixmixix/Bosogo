@@ -216,6 +216,58 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(self.client.post(url, data).status_code, 409)
         self.assertEqual(Booking.objects.get().source, Booking.Source.STOREFRONT)
 
+    def test_pilot_report_tracks_attribution_receipts_cancellations_and_cleaning_delay(self):
+        now = timezone.now()
+        today = timezone.localdate(now)
+        storefront = reverse("storefront", args=[self.cottage.slug])
+        tagged = self.client.get(storefront, {"utm_source": "InStaGram"})
+        self.assertContains(tagged, 'name="source" value="instagram"')
+        self.assertEqual(self.client.get(storefront, {"utm_source": "unlisted"}).context["form"]["source"].value(),
+                         Booking.Source.STOREFRONT)
+
+        public = {
+            "guest_name": "Pilot test", "guest_phone": "+0000000000", "check_in": today,
+            "check_out": today + timedelta(days=1), "request_key": uuid4(), "source": "instagram",
+        }
+        self.assertEqual(self.client.post(storefront, public).status_code, 303)
+        self.assertEqual(self.client.post(storefront, public).status_code, 303)
+        booking = Booking.objects.get(cottage=self.cottage)
+        self.assertEqual(booking.source, Booking.Source.INSTAGRAM)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(reverse("owner_booking", args=[booking.reference]), {
+            "amount": 1200,
+        }).status_code, 302)
+        self.assertEqual(self.client.post(reverse("owner_add_payment", args=[booking.reference]), {
+            "amount": 500, "method": "cash", "request_key": uuid4(),
+        }).status_code, 302)
+        for _ in range(2):
+            self.assertEqual(self.client.post(self.action(booking, "cancel")).status_code, 302)
+
+        self.assertEqual(self.client.post(reverse("owner_add_booking"), {
+            **self.manual_data(), "source": Booking.Source.PARTNER,
+        }).status_code, 302)
+        manual = Booking.objects.get(source=Booking.Source.PARTNER)
+        historical = self.booking(status=Booking.Status.COMPLETED)
+        CleaningTask.objects.create(booking=historical)
+        CleaningTask.objects.create(booking=manual, done_at=now - timedelta(hours=1))
+        CleaningTask.objects.filter(booking__in=[historical, manual]).update(
+            created_at=now - timedelta(hours=26),
+        )
+        older = self.booking(status=Booking.Status.COMPLETED)
+        Booking.objects.filter(pk=older.pk).update(
+            prepaid_at=now - timedelta(days=31), prepayment_amount=999,
+        )
+        older_task = CleaningTask.objects.create(booking=older)
+        CleaningTask.objects.filter(pk=older_task.pk).update(created_at=now - timedelta(days=31))
+
+        report = self.client.get(reverse("owner_statistics"))
+        self.assertEqual(report.context["sources"], [("Instagram", 1, 1, 1), ("Партнёр", 0, 1, 0)])
+        self.assertEqual(report.context["receipts"], {"count": 3, "total": 2700})
+        self.assertEqual(report.context["cleaning_delay"], {"overdue": 1, "completed_late": 1})
+        self.assertEqual(ProductEvent.objects.filter(
+            booking=booking, name=ProductEvent.Name.BOOKING_CANCELLED,
+        ).count(), 1)
+
     def test_statistics_records_each_transition_once_and_excludes_demo(self):
         self.cottage.is_demo = True
         self.cottage.save(update_fields=["is_demo"])
@@ -234,15 +286,15 @@ class OwnerWorkflowTests(TestCase):
             self.assertEqual(self.client.post(self.action(booking, action)).status_code, 302)
 
         url = reverse("owner_statistics")
-        self.assertEqual([count for _, count in self.client.get(url).context["metrics"]], [0] * 4)
+        self.assertEqual([count for _, count in self.client.get(url).context["metrics"]], [0] * 5)
         report = self.client.get(url, {"demo": "1"})
-        self.assertEqual([count for _, count in report.context["metrics"]], [1] * 4)
-        self.assertEqual(report.context["sources"], [("Витрина", 1)])
+        self.assertEqual([count for _, count in report.context["metrics"]], [1, 1, 1, 1, 0])
+        self.assertEqual(report.context["sources"], [("Витрина", 1, 1, 0)])
         self.assertEqual(ProductEvent.objects.filter(booking=booking).count(), 4)
 
         self.client.force_login(self.other)
         report = self.client.get(url, {"demo": "1"})
-        self.assertEqual([count for _, count in report.context["metrics"]], [0] * 4)
+        self.assertEqual([count for _, count in report.context["metrics"]], [0] * 5)
 
     def test_calendar_uses_the_same_dates_and_scope_as_reservation(self):
         today = timezone.localdate()
@@ -294,6 +346,8 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(expired.amount_paid, 0)
         self.assertEqual(replacement.prepayment_amount, 2000)
         self.assertEqual(Booking.objects.count(), 3)
+        report = self.client.get(reverse("owner_statistics"))
+        self.assertEqual(report.context["receipts"], {"count": 1, "total": 2000})
         self.assertEqual(self.client.post(url, {"action": "refund"}).status_code, 409)
 
     def test_late_transfer_refund_is_recorded_once(self):

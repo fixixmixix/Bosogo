@@ -48,6 +48,20 @@ class BookingForm(forms.Form):
         return data
 
 
+class StorefrontBookingForm(BookingForm):
+    source = forms.CharField(required=False, widget=forms.HiddenInput())
+
+    tagged_sources = (Booking.Source.INSTAGRAM, Booking.Source.WHATSAPP, Booking.Source.PARTNER)
+
+    @classmethod
+    def normalize_source(cls, value):
+        value = value.strip().lower()
+        return value if value in cls.tagged_sources else Booking.Source.STOREFRONT
+
+    def clean_source(self):
+        return self.normalize_source(self.cleaned_data["source"])
+
+
 class ManualBookingForm(BookingForm):
     cottage = forms.ModelChoiceField(queryset=Cottage.objects.none(), label="Домик")
     source = forms.ChoiceField(
@@ -56,6 +70,7 @@ class ManualBookingForm(BookingForm):
             (Booking.Source.PHONE, Booking.Source.PHONE.label),
             (Booking.Source.WHATSAPP, Booking.Source.WHATSAPP.label),
             (Booking.Source.INSTAGRAM, Booking.Source.INSTAGRAM.label),
+            (Booking.Source.PARTNER, Booking.Source.PARTNER.label),
             (Booking.Source.OTHER, Booking.Source.OTHER.label),
         ),
     )

@@ -62,6 +62,7 @@ class Booking(models.Model):
         PHONE = "phone", "Телефон"
         WHATSAPP = "whatsapp", "WhatsApp"
         INSTAGRAM = "instagram", "Instagram"
+        PARTNER = "partner", "Партнёр"
         OTHER = "other", "Другой источник"
 
     class Status(models.TextChoices):
@@ -224,6 +225,7 @@ class ProductEvent(models.Model):
         BOOKING_CONFIRMED = "booking_confirmed", "Подтверждённые брони"
         CHECKOUT_RECORDED = "checkout_recorded", "Оформленные выезды"
         CLEANING_COMPLETED = "cleaning_completed", "Завершённые уборки"
+        BOOKING_CANCELLED = "booking_cancelled", "Отмены"
 
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE)
     name = models.CharField(max_length=20, choices=Name.choices)

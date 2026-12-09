@@ -103,12 +103,15 @@ def create_on_locked_cottage(
 
 
 @transaction.atomic
-def reserve(cottage_id, *, check_in, check_out, guest_name, guest_phone, request_key):
+def reserve(
+    cottage_id, *, check_in, check_out, guest_name, guest_phone, request_key,
+    source=Booking.Source.STOREFRONT,
+):
     cottage = Cottage.objects.select_for_update().get(pk=cottage_id, is_published=True)
     booking, created = create_on_locked_cottage(
         cottage, check_in=check_in, check_out=check_out, guest_name=guest_name,
         guest_phone=guest_phone, request_key=request_key,
-        source=Booking.Source.STOREFRONT, status=Booking.Status.HOLD,
+        source=source, status=Booking.Status.HOLD,
     )
     if not created:
         return booking
@@ -332,6 +335,7 @@ def cancel_booking(user_id, reference):
         raise BookingRejected("Отмена доступна для резерва или подтверждённой брони.")
     booking.status = Booking.Status.CANCELLED
     booking.save(update_fields=["status"])
+    ProductEvent.objects.create(booking=booking, name=ProductEvent.Name.BOOKING_CANCELLED)
     return booking
 
 

@@ -16,7 +16,14 @@
           <span>
             <a class="nav-link" href="{% url 'owner_cottage_settings' cottage.pk %}">Тариф и публикация</a>
             {% if cottage.is_published %}
-              <a class="nav-link" href="{% url 'storefront' cottage.slug %}">Открыть витрину</a>
+              {% url 'storefront' cottage.slug as storefront_url %}
+              <a class="nav-link" href="{{ storefront_url }}">Открыть витрину</a>
+              <details>
+                <summary>Ссылки по каналам</summary>
+                {% for source in tagged_sources %}
+                  <a class="nav-link" href="{{ storefront_url }}?utm_source={{ source.value }}">{{ source.label }}</a>
+                {% endfor %}
+              </details>
             {% endif %}
           </span>
         </li>
