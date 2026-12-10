@@ -96,15 +96,41 @@ class StorefrontBookingTests(TransactionTestCase):
         )
         self.assertNotContains(self.client.get(created["Location"]), "Предоплата 1500 сом")
 
+    def test_requested_prepayment_is_fixed_for_the_reserve_and_capped_at_the_total(self):
+        Cottage.objects.filter(pk=self.cottage.pk).update(requested_prepayment_amount=1500)
+        data = self.request_data()
+        first = self.client.post(self.url, data)
+        self.assertEqual(first.status_code, 303)
+        booking = Booking.objects.get()
+        self.assertEqual(booking.requested_prepayment_amount, 1500)
+        self.assertIsNone(booking.prepayment_amount)
+        self.assertContains(self.client.get(first["Location"]), "1500 сом")
+
+        Cottage.objects.filter(pk=self.cottage.pk).update(requested_prepayment_amount=100_000)
+        self.assertEqual(self.client.post(self.url, data)["Location"], first["Location"])
+        self.assertContains(self.client.get(first["Location"]), "1500 сом")
+
+        later = self.request_data()
+        later.update(check_in=self.check_out, check_out=self.check_out + timedelta(days=1))
+        second = self.client.post(self.url, later, follow=True)
+        second_booking = Booking.objects.exclude(pk=booking.pk).get()
+        self.assertEqual(second_booking.requested_prepayment_amount, second_booking.total_price)
+        self.assertContains(second, f"Сумма предоплаты: <strong>{second_booking.total_price} сом</strong>", html=False)
+        Booking.objects.filter(pk=booking.pk).update(hold_expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertNotContains(self.client.get(first["Location"]), "Сумма предоплаты")
+
     def test_demo_and_unconfigured_reservations_offer_safe_next_steps(self):
         receipt = self.client.post(self.url, self.request_data(), follow=True)
         self.assertContains(receipt, "Дождитесь сообщения владельца")
-        Cottage.objects.filter(pk=self.cottage.pk).update(is_demo=True, prepayment_instructions="Реальные реквизиты")
+        Cottage.objects.filter(pk=self.cottage.pk).update(
+            is_demo=True, prepayment_instructions="Реальные реквизиты", requested_prepayment_amount=1500,
+        )
         data = self.request_data()
         data.update(check_in=self.check_out, check_out=self.check_out + timedelta(days=1))
         demo_receipt = self.client.post(self.url, data, follow=True)
         self.assertContains(demo_receipt, "Это тестовая заявка")
         self.assertNotContains(demo_receipt, "Реальные реквизиты")
+        self.assertNotContains(demo_receipt, "Сумма предоплаты")
 
     def test_expired_hold_releases_dates(self):
         created = self.client.post(self.url, self.request_data())

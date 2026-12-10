@@ -174,9 +174,15 @@ class DateChangeForm(forms.Form):
 
 
 class CottageSettingsForm(forms.ModelForm):
+    requested_prepayment_amount = forms.IntegerField(
+        label="Сумма предоплаты, сом", required=False, min_value=1, max_value=2**63 - 1,
+        help_text="Для новых резервов. Если проживание стоит меньше, предоплата равна стоимости. Оставьте поле пустым, чтобы согласовывать сумму с гостем.",
+    )
     class Meta:
         model = Cottage
-        fields = ["weekday_price", "weekend_price", "is_published", "prepayment_instructions"]
+        fields = [
+            "weekday_price", "weekend_price", "is_published", "requested_prepayment_amount", "prepayment_instructions",
+        ]
         labels = {
             "weekday_price": "Воскресенье–четверг, сом за ночь",
             "weekend_price": "Пятница и суббота, сом за ночь",
@@ -186,10 +192,15 @@ class CottageSettingsForm(forms.ModelForm):
         widgets = {"prepayment_instructions": forms.Textarea(attrs={"rows": 4})}
         help_texts = {
             "prepayment_instructions": (
-                "Укажите размер предоплаты и способ перевода или контакты для связи. "
+                "Укажите способ перевода или контакты для связи. "
                 "Текст показывается гостю по ссылке активного резерва. Изменения действуют на новые заявки."
             ),
         }
+
+    def clean_requested_prepayment_amount(self):
+        if self.add_prefix("requested_prepayment_amount") not in self.data:
+            return self.instance.requested_prepayment_amount
+        return self.cleaned_data["requested_prepayment_amount"]
 
     def clean_prepayment_instructions(self):
         if self.add_prefix("prepayment_instructions") not in self.data:

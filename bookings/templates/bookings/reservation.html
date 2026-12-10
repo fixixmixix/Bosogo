@@ -34,6 +34,9 @@
     {% elif active_hold %}
       <section aria-labelledby="prepayment-heading">
         <h2 id="prepayment-heading">Предоплата</h2>
+        {% if booking.requested_prepayment_amount %}
+          <p>Сумма предоплаты: <strong>{{ booking.requested_prepayment_amount }} сом</strong></p>
+        {% endif %}
         {% if booking.prepayment_instructions %}
           <div class="field" data-copy-group data-copy-success="Инструкция скопирована." data-copy-fallback="Инструкция выделена. Скопируйте её вручную.">
             <label for="prepayment-instructions">Инструкция владельца</label>
@@ -42,6 +45,8 @@
             <small role="status" data-copy-status></small>
           </div>
           <p class="hint">После перевода владелец проверит поступление и подтвердит бронь.</p>
+        {% elif booking.requested_prepayment_amount %}
+          <p>Дождитесь сообщения владельца, чтобы согласовать способ перевода.</p>
         {% else %}
           <p>Дождитесь сообщения владельца по номеру из заявки. Согласуйте сумму и способ перевода перед оплатой.</p>
         {% endif %}

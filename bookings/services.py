@@ -97,6 +97,11 @@ def create_on_locked_cottage(
     if prepayment_amount is not None and not 0 <= prepayment_amount <= total_price:
         raise BookingRejected("Предоплата должна быть в пределах стоимости брони.")
 
+    show_guest_payment = status == Booking.Status.HOLD and not cottage.is_demo
+    requested_prepayment = None
+    if show_guest_payment and cottage.requested_prepayment_amount:
+        requested_prepayment = min(cottage.requested_prepayment_amount, total_price) or None
+
     booking = Booking.objects.create(
         cottage=cottage,
         request_key=request_key,
@@ -110,7 +115,8 @@ def create_on_locked_cottage(
         source=source,
         status=status,
         prepayment_amount=prepayment_amount,
-        prepayment_instructions=cottage.prepayment_instructions if status == Booking.Status.HOLD and not cottage.is_demo else "",
+        requested_prepayment_amount=requested_prepayment,
+        prepayment_instructions=cottage.prepayment_instructions if show_guest_payment else "",
         prepaid_at=now if prepayment_amount else None,
         hold_expires_at=now + HOLD_DURATION if status == Booking.Status.HOLD else now,
     )

@@ -79,6 +79,9 @@
         {% endif %}
       {% elif booking.status == "hold" %}
         <h2>Предоплата</h2>
+        {% if booking.requested_prepayment_amount %}
+          <p>Гостю показана предоплата {{ booking.requested_prepayment_amount }} сом.</p>
+        {% endif %}
         {% if booking.hold_expired %}
           <p class="intro">Окно резерва закончилось.</p>
           <a class="nav-link" href="{% url 'owner_late_transfer' booking.reference %}">

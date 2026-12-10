@@ -416,6 +416,21 @@ class OwnerWorkflowTests(TestCase):
         self.cottage.refresh_from_db()
         self.assertEqual(self.cottage.prepayment_instructions, "")
 
+    def test_only_owner_can_configure_or_clear_the_requested_prepayment(self):
+        url = reverse("owner_cottage_settings", args=[self.cottage.pk])
+        setup = reverse("owner_setup")
+        rates = {"weekday_price": self.cottage.weekday_price, "weekend_price": self.cottage.weekend_price}
+        setting = {"requested_prepayment_amount": 1500}
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url, {**rates, **setting}).status_code, 404)
+        self.client.force_login(self.owner)
+        self.assertRedirects(self.client.post(url, {**rates, **setting}), setup)
+        self.assertRedirects(self.client.post(url, rates), setup)
+        self.assertEqual(Cottage.objects.get(pk=self.cottage.pk).requested_prepayment_amount, 1500)
+        self.assertEqual(self.client.post(url, {**rates, "requested_prepayment_amount": 0}).status_code, 400)
+        self.assertRedirects(self.client.post(url, {**rates, "requested_prepayment_amount": ""}), setup)
+        self.assertIsNone(Cottage.objects.get(pk=self.cottage.pk).requested_prepayment_amount)
+
     def test_telegram_worker_heartbeat_is_checked_even_with_an_empty_queue(self):
         output = StringIO()
         with self.assertRaises(CommandError):
