@@ -133,9 +133,8 @@ def pilot_report(cottages, *, date_from=None, date_to=None, reliability_cottages
             min(now, timezone.make_aware(datetime.combine(date_to, time.max))),
         )
         night_start, night_end = date_from, min(today, date_to + timedelta(days=1))
-    arrivals = bookings.filter(
-        status__in=CONFIRMED_STATUSES, check_in__range=(night_start, date_to or today),
-    )
+    arrival_filter = Q(status__in=CONFIRMED_STATUSES, check_in__range=(night_start, date_to or today))
+    arrivals = bookings.filter(arrival_filter)
     funnel_events = (
         ProductEvent.Name.HOLD_CREATED, ProductEvent.Name.BOOKING_CONFIRMED, ProductEvent.Name.BOOKING_CANCELLED,
     )
@@ -165,9 +164,15 @@ def pilot_report(cottages, *, date_from=None, date_to=None, reliability_cottages
             rate = round(100 * converted / holds, 1) if holds else None
             sources.append((label, holds, confirmed, cancelled, converted, rate))
 
-    prepayments = bookings.filter(
-        prepaid_at__range=period, prepayment_amount__gt=0, applied_late_transfer__isnull=True,
-    ).aggregate(count=Count("pk"), total=Sum("prepayment_amount", default=0))
+    prepayment_filter = Q(prepaid_at__range=period, prepayment_amount__gt=0, applied_late_transfer__isnull=True)
+    booking_totals = bookings.filter(prepayment_filter | arrival_filter).aggregate(
+        count=Count("pk", filter=prepayment_filter),
+        total=Sum("prepayment_amount", filter=prepayment_filter, default=0),
+        due=Sum(
+            F("total_price") - Coalesce("prepayment_amount", 0, output_field=BigIntegerField()),
+            filter=arrival_filter, default=0,
+        ),
+    )
     incoming = Q(kind=BookingPayment.Kind.SUPPLEMENT)
     supplements = BookingPayment.objects.filter(
         booking__in=bookings, recorded_at__range=period,
@@ -184,14 +189,12 @@ def pilot_report(cottages, *, date_from=None, date_to=None, reliability_cottages
         refunded=Sum("amount", filter=refund, default=0),
     )
     refunded = late_transfers["refunded"] + supplements["refunded"]
-    due_before_supplements = arrivals.aggregate(
-        total=Sum(F("total_price") - Coalesce("prepayment_amount", 0, output_field=BigIntegerField()), default=0),
-    )["total"]
+
     paid_supplements = BookingPayment.objects.filter(booking__in=arrivals).aggregate(
         total=Sum(BookingPayment.net_amount(), default=0),
     )["total"]
     receipts = {
-        field: prepayments[field] + supplements[field] + late_transfers[field] for field in ("count", "total")
+        field: booking_totals[field] + supplements[field] + late_transfers[field] for field in ("count", "total")
     }
 
     deposit_kind = BookingDepositMovement.Kind
@@ -222,7 +225,7 @@ def pilot_report(cottages, *, date_from=None, date_to=None, reliability_cottages
         "cash_totals": [
             ("Записанные возвраты", refunded),
             ("Поступления за вычетом записанных возвратов", receipts["total"] - refunded),
-            ("Текущий остаток по заездам периода", due_before_supplements - paid_supplements),
+            ("Текущий остаток по заездам периода", booking_totals["due"] - paid_supplements),
         ],
         "period": tuple(timezone.localtime(value).date() for value in period),
         "reliability": (

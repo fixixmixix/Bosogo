@@ -1098,7 +1098,7 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(page.context["occupancy"]["booked"], 1)
         cash_totals = dict(page.context["cash_totals"])
         self.assertEqual(list(cash_totals.values()), [400, 600, 5250])
-        with self.assertNumQueries(11):
+        with self.assertNumQueries(10):
             report = pilot_report(
                 Cottage.objects.filter(pk=self.cottage.pk), date_from=selected_day, date_to=selected_day,
             )
