@@ -10,6 +10,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
+from django.utils.translation import gettext_lazy as _
 
 from .calendar_imports import apply_import_plan, encode_spans, plan_import, read_ical
 from .calendar_network import CalendarDownloadError, SYNC_INTERVAL_MINUTES, download_calendar
@@ -59,13 +60,13 @@ def refresh_calendar(request, cottage_id):
     source = get_object_or_404(sources.only("pk"))
     claim = claim_manual_refresh(sources, source.pk)
     if claim is None:
-        messages.warning(request, "Подождите минуту перед повторной проверкой календаря.")
+        messages.warning(request, _("Подождите минуту перед повторной проверкой календаря."))
     else:
         outcome = sync_calendar(claim, actor_id=request.user.pk)
         if outcome == CottageCalendarSource.State.SYNCED:
-            messages.success(request, "Календарь обновлён.")
+            messages.success(request, _("Календарь обновлён."))
         elif outcome is not None:
-            messages.warning(request, CottageCalendarSource.State(outcome).label + ". Текущая занятость сохранена.")
+            messages.warning(request, f"{CottageCalendarSource.State(outcome).label}. {_('Текущая занятость сохранена.')}")
     return redirect("owner_cottage_ical_import", cottage_id=cottage_id)
 
 

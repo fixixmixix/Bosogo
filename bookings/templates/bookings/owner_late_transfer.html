@@ -1,18 +1,19 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n guest_text %}
 
-{% block title %}Поздний перевод · Bosogo{% endblock %}
+{% block title %}{% translate "Поздний перевод" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap receipt">
-  <a class="nav-link" href="{% url 'owner_booking' booking.reference %}">← К исходному резерву</a>
+  <a class="nav-link" href="{% url 'owner_booking' booking.reference %}">{% translate "← К исходному резерву" %}</a>
   <section class="booking-panel">
-    <h1>Поздний перевод</h1>
+    <h1>{% translate "Поздний перевод" %}</h1>
     {% if transfer %}
       <dl class="receipt-details">
-        <div><dt>Получено</dt><dd>{{ transfer.amount }} сом</dd></div>
-        <div><dt>Причина</dt><dd>{{ transfer.reason }}</dd></div>
-        <div><dt>Записан</dt><dd>{{ transfer.recorded_at|date:"j E Y, H:i" }} · {{ transfer.recorded_by.get_username|default:"Пользователь удалён" }}</dd></div>
+        <div><dt>{% translate "Получено" %}</dt><dd>{% blocktranslate with amount=transfer.amount|money %}{{ amount }} сом{% endblocktranslate %}</dd></div>
+        <div><dt>{% translate "Причина" %}</dt><dd>{{ transfer.reason }}</dd></div>
+        <div><dt>{% translate "Записан" %}</dt><dd>{% blocktranslate with recorded_at=transfer.recorded_at|date:_("j E Y, H:i") get_username=transfer.recorded_by.get_username|default:_("Пользователь удалён") %}{{ recorded_at }} · {{ get_username }}{% endblocktranslate %}</dd></div>
         {% if transfer.resolved_at %}
-          <div><dt>Обработан</dt><dd>{{ transfer.resolved_at|date:"j E Y, H:i" }} · {{ transfer.resolved_by.get_username|default:"Пользователь удалён" }}</dd></div>
+          <div><dt>{% translate "Обработан" %}</dt><dd>{% blocktranslate with resolved_at=transfer.resolved_at|date:_("j E Y, H:i") get_username=transfer.resolved_by.get_username|default:_("Пользователь удалён") %}{{ resolved_at }} · {{ get_username }}{% endblocktranslate %}</dd></div>
         {% endif %}
       </dl>
     {% endif %}
@@ -22,15 +23,15 @@
     {% endif %}
 
     {% if transfer.refunded %}
-      <p class="intro">Возврат записан на сумму {{ transfer.amount }} сом.</p>
+      <p class="intro">{% blocktranslate with amount=transfer.amount|money %}Возврат записан на сумму {{ amount }} сом.{% endblocktranslate %}</p>
     {% elif transfer.replacement %}
-      <a class="nav-link" href="{% url 'owner_booking' transfer.replacement.reference %}">Открыть новую бронь</a>
+      <a class="nav-link" href="{% url 'owner_booking' transfer.replacement.reference %}">{% translate "Открыть новую бронь" %}</a>
     {% else %}
       {% if transfer %}
-        <h2>Создать новую бронь</h2>
-        <p class="intro">Выберите согласованные с гостем даты. Перевод будет учтён как предоплата.</p>
+        <h2>{% translate "Создать новую бронь" %}</h2>
+        <p class="intro">{% translate "Выберите согласованные с гостем даты. Перевод будет учтён как предоплата." %}</p>
         {% if has_add_ons %}
-          <p class="hint">Услуги сдвинутся вместе с датой заезда. Перед сохранением Bosogo проверит доступность на новое время.</p>
+          <p class="hint">{% translate "Услуги сдвинутся вместе с датой заезда. Перед сохранением Bosogo проверит доступность на новое время." %}</p>
         {% endif %}
       {% endif %}
       <form class="owner-form" method="post">
@@ -39,14 +40,14 @@
         {% for field in form.visible_fields %}
           <div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
         {% endfor %}
-        <button class="button" type="submit">{% if transfer %}Создать бронь с предоплатой{% else %}Сохранить перевод{% endif %}</button>
+        <button class="button" type="submit">{% if transfer %}{% translate "Создать бронь с предоплатой" %}{% else %}{% translate "Сохранить перевод" %}{% endif %}</button>
       </form>
       {% if transfer %}
-        <h2>Записать возврат</h2>
-        <p class="intro">После возврата денег гостю отметьте операцию здесь.</p>
+        <h2>{% translate "Записать возврат" %}</h2>
+        <p class="intro">{% translate "После возврата денег гостю отметьте операцию здесь." %}</p>
         <form method="post">
           {% csrf_token %}
-          <button class="button" type="submit" name="action" value="refund">Отметить возврат {{ transfer.amount }} сом</button>
+          <button class="button" type="submit" name="action" value="refund">{% blocktranslate with amount=transfer.amount|money %}Отметить возврат {{ amount }} сом{% endblocktranslate %}</button>
         </form>
       {% endif %}
     {% endif %}

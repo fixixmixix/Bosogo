@@ -1,16 +1,17 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n %}
 
-{% block title %}Прогноз погоды · Bosogo{% endblock %}
+{% block title %}{% translate "Прогноз погоды" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
-  <a class="nav-link" href="{% url 'owner_setup' %}">← Настройка объектов</a>
-  <h1>Прогноз погоды</h1>
+  <a class="nav-link" href="{% url 'owner_setup' %}">{% translate "← Настройка объектов" %}</a>
+  <h1>{% translate "Прогноз погоды" %}</h1>
   <p class="intro">{{ cottage.name }}</p>
   {% for message in messages %}
     <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
   {% endfor %}
   <section class="booking-panel owner-form">
-    <h2>Координаты</h2>
+    <h2>{% translate "Координаты" %}</h2>
     <form class="owner-form" method="post">
       {% csrf_token %}
       {{ form.non_field_errors }}
@@ -19,40 +20,40 @@
           <div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
         {% endfor %}
       </div>
-      <p class="hint">Десятичные градусы, до четырёх знаков после запятой. Координаты используются для запроса прогноза.</p>
-      <button class="button" name="action" value="save" type="submit">Сохранить координаты</button>
+      <p class="hint">{% translate "Десятичные градусы, до четырёх знаков после запятой. Координаты используются для запроса прогноза." %}</p>
+      <button class="button" name="action" value="save" type="submit">{% translate "Сохранить координаты" %}</button>
     </form>
   </section>
   {% if has_coordinates %}
     <section class="booking-panel owner-form">
-      <h2>Ближайшие 24 часа</h2>
+      <h2>{% translate "Ближайшие 24 часа" %}</h2>
       {% if forecast %}
-        <div class="calendar-scroll" tabindex="0" role="region" aria-label="Прогноз погоды">
+        <div class="calendar-scroll" tabindex="0" role="region" aria-label="{% translate "Прогноз погоды" %}">
           <table class="calendar-table">
-            <thead><tr><th scope="col">Время по Бишкеку</th><th scope="col">Температура, °C</th><th scope="col">Ветер, м/с</th><th scope="col">Осадки за час, мм</th></tr></thead>
+            <thead><tr><th scope="col">{% translate "Время по Бишкеку" %}</th><th scope="col">{% translate "Температура, °C" %}</th><th scope="col">{% translate "Ветер, м/с" %}</th><th scope="col">{% translate "Осадки за час, мм" %}</th></tr></thead>
             <tbody>
               {% for row in forecast %}
-                <tr><th scope="row">{{ row.time|date:"j E H:i" }}</th><td>{{ row.temperature|default_if_none:"—" }}</td><td>{{ row.wind|default_if_none:"—" }}</td><td>{{ row.precipitation|default_if_none:"—" }}</td></tr>
+                <tr><th scope="row">{{ row.time|date:_("j E H:i") }}</th><td>{{ row.temperature|default_if_none:"—" }}</td><td>{{ row.wind|default_if_none:"—" }}</td><td>{{ row.precipitation|default_if_none:"—" }}</td></tr>
               {% endfor %}
             </tbody>
           </table>
         </div>
       {% else %}
-        <p>Сохранённого прогноза на ближайшие сутки пока нет.</p>
+        <p>{% translate "Сохранённого прогноза на ближайшие сутки пока нет." %}</p>
       {% endif %}
       {% if snapshot.source_updated_at %}
-        <p class="hint">Обновлён у источника {{ snapshot.source_updated_at|date:"j E H:i" }}. Проверен {{ snapshot.checked_at|date:"j E H:i" }}.</p>
+        <p class="hint">{% blocktranslate with source_updated_at=snapshot.source_updated_at|date:_("j E H:i") checked_at=snapshot.checked_at|date:_("j E H:i") %}Обновлён у источника {{ source_updated_at }}. Проверен {{ checked_at }}.{% endblocktranslate %}</p>
       {% endif %}
-      {% if old_forecast %}<p class="hint">Источник обновил этот прогноз более 12 часов назад.</p>{% endif %}
-      <p class="hint">Источник <a href="https://api.met.no/weatherapi/locationforecast/2.0/documentation">MET Norway</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Показана выборка прогноза, время приведено к Бишкеку.</p>
+      {% if old_forecast %}<p class="hint">{% translate "Источник обновил этот прогноз более 12 часов назад." %}</p>{% endif %}
+      <p class="hint">{% translate "Источник" %} <a href="https://api.met.no/weatherapi/locationforecast/2.0/documentation">MET Norway</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>{% translate ". Показана выборка прогноза, время приведено к Бишкеку." %}</p>
       {% if not configured %}
-        <p class="hint">Обновление доступно после настройки контакта интеграции.</p>
+        <p class="hint">{% translate "Обновление доступно после настройки контакта интеграции." %}</p>
       {% elif snapshot.next_request_at and snapshot.next_request_at > now %}
-        <p class="hint">Следующее обновление доступно {{ snapshot.next_request_at|date:"j E H:i" }}.</p>
+        <p class="hint">{% blocktranslate with next_request_at=snapshot.next_request_at|date:_("j E H:i") %}Следующее обновление доступно {{ next_request_at }}.{% endblocktranslate %}</p>
       {% else %}
         <form method="post">
           {% csrf_token %}
-          <button class="button" name="action" value="refresh" type="submit">Обновить прогноз</button>
+          <button class="button" name="action" value="refresh" type="submit">{% translate "Обновить прогноз" %}</button>
         </form>
       {% endif %}
     </section>

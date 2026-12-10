@@ -551,7 +551,7 @@ class OwnerWorkflowTests(TestCase):
         first_change = self.cottage.rate_changes.get()
         self.assertEqual(first_change.actor, self.owner)
         self.assertEqual((first_change.previous_weekday_price, first_change.weekday_price), (6500, 7100))
-        self.assertContains(self.client.get(history_url), "6500 → 7100")
+        self.assertContains(self.client.get(history_url), "6\xa0500 → 7\xa0100")
 
         self.cottage.refresh_from_db()
         CottageRateChange.objects.bulk_create([
@@ -561,8 +561,8 @@ class OwnerWorkflowTests(TestCase):
         second = self.client.get(history_url, {"page": 2})
         self.assertEqual(len(first.context["page"]), 20)
         self.assertContains(first, "?page=2")
-        self.assertNotContains(first, "6500 → 7100")
-        self.assertContains(second, "6500 → 7100")
+        self.assertNotContains(first, "6\xa0500 → 7\xa0100")
+        self.assertContains(second, "6\xa0500 → 7\xa0100")
         self.assertContains(second, self.owner.get_username())
 
     def test_bulk_pricing_requires_preview_and_preserves_bookings_and_unselected_rates(self):
@@ -579,8 +579,8 @@ class OwnerWorkflowTests(TestCase):
         data = {"action": "preview", "cottages": [self.cottage.pk, second.pk], "weekday_price": 4100}
         self.assertEqual(self.client.post(url, {**data, "weekday_price": 2**31}).status_code, 400)
         preview = self.client.post(url, data)
-        self.assertContains(preview, "5000 → 4100")
-        self.assertContains(preview, "7200 → 7200")
+        self.assertContains(preview, "5\xa0000 → 4\xa0100")
+        self.assertContains(preview, "7\xa0200 → 7\xa0200")
         self.assertFalse(CottageRateChange.objects.exists())
         second.refresh_from_db()
         self.assertEqual(second.weekday_price, 5000)
@@ -602,7 +602,7 @@ class OwnerWorkflowTests(TestCase):
             "actor_id", "previous_weekday_price", "weekday_price",
         )), [(self.owner.pk, 6500, 4100), (self.owner.pk, 5000, 4100)])
         history_url = reverse("owner_cottage_rate_history", args=[second.pk])
-        self.assertContains(self.client.get(history_url), "5000 → 4100")
+        self.assertContains(self.client.get(history_url), "5\xa0000 → 4\xa0100")
         tomorrow = timezone.localdate() + timedelta(days=1)
         sunday = tomorrow + timedelta(days=(6 - tomorrow.weekday()) % 7)
         new_booking = reserve(
@@ -632,7 +632,7 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(preserved["weekend_price"].value(), 9000)
         self.assertIsNone(preserved["weekday_price"].value())
         fresh = self.client.post(url, data)
-        self.assertContains(fresh, "8000 → 9000")
+        self.assertContains(fresh, "8\xa0000 → 9\xa0000")
         preview = fresh.context["preview"]
         granted.delete()
         self.assertEqual(self.client.post(url, {"action": "apply", "preview": preview}).status_code, 404)

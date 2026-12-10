@@ -7,6 +7,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import BigIntegerField, Case, F, Func, Q, Sum, When
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 
 class Organization(models.Model):
@@ -19,19 +20,19 @@ class Organization(models.Model):
 
 class OrganizationSubscription(models.Model):
     class Status(models.TextChoices):
-        TRIAL = "trial", "Пробный период"
-        ACTIVE = "active", "Активна"
-        GRACE = "grace", "Льготный период"
-        EXPIRED = "expired", "Срок истёк"
+        TRIAL = "trial", _("Пробный период")
+        ACTIVE = "active", _("Активна")
+        GRACE = "grace", _("Льготный период")
+        EXPIRED = "expired", _("Срок истёк")
 
     organization = models.OneToOneField(Organization, on_delete=models.CASCADE, related_name="subscription")
-    plan_name = models.CharField("Тариф", max_length=80)
-    monthly_price_per_cottage = models.PositiveBigIntegerField("Сом за объект в месяц", null=True, blank=True)
-    trial_ends_on = models.DateField("Пробный период по", null=True, blank=True)
-    paid_from = models.DateField("Активный период с", null=True, blank=True)
-    paid_through = models.DateField("Активный период по", null=True, blank=True)
-    grace_days = models.PositiveSmallIntegerField("Дней льготного периода", default=0)
-    pause_public_on_expiry = models.BooleanField("Приостанавливать заявки после истечения срока", default=False)
+    plan_name = models.CharField(_("Тариф"), max_length=80)
+    monthly_price_per_cottage = models.PositiveBigIntegerField(_("Сом за объект в месяц"), null=True, blank=True)
+    trial_ends_on = models.DateField(_("Пробный период по"), null=True, blank=True)
+    paid_from = models.DateField(_("Активный период с"), null=True, blank=True)
+    paid_through = models.DateField(_("Активный период по"), null=True, blank=True)
+    grace_days = models.PositiveSmallIntegerField(_("Дней льготного периода"), default=0)
+    pause_public_on_expiry = models.BooleanField(_("Приостанавливать заявки после истечения срока"), default=False)
 
     class Meta:
         constraints = [
@@ -67,11 +68,11 @@ class OrganizationSubscription(models.Model):
 
 class SubscriptionPayment(models.Model):
     subscription = models.ForeignKey(OrganizationSubscription, on_delete=models.PROTECT, related_name="payments")
-    reference = models.CharField("Номер операции", max_length=100)
-    amount = models.PositiveBigIntegerField("Получено, сом")
-    period_start = models.DateField("Период с")
-    period_end = models.DateField("Период по")
-    confirmed_at = models.DateTimeField("Подтверждено", default=timezone.now)
+    reference = models.CharField(_("Номер операции"), max_length=100)
+    amount = models.PositiveBigIntegerField(_("Получено, сом"))
+    period_start = models.DateField(_("Период с"))
+    period_end = models.DateField(_("Период по"))
+    confirmed_at = models.DateTimeField(_("Подтверждено"), default=timezone.now)
     confirmed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
 
     class Meta:
@@ -86,9 +87,9 @@ class SubscriptionPayment(models.Model):
 
 class Membership(models.Model):
     class Role(models.TextChoices):
-        OWNER = "owner", "Владелец"
-        MANAGER = "manager", "Менеджер"
-        CLEANER = "cleaner", "Смотритель"
+        OWNER = "owner", _("Владелец")
+        MANAGER = "manager", _("Менеджер")
+        CLEANER = "cleaner", _("Смотритель")
 
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
@@ -171,19 +172,19 @@ class WeatherSnapshot(models.Model):
 
 class Booking(models.Model):
     class Source(models.TextChoices):
-        UNKNOWN = "", "Не указан"
-        STOREFRONT = "storefront", "Витрина"
-        PHONE = "phone", "Телефон"
+        UNKNOWN = "", _("Не указан")
+        STOREFRONT = "storefront", _("Витрина")
+        PHONE = "phone", _("Телефон")
         WHATSAPP = "whatsapp", "WhatsApp"
         INSTAGRAM = "instagram", "Instagram"
-        PARTNER = "partner", "Партнёр"
-        OTHER = "other", "Другой источник"
+        PARTNER = "partner", _("Партнёр")
+        OTHER = "other", _("Другой источник")
 
     class Status(models.TextChoices):
-        HOLD = "hold", "Ожидает предоплату"
-        CONFIRMED = "confirmed", "Подтверждена"
-        CANCELLED = "cancelled", "Отменена"
-        COMPLETED = "completed", "Завершена"
+        HOLD = "hold", _("Ожидает предоплату")
+        CONFIRMED = "confirmed", _("Подтверждена")
+        CANCELLED = "cancelled", _("Отменена")
+        COMPLETED = "completed", _("Завершена")
 
     cottage = models.ForeignKey(Cottage, on_delete=models.PROTECT)
     reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
@@ -255,8 +256,8 @@ class Booking(models.Model):
 
 class BookingPayment(models.Model):
     class Kind(models.TextChoices):
-        SUPPLEMENT = "supplement", "Доплата"
-        REFUND = "refund", "Возврат за проживание"
+        SUPPLEMENT = "supplement", _("Доплата")
+        REFUND = "refund", _("Возврат за проживание")
 
     @classmethod
     def net_amount(cls, prefix=""):
@@ -266,9 +267,9 @@ class BookingPayment(models.Model):
         )
 
     class Method(models.TextChoices):
-        CASH = "cash", "Наличные"
-        TRANSFER = "transfer", "Перевод"
-        OTHER = "other", "Другой способ"
+        CASH = "cash", _("Наличные")
+        TRANSFER = "transfer", _("Перевод")
+        OTHER = "other", _("Другой способ")
 
     kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.SUPPLEMENT, db_default=Kind.SUPPLEMENT)
     note = models.CharField(max_length=250, blank=True, default="", db_default="")
@@ -289,9 +290,9 @@ class BookingPayment(models.Model):
 
 class BookingDepositMovement(models.Model):
     class Kind(models.TextChoices):
-        RECEIVED = "received", "Получение"
-        REFUNDED = "refunded", "Возврат"
-        RETAINED = "retained", "Удержание"
+        RECEIVED = "received", _("Получение")
+        REFUNDED = "refunded", _("Возврат")
+        RETAINED = "retained", _("Удержание")
 
     booking = models.ForeignKey(Booking, on_delete=models.PROTECT, related_name="deposit_movements")
     request_key = models.UUIDField(editable=False)
@@ -351,11 +352,11 @@ class LateTransfer(models.Model):
 
 class CottageCalendarSource(models.Model):
     class State(models.TextChoices):
-        SYNCED = "synced", "Обновлено"
-        CONFLICT = "conflict", "Конфликт с бронями или резервами"
-        UNAVAILABLE = "unavailable", "Источник недоступен"
-        INVALID = "invalid", "Файл календаря не поддерживается"
-        REVOKED = "revoked", "Доступ подключившего владельца отозван"
+        SYNCED = "synced", _("Обновлено")
+        CONFLICT = "conflict", _("Конфликт с бронями или резервами")
+        UNAVAILABLE = "unavailable", _("Источник недоступен")
+        INVALID = "invalid", _("Файл календаря не поддерживается")
+        REVOKED = "revoked", _("Доступ подключившего владельца отозван")
 
     cottage = models.OneToOneField(Cottage, on_delete=models.CASCADE, related_name="calendar_source")
     url = models.URLField(max_length=2048)
@@ -369,9 +370,9 @@ class CottageCalendarSource(models.Model):
 
 class CottageBlock(models.Model):
     class Reason(models.TextChoices):
-        MAINTENANCE = "maintenance", "Ремонт или обслуживание"
-        PERSONAL = "personal", "Личное использование"
-        OTHER = "other", "Другая причина"
+        MAINTENANCE = "maintenance", _("Ремонт или обслуживание")
+        PERSONAL = "personal", _("Личное использование")
+        OTHER = "other", _("Другая причина")
 
     cottage = models.ForeignKey(Cottage, on_delete=models.PROTECT)
     check_in = models.DateField()
@@ -397,12 +398,12 @@ class Resource(models.Model):
     DEFAULT_INSPECTION_MINUTES = 15
 
     class Kind(models.TextChoices):
-        COTTAGE = "cottage", "Домик"
-        SAUNA = "sauna", "Баня"
-        STAFF = "staff", "Сотрудник"
-        TRANSPORT = "transport", "Транспорт"
-        EQUIPMENT = "equipment", "Оборудование"
-        OTHER = "other", "Другой ресурс"
+        COTTAGE = "cottage", _("Домик")
+        SAUNA = "sauna", _("Баня")
+        STAFF = "staff", _("Сотрудник")
+        TRANSPORT = "transport", _("Транспорт")
+        EQUIPMENT = "equipment", _("Оборудование")
+        OTHER = "other", _("Другой ресурс")
 
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     cottage = models.OneToOneField(Cottage, null=True, blank=True, on_delete=models.PROTECT)
@@ -441,15 +442,15 @@ class Resource(models.Model):
 
 class ResourceReservation(models.Model):
     class Status(models.TextChoices):
-        HELD = "held", "Резерв"
-        CONFIRMED = "confirmed", "Подтверждено"
-        CANCELLED = "cancelled", "Отменено"
-        EXPIRED = "expired", "Истёк"
+        HELD = "held", _("Резерв")
+        CONFIRMED = "confirmed", _("Подтверждено")
+        CANCELLED = "cancelled", _("Отменено")
+        EXPIRED = "expired", _("Истёк")
 
     class Source(models.TextChoices):
-        BOOKING = "booking", "Бронь"
-        MANUAL_BLOCK = "manual_block", "Закрытие дат"
-        MAINTENANCE = "maintenance", "Обслуживание"
+        BOOKING = "booking", _("Бронь")
+        MANUAL_BLOCK = "manual_block", _("Закрытие дат")
+        MAINTENANCE = "maintenance", _("Обслуживание")
 
     resource = models.ForeignKey(Resource, on_delete=models.PROTECT)
     booking = models.ForeignKey(Booking, null=True, blank=True, on_delete=models.CASCADE, related_name="resource_reservations")
@@ -489,30 +490,30 @@ class ResourceReservation(models.Model):
 
 class Promise(models.Model):
     class Kind(models.TextChoices):
-        CLEANLINESS = "cleanliness", "Чистота"
-        HOT_WATER = "hot_water", "Горячая вода"
-        HEATING = "heating", "Отопление"
+        CLEANLINESS = "cleanliness", _("Чистота")
+        HOT_WATER = "hot_water", _("Горячая вода")
+        HEATING = "heating", _("Отопление")
         WIFI = "wifi", "Wi-Fi"
-        SAUNA = "sauna", "Баня"
-        TRANSFER = "transfer", "Трансфер"
-        ACCESS = "access", "Доступ в домик"
-        OTHER = "other", "Другая услуга"
+        SAUNA = "sauna", _("Баня")
+        TRANSFER = "transfer", _("Трансфер")
+        ACCESS = "access", _("Доступ в домик")
+        OTHER = "other", _("Другая услуга")
 
     class State(models.TextChoices):
-        PLANNED = "planned", "Запланировано"
-        AT_RISK = "at_risk", "Под риском"
-        READY = "ready", "Готово"
-        BLOCKED = "blocked", "Заблокировано"
-        UNAVAILABLE = "unavailable", "Недоступно"
-        FULFILLED = "fulfilled", "Выполнено"
-        WAIVED = "waived", "Снято"
+        PLANNED = "planned", _("Запланировано")
+        AT_RISK = "at_risk", _("Под риском")
+        READY = "ready", _("Готово")
+        BLOCKED = "blocked", _("Заблокировано")
+        UNAVAILABLE = "unavailable", _("Недоступно")
+        FULFILLED = "fulfilled", _("Выполнено")
+        WAIVED = "waived", _("Снято")
 
     class Verification(models.TextChoices):
-        STAFF_CHECK = "staff_check", "Проверка сотрудником"
-        PHOTO = "photo", "Фото"
-        DEVICE = "device", "Устройство"
-        MANUAL = "manual", "Ручная проверка"
-        NONE = "none", "Проверка не предусмотрена"
+        STAFF_CHECK = "staff_check", _("Проверка сотрудником")
+        PHOTO = "photo", _("Фото")
+        DEVICE = "device", _("Устройство")
+        MANUAL = "manual", _("Ручная проверка")
+        NONE = "none", _("Проверка не предусмотрена")
 
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="promises")
     resources = models.ManyToManyField(Resource, related_name="promises")
@@ -612,10 +613,10 @@ class IncidentRecovery(models.Model):
 
 class BookingTermsVersion(models.Model):
     class Reason(models.TextChoices):
-        BASELINE = "baseline", "Исходные условия"
-        CONFIRMED = "confirmed", "Подтверждение брони"
-        DATES = "dates", "Перенос дат"
-        REPLACEMENT = "replacement", "Замена услуги"
+        BASELINE = "baseline", _("Исходные условия")
+        CONFIRMED = "confirmed", _("Подтверждение брони")
+        DATES = "dates", _("Перенос дат")
+        REPLACEMENT = "replacement", _("Замена услуги")
 
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="terms_versions")
     number = models.PositiveIntegerField()
@@ -646,10 +647,10 @@ class BookingDateChange(models.Model):
 
 class CleaningTask(models.Model):
     class Status(models.TextChoices):
-        PENDING = "pending", "Не назначена"
-        ASSIGNED = "assigned", "Ожидает начала"
-        IN_PROGRESS = "in_progress", "В работе"
-        DONE = "done", "Завершена"
+        PENDING = "pending", _("Не назначена")
+        ASSIGNED = "assigned", _("Ожидает начала")
+        IN_PROGRESS = "in_progress", _("В работе")
+        DONE = "done", _("Завершена")
 
     booking = models.OneToOneField(Booking, on_delete=models.PROTECT, related_name="cleaning_task")
     cleaner = models.ForeignKey(Membership, null=True, blank=True, on_delete=models.SET_NULL)
@@ -685,8 +686,8 @@ class CleaningIncident(models.Model):
 
 class Evidence(models.Model):
     class Kind(models.TextChoices):
-        CHECKBOX = "checkbox", "Чек-лист"
-        PHOTO = "photo", "Фото JPEG"
+        CHECKBOX = "checkbox", _("Чек-лист")
+        PHOTO = "photo", _("Фото JPEG")
 
     promise = models.ForeignKey(Promise, on_delete=models.PROTECT, related_name="evidence")
     task = models.ForeignKey(CleaningTask, null=True, blank=True, on_delete=models.SET_NULL)
@@ -724,11 +725,11 @@ class StorefrontAttempt(models.Model):
 
 class ProductEvent(models.Model):
     class Name(models.TextChoices):
-        HOLD_CREATED = "hold_created", "Резервы с витрины"
-        BOOKING_CONFIRMED = "booking_confirmed", "Подтверждённые брони"
-        CHECKOUT_RECORDED = "checkout_recorded", "Оформленные выезды"
-        CLEANING_COMPLETED = "cleaning_completed", "Завершённые уборки"
-        BOOKING_CANCELLED = "booking_cancelled", "Отмены"
+        HOLD_CREATED = "hold_created", _("Резервы с витрины")
+        BOOKING_CONFIRMED = "booking_confirmed", _("Подтверждённые брони")
+        CHECKOUT_RECORDED = "checkout_recorded", _("Оформленные выезды")
+        CLEANING_COMPLETED = "cleaning_completed", _("Завершённые уборки")
+        BOOKING_CANCELLED = "booking_cancelled", _("Отмены")
 
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE)
     name = models.CharField(max_length=20, choices=Name.choices)
@@ -757,14 +758,14 @@ class TelegramDeliveryHeartbeat(models.Model):
 
 class TelegramNotice(models.Model):
     class Kind(models.TextChoices):
-        HOLD_CREATED = "hold", "Новая заявка"
-        CLEANING_CREATED = "cleaning", "Новая уборка"
-        INCIDENT_OPENED = "incident", "Сбой ресурса"
+        HOLD_CREATED = "hold", _("Новая заявка")
+        CLEANING_CREATED = "cleaning", _("Новая уборка")
+        INCIDENT_OPENED = "incident", _("Сбой ресурса")
 
     class DeliveryError(models.TextChoices):
-        API = "api", "Ошибка Telegram"
-        RATE_LIMIT = "rate_limit", "Ограничение частоты Telegram"
-        LEASE_EXPIRED = "lease_expired", "Попытка прервана"
+        API = "api", _("Ошибка Telegram")
+        RATE_LIMIT = "rate_limit", _("Ограничение частоты Telegram")
+        LEASE_EXPIRED = "lease_expired", _("Попытка прервана")
 
     booking = models.ForeignKey(Booking, null=True, on_delete=models.CASCADE)
     incident = models.ForeignKey(Incident, null=True, on_delete=models.CASCADE)

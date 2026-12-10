@@ -1,45 +1,46 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n %}
 
-{% block title %}Календарь · Bosogo{% endblock %}
+{% block title %}{% translate "Календарь" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
-  <a class="nav-link" href="{% url 'owner_home' %}">← Все брони</a>
+  <a class="nav-link" href="{% url 'owner_home' %}">{% translate "← Все брони" %}</a>
   <div class="owner-page-heading">
-    <h1>Календарь</h1>
-    <a class="button" href="{% url 'owner_add_booking' %}">Добавить бронь</a>
+    <h1>{% translate "Календарь" %}</h1>
+    <a class="button" href="{% url 'owner_add_booking' %}">{% translate "Добавить бронь" %}</a>
   </div>
   <div class="calendar-toolbar">
-    <nav class="calendar-period" aria-label="Период календаря">
-      <a class="nav-link" href="{% querystring start=previous_date|date:'Y-m-d' page=cottage_page.number %}" aria-label="Предыдущие две недели">←</a>
-      <a class="nav-link" href="{% querystring start=None page=cottage_page.number %}">Сегодня</a>
-      <a class="nav-link" href="{% querystring start=next_date|date:'Y-m-d' page=cottage_page.number %}" aria-label="Следующие две недели">→</a>
-      <p class="calendar-range">{{ days.0|date:"j E" }} – {{ days.13|date:"j E Y" }}</p>
+    <nav class="calendar-period" aria-label="{% translate "Период календаря" %}">
+      <a class="nav-link" href="{% querystring start=previous_date|date:'Y-m-d' page=cottage_page.number %}" aria-label="{% translate "Предыдущие две недели" %}">←</a>
+      <a class="nav-link" href="{% querystring start=None page=cottage_page.number %}">{% translate "Сегодня" %}</a>
+      <a class="nav-link" href="{% querystring start=next_date|date:'Y-m-d' page=cottage_page.number %}" aria-label="{% translate "Следующие две недели" %}">→</a>
+      <p class="calendar-range">{{ days.0|date:_("j E") }} – {{ days.13|date:_("j E Y") }}</p>
     </nav>
-    <a class="nav-link" href="{% url 'owner_calendar_blocks' %}">Закрыть даты</a>
+    <a class="nav-link" href="{% url 'owner_calendar_blocks' %}">{% translate "Закрыть даты" %}</a>
   </div>
   {% if rows %}
-    <ul class="calendar-legend" aria-label="Обозначения">
-      <li><span class="booking-status" data-status="confirmed">Бронь</span></li>
-      <li><span class="booking-status" data-status="hold">Резерв</span></li>
-      <li><span class="booking-status" data-status="closed">Закрыто</span></li>
-      <li class="calendar-legend-free"><span aria-hidden="true">+</span> Свободно — нажмите, чтобы добавить бронь</li>
+    <ul class="calendar-legend" aria-label="{% translate "Обозначения" %}">
+      <li><span class="booking-status" data-status="confirmed">{% translate "Бронь" %}</span></li>
+      <li><span class="booking-status" data-status="hold">{% translate "Резерв" %}</span></li>
+      <li><span class="booking-status" data-status="closed">{% translate "Закрыто" %}</span></li>
+      <li class="calendar-legend-free"><span aria-hidden="true">+</span> {% translate "Свободно — нажмите, чтобы добавить бронь" %}</li>
     </ul>
-    <div class="calendar-scroll" tabindex="0" role="region" aria-label="Занятость домиков по дням">
+    <div class="calendar-scroll" tabindex="0" role="region" aria-label="{% translate "Занятость домиков по дням" %}">
       <table class="calendar-table">
-        <caption class="visually-hidden">{{ days.0|date:"j E Y" }} – {{ days.13|date:"j E Y" }}</caption>
+        <caption class="visually-hidden">{{ days.0|date:_("j E Y") }} – {{ days.13|date:_("j E Y") }}</caption>
         <colgroup>
           <col class="calendar-col-name">
           {% for day in days %}<col class="calendar-col{% if day == today %} is-today{% endif %}{% if day.weekday == 4 or day.weekday == 5 %} is-weekend{% endif %}">{% endfor %}
         </colgroup>
         <thead>
           <tr>
-            <th scope="col" class="calendar-corner">Домик</th>
+            <th scope="col" class="calendar-corner">{% translate "Домик" %}</th>
             {% for day in days %}
               <th scope="col" class="calendar-head{% if day == today %} is-today{% endif %}{% if day.weekday == 4 or day.weekday == 5 %} is-weekend{% endif %}"{% if day == today %} aria-current="date"{% endif %}>
                 <time datetime="{{ day|date:'Y-m-d' }}">
-                  <span class="calendar-weekday">{% if day == today %}Сегодня{% else %}{{ day|date:"D" }}{% endif %}</span>
+                  <span class="calendar-weekday">{% if day == today %}{% translate "Сегодня" %}{% else %}{{ day|date:_("D") }}{% endif %}</span>
                   <span class="calendar-date">{{ day|date:"j" }}</span>
-                  <span class="calendar-month">{% if forloop.first or day.day == 1 %}{{ day|date:"M"|lower }}{% endif %}</span>
+                  <span class="calendar-month">{% if forloop.first or day.day == 1 %}{{ day|date:_("M")|lower }}{% endif %}</span>
                 </time>
               </th>
             {% endfor %}
@@ -54,21 +55,21 @@
                   {% if booking is None %}
                     <td class="calendar-cell">
                       <a class="calendar-add" href="{% url 'owner_add_booking' %}?cottage={{ cottage.pk }}&amp;check_in={{ segment.day|date:'Y-m-d' }}"
-                         aria-label="Свободно. Добавить бронь: {{ cottage.name }}, {{ segment.day|date:'j E' }}"><span aria-hidden="true">+</span></a>
+                         aria-label="{% blocktranslate with name=cottage.name day=segment.day|date:'j E' %}Свободно. Добавить бронь: {{ name }}, {{ day }}{% endblocktranslate %}"><span aria-hidden="true">+</span></a>
                     </td>
                   {% else %}
                     <td class="calendar-cell" colspan="{{ segment.span }}">
                       {% if booking.reason %}
                         <a class="calendar-booking calendar-bar booking-status" data-status="closed"{% if segment.cut_start %} data-cut-start{% endif %}{% if segment.cut_end %} data-cut-end{% endif %}
-                           href="{% url 'owner_calendar_blocks' %}" title="Закрыто: {{ booking.get_reason_display }}"
-                           aria-label="Закрыто: {{ booking.get_reason_display }}, {{ booking.check_in|date:'j E' }} – {{ booking.check_out|date:'j E' }}">
-                          <span class="calendar-bar-name">Закрыто</span>{% if segment.span > 1 %}<span class="calendar-bar-meta">{{ booking.get_reason_display }}</span>{% endif %}
+                           href="{% url 'owner_calendar_blocks' %}" title="{% blocktranslate with get_reason_display=booking.get_reason_display %}Закрыто: {{ get_reason_display }}{% endblocktranslate %}"
+                           aria-label="{% blocktranslate with get_reason_display=booking.get_reason_display check_in=booking.check_in|date:'j E' check_out=booking.check_out|date:'j E' %}Закрыто: {{ get_reason_display }}, {{ check_in }} – {{ check_out }}{% endblocktranslate %}">
+                          <span class="calendar-bar-name">{% translate "Закрыто" %}</span>{% if segment.span > 1 %}<span class="calendar-bar-meta">{{ booking.get_reason_display }}</span>{% endif %}
                         </a>
                       {% else %}
                         <a class="calendar-booking calendar-bar booking-status" data-status="{{ booking.status }}"{% if segment.cut_start %} data-cut-start{% endif %}{% if segment.cut_end %} data-cut-end{% endif %}
                            href="{% url 'owner_booking' booking.reference %}" title="{{ booking.guest_name }} · {{ booking.check_in|date:'j E' }} – {{ booking.check_out|date:'j E' }}"
                            aria-label="{{ booking.get_status_display }}: {{ booking.guest_name }}, {{ booking.check_in|date:'j E' }} – {{ booking.check_out|date:'j E' }}">
-                          <span class="calendar-bar-name">{% if segment.span > 1 %}{{ booking.guest_name }}{% elif booking.status == "hold" %}Резерв{% else %}Бронь{% endif %}</span>{% if segment.span > 2 %}<span class="calendar-bar-meta">{{ segment.nights }} н.</span>{% endif %}
+                          <span class="calendar-bar-name">{% if segment.span > 1 %}{{ booking.guest_name }}{% elif booking.status == "hold" %}{% translate "Резерв" %}{% else %}{% translate "Бронь" %}{% endif %}</span>{% if segment.span > 2 %}<span class="calendar-bar-meta">{% blocktranslate with nights=segment.nights %}{{ nights }} н.{% endblocktranslate %}</span>{% endif %}
                         </a>
                       {% endif %}
                     </td>
@@ -80,16 +81,16 @@
         </tbody>
       </table>
     </div>
-    <p class="hint">Ячейка показывает ночь, которая начинается в указанную дату. День выезда уже доступен для следующего заезда.</p>
+    <p class="hint">{% translate "Ячейка показывает ночь, которая начинается в указанную дату. День выезда уже доступен для следующего заезда." %}</p>
     {% if cottage_page.has_other_pages %}
-      <nav class="page-nav" aria-label="Страницы домиков">
-        {% if cottage_page.has_previous %}<a class="nav-link" href="{% querystring page=cottage_page.previous_page_number %}">Предыдущие домики</a>{% endif %}
-        <span>Страница {{ cottage_page.number }} из {{ cottage_page.paginator.num_pages }}</span>
-        {% if cottage_page.has_next %}<a class="nav-link" href="{% querystring page=cottage_page.next_page_number %}">Следующие домики</a>{% endif %}
+      <nav class="page-nav" aria-label="{% translate "Страницы домиков" %}">
+        {% if cottage_page.has_previous %}<a class="nav-link" href="{% querystring page=cottage_page.previous_page_number %}">{% translate "Предыдущие домики" %}</a>{% endif %}
+        <span>{% blocktranslate with number=cottage_page.number num_pages=cottage_page.paginator.num_pages %}Страница {{ number }} из {{ num_pages }}{% endblocktranslate %}</span>
+        {% if cottage_page.has_next %}<a class="nav-link" href="{% querystring page=cottage_page.next_page_number %}">{% translate "Следующие домики" %}</a>{% endif %}
       </nav>
     {% endif %}
   {% else %}
-    <p class="intro">Календарь появится после добавления первого домика.</p>
+    <p class="intro">{% translate "Календарь появится после добавления первого домика." %}</p>
   {% endif %}
 </main>
 {% endblock %}

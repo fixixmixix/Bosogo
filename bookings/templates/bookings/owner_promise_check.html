@@ -1,17 +1,18 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n %}
 
-{% block title %}Проверки · Bosogo{% endblock %}
+{% block title %}{% translate "Проверки" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
-  <a class="nav-link" href="{% url 'owner_booking_promises' booking.reference %}">← Все обещания</a>
-  <h1>{{ promise.title }}</h1>
-  <p>{{ booking.cottage.name }} · Проверка к {{ promise.due_at|date:"j E, H:i" }} по Бишкеку.</p>
+  <a class="nav-link" href="{% url 'owner_booking_promises' booking.reference %}">{% translate "← Все обещания" %}</a>
+  <h1>{% translate promise.title %}</h1>
+  <p>{% blocktranslate with name=booking.cottage.name due_at=promise.due_at|date:_("j E, H:i") %}{{ name }} · Проверка к {{ due_at }} по Бишкеку.{% endblocktranslate %}</p>
   {% for message in messages %}
     <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
   {% endfor %}
   <div class="booking-summary">
     <section class="booking-panel">
-      <h2>Способ проверки</h2>
+      <h2>{% translate "Способ проверки" %}</h2>
       <p>{{ promise.get_verification_policy_display }}</p>
       {% if can_edit_policy %}
         <form method="post">
@@ -20,15 +21,15 @@
           {{ policy.version }}{{ policy.version.errors }}
           <input type="hidden" name="action" value="policy">
           <div class="field">{{ policy.policy.label_tag }}{{ policy.policy }}{{ policy.policy.errors }}</div>
-          <button class="button" type="submit">Сохранить способ проверки</button>
+          <button class="button" type="submit">{% translate "Сохранить способ проверки" %}</button>
         </form>
       {% endif %}
     </section>
     {% if can_record or form.is_bound %}
       <section class="booking-panel">
-        <h2>Записать проверку</h2>
-        <p>Подтверждение действует до 24 часов. На фото должны быть видны детали проверки. Избегайте лиц и личных данных.</p>
-        {% if promise.verification_policy == "photo" %}<p>Приложите фото результата.</p>{% endif %}
+        <h2>{% translate "Записать проверку" %}</h2>
+        <p>{% translate "Подтверждение действует до 24 часов. На фото должны быть видны детали проверки. Избегайте лиц и личных данных." %}</p>
+        {% if promise.verification_policy == "photo" %}<p>{% translate "Приложите фото результата." %}</p>{% endif %}
         <form class="owner-form" method="post" enctype="multipart/form-data">
           {% csrf_token %}
           <input type="hidden" name="action" value="record">
@@ -37,36 +38,36 @@
           {% for field in form.visible_fields %}
             <div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
           {% endfor %}
-          {% if can_record %}<button class="button" type="submit">Записать</button>{% endif %}
+          {% if can_record %}<button class="button" type="submit">{% translate "Записать" %}</button>{% endif %}
         </form>
       </section>
     {% endif %}
   </div>
   <section class="owner-form">
-    <h2>История проверок</h2>
+    <h2>{% translate "История проверок" %}</h2>
     {% if history %}
       <ul class="booking-list">
         {% for proof in history %}
           <li class="member-row">
-            <span><strong>{{ proof.get_kind_display }}</strong>{{ proof.created_at|date:"j E, H:i" }}<br>
-              <small>{{ proof.created_by.get_username|default:"Пользователь удалён" }}</small></span>
+            <span><strong>{{ proof.get_kind_display }}</strong>{{ proof.created_at|date:_("j E, H:i") }}<br>
+              <small>{{ proof.created_by.get_username|default:_("Пользователь удалён") }}</small></span>
             <span>{{ proof.description }}<br>
-              <small>Срок до {{ proof.valid_until|date:"j E, H:i" }} · Версия {{ proof.promise_version }}</small></span>
+              <small>{% blocktranslate with valid_until=proof.valid_until|date:_("j E, H:i") promise_version=proof.promise_version %}Срок до {{ valid_until }} · Версия {{ promise_version }}{% endblocktranslate %}</small></span>
             {% if proof.photo_available %}
-              <a class="nav-link" href="{% url 'owner_evidence_photo' booking.reference proof.pk %}">Открыть фото</a>
+              <a class="nav-link" href="{% url 'owner_evidence_photo' booking.reference proof.pk %}">{% translate "Открыть фото" %}</a>
             {% endif %}
           </li>
         {% endfor %}
       </ul>
       {% if history.paginator.num_pages > 1 %}
-        <nav class="page-nav" aria-label="Страницы истории">
-          {% if history.has_previous %}<a class="nav-link" href="?page={{ history.previous_page_number }}">Назад</a>{% endif %}
-          <span>{{ history.number }} из {{ history.paginator.num_pages }}</span>
-          {% if history.has_next %}<a class="nav-link" href="?page={{ history.next_page_number }}">Дальше</a>{% endif %}
+        <nav class="page-nav" aria-label="{% translate "Страницы истории" %}">
+          {% if history.has_previous %}<a class="nav-link" href="?page={{ history.previous_page_number }}">{% translate "Назад" %}</a>{% endif %}
+          <span>{% blocktranslate with number=history.number num_pages=history.paginator.num_pages %}{{ number }} из {{ num_pages }}{% endblocktranslate %}</span>
+          {% if history.has_next %}<a class="nav-link" href="?page={{ history.next_page_number }}">{% translate "Дальше" %}</a>{% endif %}
         </nav>
       {% endif %}
     {% else %}
-      <p>Проверок пока нет.</p>
+      <p>{% translate "Проверок пока нет." %}</p>
     {% endif %}
   </section>
 </main>

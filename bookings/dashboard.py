@@ -16,6 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
+from django.utils.translation import gettext_lazy as _
 
 from .availability import busy_nights, busy_nights_by_cottage
 from .exports import (
@@ -66,7 +67,7 @@ from .weather import refresh_forecast, snapshot_for, upcoming_forecast
 
 
 class PrepaymentForm(forms.Form):
-    amount = forms.IntegerField(label="Получено, сом", min_value=0, max_value=2**63 - 1)
+    amount = forms.IntegerField(label=_("Получено, сом"), min_value=0, max_value=2**63 - 1)
 
 
 def owner_memberships(user):
@@ -253,11 +254,11 @@ def add_cottage(request):
             if cottage.organization_id != organization.pk or any(
                 getattr(cottage, name) != value for name, value in fields.items()
             ):
-                form.add_error(None, "Эта форма уже использована. Откройте новую форму для другого объекта.")
+                form.add_error(None, _("Эта форма уже использована. Откройте новую форму для другого объекта."))
                 status = 409
             else:
                 if created:
-                    messages.success(request, "Объект добавлен. Перед публикацией внесите занятые даты.")
+                    messages.success(request, _("Объект добавлен. Перед публикацией внесите занятые даты."))
                 return redirect("owner_setup")
     return render(request, "bookings/owner_add_cottage.html", {"form": form}, status=status)
 
@@ -278,7 +279,7 @@ def cottage_settings(request, cottage_id):
                 form.save()
                 if previous_prices != (cottage.weekday_price, cottage.weekend_price):
                     CottageRateChange.from_cottage(cottage, request.user, previous_prices).save()
-                messages.success(request, "Тариф и видимость витрины сохранены.")
+                messages.success(request, _("Тариф и видимость витрины сохранены."))
                 return redirect("owner_setup")
         status = 400
     else:
@@ -323,13 +324,13 @@ def cottage_cleaner_settings(request, cottage_id):
                 cleaner = form.cleaned_data["cleaner"]
                 candidates = form.fields["cleaner"].queryset
                 if cleaner and not candidates.select_for_update(of=("self",)).filter(pk=cleaner.pk).exists():
-                    form.add_error("cleaner", "Этот смотритель больше недоступен.")
+                    form.add_error("cleaner", _("Этот смотритель больше недоступен."))
                     status = 409
                 else:
                     if cottage.cleaner_id != (cleaner.pk if cleaner else None):
                         cottage.cleaner = cleaner
                         cottage.save(update_fields=["cleaner"])
-                    messages.success(request, "Смотритель для следующих выездов сохранён.")
+                    messages.success(request, _("Смотритель для следующих выездов сохранён."))
                     return redirect("owner_cottage_cleaner_settings", cottage_id=cottage.pk)
     else:
         cottage = get_object_or_404(cottages, pk=cottage_id)
@@ -347,13 +348,13 @@ def cottage_weather(request, cottage_id):
     if request.method == "POST" and request.POST.get("action") == "refresh":
         outcome = refresh_forecast(cottage)
         if outcome == "unavailable":
-            messages.warning(request, "Источник временно недоступен. Прогноз не обновился.")
+            messages.warning(request, _("Источник временно недоступен. Прогноз не обновился."))
         elif outcome == "updated":
-            messages.success(request, "Прогноз проверен у источника.")
+            messages.success(request, _("Прогноз проверен у источника."))
         elif outcome == "cached":
-            messages.info(request, "Следующее обновление доступно после указанного времени.")
+            messages.info(request, _("Следующее обновление доступно после указанного времени."))
         else:
-            messages.info(request, "Для обновления нужны обе координаты и контакт интеграции.")
+            messages.info(request, _("Для обновления нужны обе координаты и контакт интеграции."))
         return redirect("owner_cottage_weather", cottage_id=cottage.pk)
 
     form = CottageWeatherForm(request.POST if request.method == "POST" else None, instance=cottage, label_suffix="")
@@ -365,7 +366,7 @@ def cottage_weather(request, cottage_id):
                 weather_latitude=form.cleaned_data["weather_latitude"],
                 weather_longitude=form.cleaned_data["weather_longitude"],
             )
-            messages.success(request, "Координаты сохранены.")
+            messages.success(request, _("Координаты сохранены."))
             return redirect("owner_cottage_weather", cottage_id=cottage.pk)
         status = 400
     snapshot = snapshot_for(cottage) if status == 200 and cottage.weather_latitude is not None else None
@@ -481,7 +482,7 @@ def calendar_blocks(request):
                 form.add_error(None, str(error))
                 status = 409
             else:
-                messages.success(request, "Период закрыт для бронирования.")
+                messages.success(request, _("Период закрыт для бронирования."))
                 return redirect("owner_calendar_blocks")
         else:
             status = 400
@@ -504,7 +505,7 @@ def reopen_calendar_block(request, block_id):
         reopen_dates(request.user.pk, block_id)
     except (Cottage.DoesNotExist, CottageBlock.DoesNotExist) as error:
         raise Http404 from error
-    messages.success(request, "Период снова доступен для бронирования.")
+    messages.success(request, _("Период снова доступен для бронирования."))
     return redirect("owner_calendar_blocks")
 
 
@@ -535,7 +536,7 @@ def statistics(request):
     if request.GET.get("format") == "csv":
         return csv_response(
             "bosogo-owner-report.csv",
-            ("Раздел", "Показатель", "Значение"),
+            (_("Раздел"), _("Показатель"), _("Значение")),
             report_rows(report, include_demo),
         )
     return render(request, "bookings/owner_statistics.html", {**context, **report})
@@ -547,11 +548,11 @@ def report_presets(form):
     month_start = today.replace(day=1)
     last_month_end = month_start - timedelta(days=1)
     presets = [
-        ("7 дней", today - timedelta(days=6), today),
-        ("30 дней", None, None),
-        ("90 дней", today - timedelta(days=89), today),
-        ("Этот месяц", month_start, today),
-        ("Прошлый месяц", last_month_end.replace(day=1), last_month_end),
+        (_("7 дней"), today - timedelta(days=6), today),
+        (_("30 дней"), None, None),
+        (_("90 дней"), today - timedelta(days=89), today),
+        (_("Этот месяц"), month_start, today),
+        (_("Прошлый месяц"), last_month_end.replace(day=1), last_month_end),
     ]
     chosen = (form.cleaned_data.get("date_from"), form.cleaned_data.get("date_to")) if form.is_valid() else ("?", "?")
     return [
@@ -623,8 +624,8 @@ def add_booking(request):
                 form.add_error(None, str(error))
                 status = 409
             else:
-                messages.success(request, "Резерв создан на 30 минут." if booking.status == Booking.Status.HOLD
-                                 else "Бронь сохранена. Даты заняты.")
+                messages.success(request, _("Резерв создан на 30 минут.") if booking.status == Booking.Status.HOLD
+                                 else _("Бронь сохранена. Даты заняты."))
                 return redirect("owner_booking", reference=booking.reference)
         else:
             status = 400
@@ -657,7 +658,7 @@ def booking_detail(request, reference):
                 form.add_error(None, str(error))
                 status = 409
             else:
-                messages.success(request, "Предоплата отмечена. Бронь подтверждена.")
+                messages.success(request, _("Предоплата отмечена. Бронь подтверждена."))
                 return redirect("owner_booking", reference=reference)
         else:
             status = 400
@@ -715,7 +716,7 @@ def anonymize_guest(request, reference):
     error_message = ""
     if request.method == "POST":
         if request.POST.get("confirmed") != "yes":
-            error_message = "Подтвердите удаление контактов."
+            error_message = _("Подтвердите удаление контактов.")
             status = 400
         else:
             try:
@@ -726,7 +727,7 @@ def anonymize_guest(request, reference):
                 error_message = str(error)
                 status = 409
             else:
-                messages.success(request, "Имя и телефон удалены из брони.")
+                messages.success(request, _("Имя и телефон удалены из брони."))
                 return redirect("owner_booking", reference=reference)
     return render(request, "bookings/owner_anonymize_guest.html", {
         "booking": booking, "error_message": error_message,
@@ -781,7 +782,7 @@ def add_payment(request, reference, refund=False):
                 limit = booking.amount_paid if refund else booking.amount_due
                 status = 409
             else:
-                messages.success(request, "Возврат записан." if refund else "Доплата сохранена.")
+                messages.success(request, _("Возврат записан.") if refund else _("Доплата сохранена."))
                 return redirect("owner_booking", reference=reference)
         else:
             status = 400
@@ -817,7 +818,7 @@ def add_deposit_movement(request, reference):
                 form.add_error(None, str(error))
                 status = 409
             else:
-                messages.success(request, "Операция по залогу сохранена.")
+                messages.success(request, _("Операция по залогу сохранена."))
                 return redirect("owner_booking", reference=reference)
     balance = booking.deposit_balance
     return render(request, "bookings/owner_deposit_movement.html", {
@@ -907,13 +908,13 @@ def change_dates(request, reference):
         except Booking.DoesNotExist as error:
             raise Http404 from error
         except signing.BadSignature:
-            issue = "Подтверждение устарело. Проверьте даты ещё раз."
+            issue = _("Подтверждение устарело. Проверьте даты ещё раз.")
             status = 409
         except BookingRejected as error:
             issue = str(error)
             status = 409
         else:
-            messages.success(request, "Даты брони обновлены.")
+            messages.success(request, _("Даты брони обновлены."))
             return redirect("owner_booking", reference=reference)
     elif request.method == "POST":
         if form.is_valid():
@@ -938,10 +939,10 @@ def change_dates(request, reference):
 
 
 OWNER_ACTIONS = {
-    "cancel": (cancel_booking, "Бронь отменена. Даты снова доступны."),
-    "checkout": (record_checkout, "Выезд оформлен. Задача на уборку создана."),
-    "start-cleaning": (start_cleaning_from_dashboard, "Уборка начата."),
-    "cleaned": (finish_cleaning_from_dashboard, "Уборка завершена."),
+    "cancel": (cancel_booking, _("Бронь отменена. Даты снова доступны.")),
+    "checkout": (record_checkout, _("Выезд оформлен. Задача на уборку создана.")),
+    "start-cleaning": (start_cleaning_from_dashboard, _("Уборка начата.")),
+    "cleaned": (finish_cleaning_from_dashboard, _("Уборка завершена.")),
 }
 
 
@@ -992,9 +993,9 @@ def retry_telegram_delivery(request, notice_id):
     except TelegramNotice.DoesNotExist as error:
         raise Http404 from error
     if queued:
-        messages.success(request, "Уведомление снова в очереди.")
+        messages.success(request, _("Уведомление снова в очереди."))
     else:
-        messages.error(request, "Повтор недоступен. Проверьте привязку Telegram и состояние задачи.")
+        messages.error(request, _("Повтор недоступен. Проверьте привязку Telegram и состояние задачи."))
     return redirect("owner_telegram_delivery")
 
 
@@ -1026,9 +1027,9 @@ def telegram_settings(request):
             if action in ("revoke", "disconnect"):
                 revoke_telegram_access(member.pk, disconnect=action == "disconnect")
                 if action == "disconnect":
-                    messages.success(request, "Telegram отключён. Ожидающие ссылки отозваны.")
+                    messages.success(request, _("Telegram отключён. Ожидающие ссылки отозваны."))
                 else:
-                    messages.success(request, "Ссылка отозвана.")
+                    messages.success(request, _("Ссылка отозвана."))
                 return redirect("owner_telegram")
             if action != "issue":
                 raise Http404

@@ -50,7 +50,7 @@ class EnglishGuestPagesTests(TransactionTestCase):
         for code, short in (("ru", "РУ"), ("ky", "КЫ"), ("en", "EN")):
             self.assertContains(response, f'value="{code}" type="submit" lang="{code}"')
             self.assertContains(response, f">{short}</button>")
-        self.assertContains(response, 'lang="en"\n                    title="English" aria-label="English" aria-current="true"')
+        self.assertContains(response, 'title="English" aria-label="English" aria-current="true"')
         self.assertContains(Client().get(self.url), 'title="Русский" aria-label="Русский" aria-current="true"')
 
     def test_switching_to_english_sets_the_cookie(self):
@@ -133,11 +133,12 @@ class EnglishCatalogTests(TransactionTestCase):
         for message, text in expected.items():
             self.assertEqual(compiled.gettext(message), text, message)
 
-    def test_english_and_kyrgyz_translate_the_same_messages(self):
+    def test_every_english_message_also_has_kyrgyz(self):
+        # Kyrgyz covers the guest pages and the owner cabinet; English only the guest pages.
         english = parse(LOCALE / "en" / "LC_MESSAGES" / "django.po")
         kyrgyz = parse(LOCALE / "ky" / "LC_MESSAGES" / "django.po")
 
-        self.assertEqual(sorted(set(english) ^ set(kyrgyz)), [])
+        self.assertEqual(sorted(set(english) - set(kyrgyz)), [])
 
 
 class NightsLabelTests(TransactionTestCase):

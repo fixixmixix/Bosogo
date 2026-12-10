@@ -1,11 +1,11 @@
-{% if not task.done_at %}
+{% load i18n %}{% if not task.done_at %}
   <form method="post" action="{% url 'owner_booking_action' task.booking.reference 'cleaned' %}">
     {% csrf_token %}
     {% if from_queue %}<input type="hidden" name="return_to" value="tasks">{% endif %}
     {% if not task.started_at %}
       <button class="nav-link owner-logout" type="submit"
-              formaction="{% url 'owner_booking_action' task.booking.reference 'start-cleaning' %}">Начать уборку</button>
+              formaction="{% url 'owner_booking_action' task.booking.reference 'start-cleaning' %}">{% translate "Начать уборку" %}</button>
     {% endif %}
-    <button class="button" type="submit">Отметить уборку завершённой</button>
+    <button class="button" type="submit">{% translate "Отметить уборку завершённой" %}</button>
   </form>
 {% endif %}

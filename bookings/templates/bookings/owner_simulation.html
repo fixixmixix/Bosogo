@@ -1,36 +1,37 @@
 {% extends "bookings/owner_base.html" %}
-{% block title %}Симулятор · Bosogo{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Симулятор" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
-  <a class="nav-link" href="{% url 'owner_resources' %}">← Ресурсы</a>
-  <h1>Симулятор поломки бани</h1>
-  <p class="intro">Просмотр последствий для ближайших 50 броней в течение семи дней. Изменения в брони не применяются.</p>
+  <a class="nav-link" href="{% url 'owner_resources' %}">{% translate "← Ресурсы" %}</a>
+  <h1>{% translate "Симулятор поломки бани" %}</h1>
+  <p class="intro">{% translate "Просмотр последствий для ближайших 50 броней в течение семи дней. Изменения в брони не применяются." %}</p>
   <div class="booking-summary">
     <section class="booking-panel">
       <form class="manual-form" method="post">
         {% csrf_token %}
         <div class="field">{{ form.sauna.label_tag }}{{ form.sauna }}{{ form.sauna.errors }}</div>
-        <button class="button" type="submit">Смоделировать</button>
+        <button class="button" type="submit">{% translate "Смоделировать" %}</button>
       </form>
-      {% if hits is not None %}<a class="nav-link" href="{% url 'owner_simulation' %}">Сбросить</a>{% endif %}
+      {% if hits is not None %}<a class="nav-link" href="{% url 'owner_simulation' %}">{% translate "Сбросить" %}</a>{% endif %}
     </section>
     {% if hits is not None %}
       <section class="booking-panel">
-        <h2>Затронутые брони</h2>
+        <h2>{% translate "Затронутые брони" %}</h2>
         {% for booking, slot, promises, options in hits %}
           <article class="owner-form">
             <h3><a href="{% url 'owner_booking_promises' booking.reference %}">{{ booking.cottage.name }}</a></h3>
-            <p>{% for promise in promises %}{{ promise.title }}{% if not forloop.last %}, {% endif %}{% empty %}{{ slot.resource.name }}{% endfor %}
-              · {{ slot.start_at|date:"j E H:i" }}–{{ slot.end_at|date:"H:i" }} · RESOURCE_UNAVAILABLE</p>
+            <p>{% for promise in promises %}{% translate promise.title %}{% if not forloop.last %}, {% endif %}{% empty %}{{ slot.resource.name }}{% endfor %}
+              · {{ slot.start_at|date:_("j E H:i") }}–{{ slot.end_at|date:"H:i" }} · RESOURCE_UNAVAILABLE</p>
             {% if options %}
-              <p>Свободные варианты для согласования</p>
-              <ul>{% for option in options %}<li>{{ option.resource.name }} · {{ option.start_at|date:"j E H:i" }}–{{ option.end_at|date:"H:i" }}</li>{% endfor %}</ul>
+              <p>{% translate "Свободные варианты для согласования" %}</p>
+              <ul>{% for option in options %}<li>{{ option.resource.name }} · {{ option.start_at|date:_("j E H:i") }}–{{ option.end_at|date:"H:i" }}</li>{% endfor %}</ul>
             {% else %}
-              <p>Свободной замены не найдено. Свяжитесь с гостем.</p>
+              <p>{% translate "Свободной замены не найдено. Свяжитесь с гостем." %}</p>
             {% endif %}
           </article>
         {% empty %}
-          <p class="intro">В ближайшие семь дней активных броней на эту баню нет.</p>
+          <p class="intro">{% translate "В ближайшие семь дней активных броней на эту баню нет." %}</p>
         {% endfor %}
       </section>
     {% endif %}

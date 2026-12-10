@@ -1,23 +1,24 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n %}
 
-{% block title %}Брони · Bosogo{% endblock %}
+{% block title %}{% translate "Брони" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
   <div class="owner-page-heading">
-    <h1>Брони</h1>
+    <h1>{% translate "Брони" %}</h1>
     {% if has_cottages %}
-      <a class="button" href="{% url 'owner_add_booking' %}">Добавить бронь</a>
+      <a class="button" href="{% url 'owner_add_booking' %}">{% translate "Добавить бронь" %}</a>
     {% elif can_add_cottage %}
-      <a class="button" href="{% url 'owner_add_cottage' %}">Добавить объект</a>
+      <a class="button" href="{% url 'owner_add_cottage' %}">{% translate "Добавить объект" %}</a>
     {% endif %}
   </div>
   {% if has_cottages %}
     <div class="booking-toolbar">
-      <nav class="owner-tabs" aria-label="Фильтр броней">
-        <a href="{% url 'owner_home' %}"{% if not pending_cleaning %} aria-current="page"{% endif %}>Все брони</a>
-        <a href="?cleaning=pending"{% if pending_cleaning %} aria-current="page"{% endif %}>Ожидают уборки</a>
+      <nav class="owner-tabs" aria-label="{% translate "Фильтр броней" %}">
+        <a href="{% url 'owner_home' %}"{% if not pending_cleaning %} aria-current="page"{% endif %}>{% translate "Все брони" %}</a>
+        <a href="?cleaning=pending"{% if pending_cleaning %} aria-current="page"{% endif %}>{% translate "Ожидают уборки" %}</a>
       </nav>
-      <p class="booking-count">Записей: {{ page.paginator.count }}</p>
+      <p class="booking-count">{% blocktranslate with count=page.paginator.count %}Записей: {{ count }}{% endblocktranslate %}</p>
     </div>
   {% endif %}
   {% if page.object_list %}
@@ -26,12 +27,12 @@
         <li>
           <a class="booking-row" href="{% url 'owner_booking' booking.reference %}">
             <span><strong>{{ booking.guest_name }}</strong><small>{{ booking.cottage.name }}</small></span>
-            <span class="booking-dates">{{ booking.check_in|date:"j E" }} – {{ booking.check_out|date:"j E" }}</span>
+            <span class="booking-dates">{{ booking.check_in|date:_("j E") }} – {{ booking.check_out|date:_("j E") }}</span>
             <span class="booking-status" data-status="{% if booking.hold_expired %}expired{% elif booking.cleaning_task.done_at %}cleaned{% elif booking.cleaning_task.started_at %}cleaning{% elif booking.cleaning_task %}to-clean{% else %}{{ booking.status }}{% endif %}">
-              {% if booking.hold_expired %}Резерв истёк
-              {% elif booking.cleaning_task.done_at %}Уборка завершена
-              {% elif booking.cleaning_task.started_at %}Уборка в работе
-              {% elif booking.cleaning_task %}Ожидает уборки
+              {% if booking.hold_expired %}{% translate "Резерв истёк" %}
+              {% elif booking.cleaning_task.done_at %}{% translate "Уборка завершена" %}
+              {% elif booking.cleaning_task.started_at %}{% translate "Уборка в работе" %}
+              {% elif booking.cleaning_task %}{% translate "Ожидает уборки" %}
               {% else %}{{ booking.get_status_display }}{% endif %}
             </span>
           </a>
@@ -39,22 +40,22 @@
       {% endfor %}
     </ul>
     {% if page.paginator.num_pages > 1 %}
-      <nav class="page-nav" aria-label="Страницы броней">
-        {% if page.has_previous %}<a class="nav-link" href="?{% if pending_cleaning %}cleaning=pending&amp;{% endif %}page={{ page.previous_page_number }}">Назад</a>{% endif %}
-        <span>{{ page.number }} из {{ page.paginator.num_pages }}</span>
-        {% if page.has_next %}<a class="nav-link" href="?{% if pending_cleaning %}cleaning=pending&amp;{% endif %}page={{ page.next_page_number }}">Дальше</a>{% endif %}
+      <nav class="page-nav" aria-label="{% translate "Страницы броней" %}">
+        {% if page.has_previous %}<a class="nav-link" href="?{% if pending_cleaning %}cleaning=pending&amp;{% endif %}page={{ page.previous_page_number }}">{% translate "Назад" %}</a>{% endif %}
+        <span>{% blocktranslate with number=page.number num_pages=page.paginator.num_pages %}{{ number }} из {{ num_pages }}{% endblocktranslate %}</span>
+        {% if page.has_next %}<a class="nav-link" href="?{% if pending_cleaning %}cleaning=pending&amp;{% endif %}page={{ page.next_page_number }}">{% translate "Дальше" %}</a>{% endif %}
       </nav>
     {% endif %}
   {% elif not has_cottages %}
     {% if can_add_cottage %}
-      <p class="owner-empty">Добавьте первый объект. Затем вы сможете внести брони и открыть витрину для гостей.</p>
+      <p class="owner-empty">{% translate "Добавьте первый объект. Затем вы сможете внести брони и открыть витрину для гостей." %}</p>
     {% else %}
-      <p class="owner-empty">Попросите владельца добавить объект, чтобы вы могли внести бронь.</p>
+      <p class="owner-empty">{% translate "Попросите владельца добавить объект, чтобы вы могли внести бронь." %}</p>
     {% endif %}
   {% elif pending_cleaning %}
-    <p class="owner-empty">Нет задач, ожидающих уборки.</p>
+    <p class="owner-empty">{% translate "Нет задач, ожидающих уборки." %}</p>
   {% else %}
-    <p class="owner-empty">Новые заявки появятся здесь после резервирования на витрине.</p>
+    <p class="owner-empty">{% translate "Новые заявки появятся здесь после резервирования на витрине." %}</p>
   {% endif %}
 </main>
 {% endblock %}

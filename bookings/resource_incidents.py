@@ -4,6 +4,7 @@ from uuid import NAMESPACE_URL, uuid5
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
+from django.utils.translation import gettext_lazy
 
 from .booking_terms import record_baseline, record_terms
 from .models import (
@@ -69,12 +70,12 @@ def apply_outage_replacement(user_id, incident_id, original_id, *, resource_id, 
         ).order_by("pk")
     }
     if original.resource_id not in resources or resource_id not in resources or original.resource_id == resource_id:
-        raise BookingRejected("Выберите другой ресурс этой организации.")
+        raise BookingRejected(gettext_lazy("Выберите другой ресурс этой организации."))
     original = booking.resource_reservations.select_for_update().get(pk=original_id)
     incident = owner_incidents(user_id).get(pk=incident_id, resource_id=original.resource_id)
     consent_note = consent_note.strip()
     if not 1 <= len(consent_note) <= 300:
-        raise BookingRejected("Запишите, когда и как гость согласился на замену.")
+        raise BookingRejected(gettext_lazy("Запишите, когда и как гость согласился на замену."))
     previous = IncidentRecovery.objects.filter(original=original).select_related("replacement").first()
     if previous:
         if (previous.incident_id, previous.replacement.resource_id, previous.replacement.start_at,
@@ -82,31 +83,31 @@ def apply_outage_replacement(user_id, incident_id, original_id, *, resource_id, 
             incident.pk, resource_id, start, end, consent_note,
         ):
             return previous
-        raise BookingRejected("Этот слот уже заменён. Откройте историю инцидента.")
+        raise BookingRejected(gettext_lazy("Этот слот уже заменён. Откройте историю инцидента."))
     now = timezone.now()
     failed = resources[original.resource_id]
     target = resources[resource_id]
     if (booking.status != Booking.Status.CONFIRMED or original.status != ResourceReservation.Status.CONFIRMED
             or original.end_at <= now or not active_impacts(incident.impacts.filter(reservation=original)).exists()):
-        raise BookingRejected("Этот слот больше недоступен для восстановления.")
+        raise BookingRejected(gettext_lazy("Этот слот больше недоступен для восстановления."))
     if (failed.kind not in RECOVERABLE_SERVICES or target.kind != failed.kind or not target.is_active
             or timezone.is_naive(start) or timezone.is_naive(end)
             or start < max(now, local_time(booking.check_in, 14)) or end > local_time(booking.check_out, 12)
             or end <= start or end - start != original.end_at - original.start_at):
-        raise BookingRejected("Вариант замены больше не подходит. Обновите список.")
+        raise BookingRejected(gettext_lazy("Вариант замены больше не подходит. Обновите список."))
     if (booking.guest_count is not None and target.guest_capacity is not None
             and booking.guest_count > target.guest_capacity):
-        raise BookingRejected("У заменяющего ресурса недостаточная вместимость.")
+        raise BookingRejected(gettext_lazy("У заменяющего ресурса недостаточная вместимость."))
     if (not within_weekly_hours(target.weekly_hours, start, end)
             or resource_outages(target.pk, start, end).exists()
             or overlap(Slot(target, start, end), now)):
-        raise BookingRejected("Выбранный слот больше недоступен. Обновите список.")
+        raise BookingRejected(gettext_lazy("Выбранный слот больше недоступен. Обновите список."))
 
     promise = booking.promises.select_for_update(no_key=True).get(
         kind=RECOVERABLE_SERVICES[failed.kind], resources=failed,
     )
     if promise.state in (Promise.State.FULFILLED, Promise.State.WAIVED):
-        raise BookingRejected("Услуга уже закрыта. Изменение слота недоступно.")
+        raise BookingRejected(gettext_lazy("Услуга уже закрыта. Изменение слота недоступно."))
     record_baseline(booking)
     replacement = booking.resource_reservations.create(
         resource=target, actor_id=user_id, start_at=start, end_at=end,
@@ -175,15 +176,15 @@ def report_outage(resources, resource_id, *, actor_id, request_key, description,
 def record_outage(resource, *, actor_id, request_key, description, expected_end):
     description = description.strip()
     if not 1 <= len(description) <= 500:
-        raise BookingRejected("Добавьте описание сбоя до 500 символов.")
+        raise BookingRejected(gettext_lazy("Добавьте описание сбоя до 500 символов."))
     previous = resource.outages.filter(request_key=request_key).first()
     if previous:
         if (previous.description, previous.expected_end) != (description, expected_end):
-            raise BookingRejected("Эта форма уже отправлена. Откройте новую форму инцидента.")
+            raise BookingRejected(gettext_lazy("Эта форма уже отправлена. Откройте новую форму инцидента."))
         return previous
     now = timezone.now()
     if expected_end and expected_end <= now:
-        raise BookingRejected("Укажите будущее время восстановления или оставьте поле пустым.")
+        raise BookingRejected(gettext_lazy("Укажите будущее время восстановления или оставьте поле пустым."))
     incident = resource.outages.create(
         request_key=request_key, description=description, reported_by_id=actor_id, reported_at=now,
         expected_end=expected_end,

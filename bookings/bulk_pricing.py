@@ -7,6 +7,8 @@ from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
+from django.utils.text import format_lazy
+from django.utils.translation import gettext_lazy as _
 
 from .dashboard import owned_cottages, owner_memberships
 from .forms import CottageSettingsForm
@@ -26,8 +28,8 @@ class CottageChoices(forms.ModelMultipleChoiceField):
 
 class BulkPricingForm(forms.ModelForm):
     cottages = CottageChoices(
-        queryset=Cottage.objects.none(), label="Домики", widget=forms.CheckboxSelectMultiple,
-        help_text=f"Выберите от 2 до {MAX_COTTAGES} домиков.",
+        queryset=Cottage.objects.none(), label=_("Домики"), widget=forms.CheckboxSelectMultiple,
+        help_text=format_lazy(_("Выберите от 2 до {limit} домиков."), limit=MAX_COTTAGES),
     )
 
     class Meta:
@@ -44,13 +46,13 @@ class BulkPricingForm(forms.ModelForm):
     def clean_cottages(self):
         selected = list(self.cleaned_data["cottages"])
         if not 2 <= len(selected) <= MAX_COTTAGES:
-            raise forms.ValidationError(f"Выберите от 2 до {MAX_COTTAGES} домиков.")
+            raise forms.ValidationError(_("Выберите от 2 до {limit} домиков.").format(limit=MAX_COTTAGES))
         return selected
 
     def clean(self):
         values = super().clean()
         if not self.errors and all(values.get(field) is None for field in PRICE_FIELDS):
-            raise forms.ValidationError("Укажите хотя бы один тариф.")
+            raise forms.ValidationError(_("Укажите хотя бы один тариф."))
         return values
 
 
@@ -130,17 +132,17 @@ def bulk_pricing(request):
                     raise signing.BadSignature
                 changed = apply_rates(request.user, preview["snapshots"], preview["prices"])
             except signing.BadSignature:
-                issue = "Предпросмотр недоступен. Выберите домики и проверьте тарифы ещё раз."
+                issue = _("Предпросмотр недоступен. Выберите домики и проверьте тарифы ещё раз.")
                 status = 409
             except StaleRates:
                 form = BulkPricingForm(
                     cottages=cottages, label_suffix="",
                     initial={"cottages": list(preview["snapshots"]), **dict(zip(PRICE_FIELDS, preview["prices"]))},
                 )
-                issue = "Тарифы изменились после предпросмотра. Проверьте текущие цены и подтвердите ещё раз."
+                issue = _("Тарифы изменились после предпросмотра. Проверьте текущие цены и подтвердите ещё раз.")
                 status = 409
             else:
-                messages.success(request, "Тарифы обновлены." if changed else "Тарифы уже актуальны.")
+                messages.success(request, _("Тарифы обновлены.") if changed else _("Тарифы уже актуальны."))
                 return redirect("owner_setup")
         else:
             raise Http404

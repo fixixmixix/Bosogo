@@ -1,7 +1,7 @@
 from django import forms
 from django.core.validators import RegexValidator
 from django.utils import timezone
-from django.utils.translation import gettext, gettext_lazy as _
+from django.utils.translation import gettext_lazy as _
 
 from .models import Booking, BookingDepositMovement, BookingPayment, Cottage, CottageBlock, Membership, Organization, Resource
 from .promises import Slot
@@ -56,7 +56,7 @@ class ServiceResourceField(forms.ModelChoiceField):
         from .templatetags.guest_text import DEMO_SAUNA
 
         # The kind already says "sauna", so the demo's "Демо-баня S1" is shown as "Баня · S1".
-        return f"{gettext(resource.get_kind_display())} · {resource.name.removeprefix(DEMO_SAUNA)}"
+        return f"{resource.get_kind_display()} · {resource.name.removeprefix(DEMO_SAUNA)}"
 
 
 class ResourceBookingForm(BookingForm):
@@ -121,9 +121,9 @@ class StorefrontBookingForm(ResourceBookingForm):
 
 
 class ManualBookingForm(ResourceBookingForm):
-    cottage = forms.ModelChoiceField(queryset=Cottage.objects.none(), label="Домик")
+    cottage = forms.ModelChoiceField(queryset=Cottage.objects.none(), label=_("Домик"))
     source = forms.ChoiceField(
-        label="Источник",
+        label=_("Источник"),
         choices=(
             (Booking.Source.PHONE, Booking.Source.PHONE.label),
             (Booking.Source.WHATSAPP, Booking.Source.WHATSAPP.label),
@@ -133,10 +133,10 @@ class ManualBookingForm(ResourceBookingForm):
         ),
     )
     prepayment_amount = forms.IntegerField(
-        label="Полученная предоплата, сом", min_value=1, max_value=2**63 - 1, required=False,
+        label=_("Полученная предоплата, сом"), min_value=1, max_value=2**63 - 1, required=False,
     )
     cleaning_start = forms.DateTimeField(
-        label="Плановое начало уборки", required=False,
+        label=_("Плановое начало уборки"), required=False,
         widget=forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}),
     )
     field_order = ["cottage", "source", "check_in", "check_out", "guest_name", "guest_phone", "prepayment_amount"]
@@ -156,13 +156,13 @@ class ResourceSettingsForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["name"].label = "Название"
-        self.fields["guest_capacity"].label = "Вместимость гостей"
-        self.fields["is_active"].label = "Доступен"
-        self.fields["cleaning_minutes"].label = "Уборка, минут"
-        self.fields["inspection_minutes"].label = "Проверка, минут"
+        self.fields["name"].label = _("Название")
+        self.fields["guest_capacity"].label = _("Вместимость гостей")
+        self.fields["is_active"].label = _("Доступен")
+        self.fields["cleaning_minutes"].label = _("Уборка, минут")
+        self.fields["inspection_minutes"].label = _("Проверка, минут")
         if self.instance.kind == Resource.Kind.STAFF:
-            self.fields["staff_member"].label = "Смотритель"
+            self.fields["staff_member"].label = _("Смотритель")
             self.fields["staff_member"].queryset = Membership.objects.filter(
                 organization_id=self.instance.organization_id, role=Membership.Role.CLEANER, user__is_active=True,
             ).select_related("user").order_by("user__username", "pk")
@@ -180,8 +180,8 @@ class DateChangeForm(forms.Form):
 
 class CottageSettingsForm(forms.ModelForm):
     requested_prepayment_amount = forms.IntegerField(
-        label="Сумма предоплаты, сом", required=False, min_value=1, max_value=2**63 - 1,
-        help_text="Для новых резервов. Если проживание стоит меньше, предоплата равна стоимости. Оставьте поле пустым, чтобы согласовывать сумму с гостем.",
+        label=_("Сумма предоплаты, сом"), required=False, min_value=1, max_value=2**63 - 1,
+        help_text=_("Для новых резервов. Если проживание стоит меньше, предоплата равна стоимости. Оставьте поле пустым, чтобы согласовывать сумму с гостем."),
     )
     class Meta:
         model = Cottage
@@ -189,14 +189,14 @@ class CottageSettingsForm(forms.ModelForm):
             "weekday_price", "weekend_price", "is_published", "requested_prepayment_amount", "prepayment_instructions",
         ]
         labels = {
-            "weekday_price": "Воскресенье–четверг, сом за ночь",
-            "weekend_price": "Пятница и суббота, сом за ночь",
-            "is_published": "Открыть витрину для новых заявок",
-            "prepayment_instructions": "Инструкция по предоплате для гостя",
+            "weekday_price": _("Воскресенье–четверг, сом за ночь"),
+            "weekend_price": _("Пятница и суббота, сом за ночь"),
+            "is_published": _("Открыть витрину для новых заявок"),
+            "prepayment_instructions": _("Инструкция по предоплате для гостя"),
         }
         widgets = {"prepayment_instructions": forms.Textarea(attrs={"rows": 4})}
         help_texts = {
-            "prepayment_instructions": (
+            "prepayment_instructions": _(
                 "Укажите способ перевода или контакты для связи. "
                 "Текст показывается гостю по ссылке активного резерва. Изменения действуют на новые заявки."
             ),
@@ -220,7 +220,7 @@ class CottageCleanerChoice(forms.ModelChoiceField):
 
 class CottageCleanerForm(forms.Form):
     cleaner = CottageCleanerChoice(
-        queryset=Membership.objects.none(), required=False, label="Смотритель", empty_label="Без смотрителя",
+        queryset=Membership.objects.none(), required=False, label=_("Смотритель"), empty_label=_("Без смотрителя"),
     )
 
     def __init__(self, *args, cottage, **kwargs):
@@ -235,26 +235,26 @@ class CottageWeatherForm(forms.ModelForm):
     class Meta:
         model = Cottage
         fields = ["weather_latitude", "weather_longitude"]
-        labels = {"weather_latitude": "Широта", "weather_longitude": "Долгота"}
+        labels = {"weather_latitude": _("Широта"), "weather_longitude": _("Долгота")}
 
     def clean(self):
         data = super().clean()
         if not self.errors and (data["weather_latitude"] is None) != (data["weather_longitude"] is None):
-            raise forms.ValidationError("Укажите обе координаты или очистите оба поля.")
+            raise forms.ValidationError(_("Укажите обе координаты или очистите оба поля."))
         return data
 
 
 class CottageCreateForm(CottageSettingsForm):
-    organization = forms.ModelChoiceField(queryset=Organization.objects.none(), label="Организация")
+    organization = forms.ModelChoiceField(queryset=Organization.objects.none(), label=_("Организация"))
     request_key = forms.UUIDField(widget=forms.HiddenInput())
 
     class Meta(CottageSettingsForm.Meta):
         fields = ["organization", "name", "location", "description", "weekday_price", "weekend_price"]
         labels = {
             **CottageSettingsForm.Meta.labels,
-            "name": "Название объекта",
-            "location": "Местоположение",
-            "description": "Описание для гостей",
+            "name": _("Название объекта"),
+            "location": _("Местоположение"),
+            "description": _("Описание для гостей"),
         }
         widgets = {"description": forms.Textarea(attrs={"rows": 4})}
 
@@ -264,29 +264,29 @@ class CottageCreateForm(CottageSettingsForm):
 
 
 class CottageBlockForm(DateChangeForm):
-    cottage = forms.ModelChoiceField(queryset=Cottage.objects.none(), label="Домик")
-    reason = forms.ChoiceField(choices=CottageBlock.Reason.choices, label="Причина")
+    cottage = forms.ModelChoiceField(queryset=Cottage.objects.none(), label=_("Домик"))
+    reason = forms.ChoiceField(choices=CottageBlock.Reason.choices, label=_("Причина"))
     field_order = ["cottage", "check_in", "check_out", "reason"]
 
     def __init__(self, *args, cottages, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["cottage"].queryset = cottages.order_by("name", "pk")
-        self.fields["check_in"].label = "Закрыть с"
-        self.fields["check_out"].label = "Открыть с"
+        self.fields["check_in"].label = _("Закрыть с")
+        self.fields["check_out"].label = _("Открыть с")
 
 
 class LateTransferForm(forms.Form):
-    amount = forms.IntegerField(label="Сумма перевода, сом", min_value=1, max_value=2**63 - 1)
-    reason = forms.CharField(label="Причина позднего зачисления", max_length=250)
+    amount = forms.IntegerField(label=_("Сумма перевода, сом"), min_value=1, max_value=2**63 - 1)
+    reason = forms.CharField(label=_("Причина позднего зачисления"), max_length=250)
 
 
 class ReportPeriodForm(forms.Form):
     date_from = forms.DateField(
-        label="С даты", required=False, input_formats=["%Y-%m-%d"],
+        label=_("С даты"), required=False, input_formats=["%Y-%m-%d"],
         widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
     )
     date_to = forms.DateField(
-        label="По дату включительно", required=False, input_formats=["%Y-%m-%d"],
+        label=_("По дату включительно"), required=False, input_formats=["%Y-%m-%d"],
         widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
     )
 
@@ -296,33 +296,33 @@ class ReportPeriodForm(forms.Form):
             return data
         start, end = data["date_from"], data["date_to"]
         if (start is None) != (end is None):
-            raise forms.ValidationError("Укажите обе даты периода.")
+            raise forms.ValidationError(_("Укажите обе даты периода."))
         if start and (start > end or end > timezone.localdate()):
-            raise forms.ValidationError("Проверьте порядок дат. Конец периода — сегодня или раньше.")
+            raise forms.ValidationError(_("Проверьте порядок дат. Конец периода — сегодня или раньше."))
         return data
 
 
 class DepositMovementForm(forms.Form):
-    kind = forms.ChoiceField(label="Операция", choices=BookingDepositMovement.Kind.choices)
-    amount = forms.IntegerField(label="Сумма, сом", min_value=1, max_value=2**63 - 1)
+    kind = forms.ChoiceField(label=_("Операция"), choices=BookingDepositMovement.Kind.choices)
+    amount = forms.IntegerField(label=_("Сумма, сом"), min_value=1, max_value=2**63 - 1)
     note = forms.CharField(
-        label="Комментарий", required=False, max_length=250,
-        help_text="Для удержания укажите причину.",
+        label=_("Комментарий"), required=False, max_length=250,
+        help_text=_("Для удержания укажите причину."),
     )
     request_key = forms.UUIDField(widget=forms.HiddenInput())
 
     def clean(self):
         data = super().clean()
         if data.get("kind") == BookingDepositMovement.Kind.RETAINED and not data.get("note"):
-            self.add_error("note", "Укажите причину удержания.")
+            self.add_error("note", _("Укажите причину удержания."))
         return data
 
 
 class BookingPaymentForm(forms.Form):
-    amount = forms.IntegerField(label="Сумма, сом", min_value=1, max_value=2**63 - 1)
-    method = forms.ChoiceField(label="Способ оплаты", choices=BookingPayment.Method.choices)
+    amount = forms.IntegerField(label=_("Сумма, сом"), min_value=1, max_value=2**63 - 1)
+    method = forms.ChoiceField(label=_("Способ оплаты"), choices=BookingPayment.Method.choices)
     request_key = forms.UUIDField(widget=forms.HiddenInput())
 
 
 class BookingRefundForm(BookingPaymentForm):
-    note = forms.CharField(label="Причина возврата", max_length=250)
+    note = forms.CharField(label=_("Причина возврата"), max_length=250)

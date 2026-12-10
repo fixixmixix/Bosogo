@@ -1,13 +1,14 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n %}
 
-{% block title %}Настройка объектов · Bosogo{% endblock %}
+{% block title %}{% translate "Настройка объектов" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
   <div class="owner-page-heading">
-    <h1>Настройка объектов</h1>
+    <h1>{% translate "Настройка объектов" %}</h1>
     <div class="header-actions">
-      {% if rows.1 %}<a class="nav-link" href="{% url 'owner_bulk_pricing' %}">Изменить тарифы</a>{% endif %}
-      <a class="button" href="{% url 'owner_add_cottage' %}">Добавить объект</a>
+      {% if rows.1 %}<a class="nav-link" href="{% url 'owner_bulk_pricing' %}">{% translate "Изменить тарифы" %}</a>{% endif %}
+      <a class="button" href="{% url 'owner_add_cottage' %}">{% translate "Добавить объект" %}</a>
     </div>
   </div>
   {% for message in messages %}
@@ -19,27 +20,27 @@
         <li class="setup-card">
           <div class="setup-head">
             <span><strong>{{ cottage.name }}</strong><small>{{ cottage.organization.name }}</small></span>
-            <span class="booking-status" data-status="{% if cottage.is_published %}confirmed{% else %}closed{% endif %}">{% if cottage.is_published %}Витрина открыта{% else %}Витрина закрыта{% endif %}</span>
+            <span class="booking-status" data-status="{% if cottage.is_published %}confirmed{% else %}closed{% endif %}">{% if cottage.is_published %}{% translate "Витрина открыта" %}{% else %}{% translate "Витрина закрыта" %}{% endif %}</span>
           </div>
           {% if cottage.first_storefront_booking %}
-            <p class="setup-note"><a href="{% url 'owner_booking' cottage.first_storefront_booking %}">Первое подтверждение с витрины</a></p>
+            <p class="setup-note"><a href="{% url 'owner_booking' cottage.first_storefront_booking %}">{% translate "Первое подтверждение с витрины" %}</a></p>
           {% elif cottage.is_published %}
-            <p class="setup-note">Первая заявка ещё не подтверждена.</p>
+            <p class="setup-note">{% translate "Первая заявка ещё не подтверждена." %}</p>
           {% endif %}
           <div class="setup-actions">
-            <a class="nav-link" href="{% url 'owner_cottage_settings' cottage.pk %}">Тариф и публикация</a>
-            <a class="nav-link" href="{% url 'owner_cottage_cleaner_settings' cottage.pk %}">Назначить смотрителя</a>
-            <a class="nav-link" href="{% url 'owner_cottage_weather' cottage.pk %}">Прогноз погоды</a>
-            <a class="nav-link" href="{% url 'owner_add_booking' %}?cottage={{ cottage.pk }}">Внести бронь</a>
-            <a class="nav-link" href="{% url 'owner_calendar_blocks' %}?cottage={{ cottage.pk }}">Закрыть даты</a>
+            <a class="nav-link" href="{% url 'owner_cottage_settings' cottage.pk %}">{% translate "Тариф и публикация" %}</a>
+            <a class="nav-link" href="{% url 'owner_cottage_cleaner_settings' cottage.pk %}">{% translate "Назначить смотрителя" %}</a>
+            <a class="nav-link" href="{% url 'owner_cottage_weather' cottage.pk %}">{% translate "Прогноз погоды" %}</a>
+            <a class="nav-link" href="{% url 'owner_add_booking' %}?cottage={{ cottage.pk }}">{% translate "Внести бронь" %}</a>
+            <a class="nav-link" href="{% url 'owner_calendar_blocks' %}?cottage={{ cottage.pk }}">{% translate "Закрыть даты" %}</a>
             {% if storefront_url %}
-              <a class="nav-link" href="{{ storefront_url }}">Открыть витрину</a>
+              <a class="nav-link" href="{{ storefront_url }}">{% translate "Открыть витрину" %}</a>
             {% endif %}
           </div>
           {% if storefront_url %}
             <details class="storefront-links">
-              <summary>Поделиться витриной</summary>
-              {% include "bookings/storefront_copy_link.html" with input_id=cottage.pk label="Основная ссылка" url=storefront_url only %}
+              <summary>{% translate "Поделиться витриной" %}</summary>
+              {% include "bookings/storefront_copy_link.html" with input_id=cottage.pk label=_("Основная ссылка") url=storefront_url only %}
               {% for source in tagged_sources %}
                 {% with channel_query="?utm_source="|add:source.value %}
                   {% include "bookings/storefront_copy_link.html" with input_id=cottage.pk label=source.label url=storefront_url|add:channel_query channel=source.value only %}
@@ -51,30 +52,30 @@
       {% endfor %}
     </ul>
   {% else %}
-    <p class="intro">Добавьте первый объект. После сохранения внесите занятые даты и откройте витрину.</p>
+    <p class="intro">{% translate "Добавьте первый объект. После сохранения внесите занятые даты и откройте витрину." %}</p>
   {% endif %}
 
   <section class="booking-panel owner-form">
-    <h2>Первая бронь</h2>
+    <h2>{% translate "Первая бронь" %}</h2>
     <ol>
-      <li>Внесите действующие заезды через <a href="{% url 'owner_add_booking' %}">«Добавить бронь»</a>, а ремонт и личные даты — через <a href="{% url 'owner_calendar_blocks' %}">«Закрытые даты»</a>. Сверьте календарь.</li>
-      <li>Откройте витрину в «Тарифе и публикации». Скопируйте адрес или ссылку нужного канала в разделе «Поделиться витриной».</li>
-      <li>Создайте пробную заявку с вымышленными контактами. Найдите её в <a href="{% url 'owner_home' %}">«Бронях»</a>, проверьте сумму и отмените пробную заявку, чтобы освободить даты.</li>
-      <li>Для первой реальной заявки согласуйте оплату с гостем и подтвердите предоплату в кабинете после получения денег.</li>
+      <li>{% translate "Внесите действующие заезды через" %} <a href="{% url 'owner_add_booking' %}">{% translate "«Добавить бронь»" %}</a>{% translate ", а ремонт и личные даты — через" %} <a href="{% url 'owner_calendar_blocks' %}">{% translate "«Закрытые даты»" %}</a>{% translate ". Сверьте календарь." %}</li>
+      <li>{% translate "Откройте витрину в «Тарифе и публикации». Скопируйте адрес или ссылку нужного канала в разделе «Поделиться витриной»." %}</li>
+      <li>{% translate "Создайте пробную заявку с вымышленными контактами. Найдите её в" %} <a href="{% url 'owner_home' %}">{% translate "«Бронях»" %}</a>{% translate ", проверьте сумму и отмените пробную заявку, чтобы освободить даты." %}</li>
+      <li>{% translate "Для первой реальной заявки согласуйте оплату с гостем и подтвердите предоплату в кабинете после получения денег." %}</li>
     </ol>
   </section>
   <section class="booking-panel owner-form">
-    <h2>Возврат к ручному учёту</h2>
-    <p>Закройте витрину в «Тарифе и публикации». Перенесите активные резервы, подтверждённые заезды и полученные суммы в свой календарь и журнал. Сообщите гостям, где подтверждать заявки и связываться с вами.</p>
+    <h2>{% translate "Возврат к ручному учёту" %}</h2>
+    <p>{% translate "Закройте витрину в «Тарифе и публикации». Перенесите активные резервы, подтверждённые заезды и полученные суммы в свой календарь и журнал. Сообщите гостям, где подтверждать заявки и связываться с вами." %}</p>
   </section>
   <section class="booking-panel owner-form">
-    <h2>Поддержка</h2>
+    <h2>{% translate "Поддержка" %}</h2>
     {% if support_email %}
-      <a class="nav-link" href="mailto:{{ support_email }}">Написать в поддержку</a>
+      <a class="nav-link" href="mailto:{{ support_email }}">{% translate "Написать в поддержку" %}</a>
     {% else %}
-      <p>Напишите в чат, в котором команда Bosogo подключила ваш объект.</p>
+      <p>{% translate "Напишите в чат, в котором команда Bosogo подключила ваш объект." %}</p>
     {% endif %}
-    <p class="hint">Укажите название объекта и шаг, на котором возникла проблема.</p>
+    <p class="hint">{% translate "Укажите название объекта и шаг, на котором возникла проблема." %}</p>
   </section>
 </main>
 {% endblock %}

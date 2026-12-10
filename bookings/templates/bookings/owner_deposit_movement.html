@@ -1,16 +1,17 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n guest_text %}
 
-{% block title %}Операция по залогу · Bosogo{% endblock %}
+{% block title %}{% translate "Операция по залогу" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap receipt">
-  <a class="nav-link" href="{% url 'owner_booking' booking.reference %}">← К карточке брони</a>
+  <a class="nav-link" href="{% url 'owner_booking' booking.reference %}">{% translate "← К карточке брони" %}</a>
   <section class="booking-panel">
-    <h1>Операция по залогу</h1>
-    <p class="intro">{{ booking.cottage.name }} · Остаток залога {{ deposit_balance }} сом</p>
+    <h1>{% translate "Операция по залогу" %}</h1>
+    <p class="intro">{% blocktranslate with name=booking.cottage.name deposit_balance=deposit_balance|money %}{{ name }} · Остаток залога {{ deposit_balance }} сом{% endblocktranslate %}</p>
     {% if form.non_field_errors or form.request_key.errors %}
       <div class="form-notice" role="alert">
         {{ form.non_field_errors }}
-        {% if form.request_key.errors %}<p>Обновите страницу перед сохранением.</p>{% endif %}
+        {% if form.request_key.errors %}<p>{% translate "Обновите страницу перед сохранением." %}</p>{% endif %}
       </div>
     {% endif %}
     {% if eligible %}
@@ -20,10 +21,10 @@
         {% for field in form.visible_fields %}
           <div class="field">{{ field.label_tag }}{{ field }}{{ field.help_text }}{{ field.errors }}</div>
         {% endfor %}
-        <button class="button" type="submit">Сохранить операцию</button>
+        <button class="button" type="submit">{% translate "Сохранить операцию" %}</button>
       </form>
     {% else %}
-      <p class="intro">Принять залог можно по подтверждённой брони. Возврат и удержание доступны при положительном остатке.</p>
+      <p class="intro">{% translate "Принять залог можно по подтверждённой брони. Возврат и удержание доступны при положительном остатке." %}</p>
     {% endif %}
   </section>
 </main>

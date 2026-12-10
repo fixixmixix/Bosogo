@@ -10,6 +10,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
+from django.utils.translation import gettext_lazy as _
 
 from .models import Booking, Incident, Membership, Promise, RecoveryOffer, Resource, ResourceReservation
 from .passport import passport_link
@@ -23,12 +24,12 @@ from .services import BookingRejected
 
 class OutageForm(forms.Form):
     request_key = forms.UUIDField(widget=forms.HiddenInput())
-    resource = forms.ModelChoiceField(queryset=Resource.objects.none(), label="Ресурс")
-    description = forms.CharField(max_length=500, label="Что произошло", widget=forms.Textarea)
+    resource = forms.ModelChoiceField(queryset=Resource.objects.none(), label=_("Ресурс"))
+    description = forms.CharField(max_length=500, label=_("Что произошло"), widget=forms.Textarea)
     expected_end = forms.DateTimeField(
-        label="Ожидаемое восстановление по Бишкеку", required=False,
+        label=_("Ожидаемое восстановление по Бишкеку"), required=False,
         widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
-        help_text="Если срок неизвестен, ресурс будет закрыт до устранения инцидента.",
+        help_text=_("Если срок неизвестен, ресурс будет закрыт до устранения инцидента."),
     )
 
     def __init__(self, *args, resources, **kwargs):
@@ -94,9 +95,9 @@ class SlotSelectionForm(forms.Form):
 
 class RecoveryForm(SlotSelectionForm):
     consent_note = forms.CharField(
-        label="Как получено согласие гостя", max_length=300, widget=forms.Textarea(attrs={"rows": 3}),
+        label=_("Как получено согласие гостя"), max_length=300, widget=forms.Textarea(attrs={"rows": 3}),
     )
-    approved = forms.BooleanField(label="Гость согласился на указанные ресурс и время")
+    approved = forms.BooleanField(label=_("Гость согласился на указанные ресурс и время"))
 
 
 @never_cache
@@ -130,7 +131,7 @@ def recover(request, incident_id, reservation_id):
                 apply_accepted_offer(request.user.pk, incident_id, original, offer_id)
                 return redirect("owner_incident", incident_id=incident_id)
             if action == "propose" and not passport_link(request, original.booking):
-                raise BookingRejected("Для этой брони гостевой паспорт недоступен.")
+                raise BookingRejected(_("Для этой брони гостевой паспорт недоступен."))
             submitted = selection if action == "propose" else form
             if submitted.is_valid():
                 incident_key, reservation_key, resource_id, start, end = signing.loads(
@@ -147,14 +148,14 @@ def recover(request, incident_id, reservation_id):
                 )
                 return redirect("owner_incident", incident_id=incident_id)
             if action == "propose":
-                error_message = "Выберите слот, который хотите предложить гостю."
+                error_message = _("Выберите слот, который хотите предложить гостю.")
         except (signing.BadSignature, TypeError, ValueError):
-            error_message = "Откройте список вариантов заново и выберите замену."
+            error_message = _("Откройте список вариантов заново и выберите замену.")
         except (Incident.DoesNotExist, ResourceReservation.DoesNotExist, Booking.DoesNotExist,
                 Membership.DoesNotExist, RecoveryOffer.DoesNotExist) as error:
             raise Http404 from error
         except Promise.DoesNotExist:
-            error_message = "Услуга изменилась. Откройте карточку брони."
+            error_message = _("Услуга изменилась. Откройте карточку брони.")
             status = 409
         except BookingRejected as error:
             error_message = str(error)

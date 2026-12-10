@@ -1,27 +1,28 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n %}
 
-{% block title %}Замена услуги · Bosogo{% endblock %}
+{% block title %}{% translate "Замена услуги" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap receipt">
-  <a class="nav-link" href="{% url 'owner_incident' incident.pk %}">← К инциденту</a>
+  <a class="nav-link" href="{% url 'owner_incident' incident.pk %}">{% translate "← К инциденту" %}</a>
   <section class="booking-panel">
-    <h1>Замена услуги</h1>
-    <p class="intro">{{ original.booking.cottage.name }} · {{ original.resource.name }} · {{ original.start_at|date:"j E H:i" }}–{{ original.end_at|date:"H:i" }}</p>
+    <h1>{% translate "Замена услуги" %}</h1>
+    <p class="intro">{{ original.booking.cottage.name }} · {{ original.resource.name }} · {{ original.start_at|date:_("j E H:i") }}–{{ original.end_at|date:"H:i" }}</p>
     {% if error_message %}<p class="form-notice" role="alert">{{ error_message }}</p>{% endif %}
     {% if current_offer %}
-      <h2>Предложение гостю</h2>
-      <p>{{ current_offer.target.name }} · {{ current_offer.start_at|date:"j E H:i" }} – {{ current_offer.end_at|date:"j E H:i" }}</p>
-      <p class="hint">Действует до {{ current_offer.expires_at|date:"j E H:i" }} по Бишкеку.</p>
+      <h2>{% translate "Предложение гостю" %}</h2>
+      <p>{{ current_offer.target.name }} · {{ current_offer.start_at|date:_("j E H:i") }} – {{ current_offer.end_at|date:_("j E H:i") }}</p>
+      <p class="hint">{% blocktranslate with expires_at=current_offer.expires_at|date:_("j E H:i") %}Действует до {{ expires_at }} по Бишкеку.{% endblocktranslate %}</p>
       {% if current_offer.accepted_at %}
-        <p>Гость согласился {{ current_offer.accepted_at|date:"j E H:i" }}.</p>
+        <p>{% blocktranslate with accepted_at=current_offer.accepted_at|date:_("j E H:i") %}Гость согласился {{ accepted_at }}.{% endblocktranslate %}</p>
         <form method="post">
           {% csrf_token %}
           <input name="offer_id" type="hidden" value="{{ current_offer.pk }}">
-          <button class="button" type="submit" name="action" value="apply_offer">Применить подтверждённый слот</button>
+          <button class="button" type="submit" name="action" value="apply_offer">{% translate "Применить подтверждённый слот" %}</button>
         </form>
       {% elif passport_url %}
         <div class="field">
-          <label for="recovery-passport">Ссылка на паспорт для гостя</label>
+          <label for="recovery-passport">{% translate "Ссылка на паспорт для гостя" %}</label>
           <input id="recovery-passport" type="url" value="{{ passport_url }}" readonly>
         </div>
       {% endif %}
@@ -33,29 +34,29 @@
       <form class="owner-form manual-form" method="post">
         {% csrf_token %}
         <fieldset>
-          <legend>Свободные варианты · время по Бишкеку</legend>
+          <legend>{% translate "Свободные варианты · время по Бишкеку" %}</legend>
           {% for slot, token in options %}
-            <label class="field"><span><input type="radio" name="choice" value="{{ token }}" required> {{ slot.resource.name }} · {{ slot.start_at|date:"j E H:i" }}–{{ slot.end_at|date:"H:i" }}</span></label>
+            <label class="field"><span><input type="radio" name="choice" value="{{ token }}" required> {{ slot.resource.name }} · {{ slot.start_at|date:_("j E H:i") }}–{{ slot.end_at|date:"H:i" }}</span></label>
           {% endfor %}
         </fieldset>
         {% if passport_url %}
-          <button class="button" type="submit" name="action" value="propose" formnovalidate>Предложить через паспорт</button>
+          <button class="button" type="submit" name="action" value="propose" formnovalidate>{% translate "Предложить через паспорт" %}</button>
         {% endif %}
-        <p class="hint">Свяжитесь с гостем до применения. Стоимость брони и записи об оплате сохранятся.</p>
+        <p class="hint">{% translate "Свяжитесь с гостем до применения. Стоимость брони и записи об оплате сохранятся." %}</p>
         <div class="field">{{ form.consent_note.label_tag }}{{ form.consent_note }}</div>
         <label>{{ form.approved }} {{ form.approved.label }}</label>
-        <button class="button" type="submit">Применить согласованную замену</button>
+        <button class="button" type="submit">{% translate "Применить согласованную замену" %}</button>
       </form>
     {% else %}
-      <p class="intro">Для этой брони сейчас нет свободной замены.</p>
+      <p class="intro">{% translate "Для этой брони сейчас нет свободной замены." %}</p>
     {% endif %}
     {% if offer_history %}
-      <h2>Последние предложения</h2>
+      <h2>{% translate "Последние предложения" %}</h2>
       <ul>
         {% for offer in offer_history %}
-          <li>{{ offer.created_at|date:"j E H:i" }} · {{ offer.target.name }} · {{ offer.start_at|date:"j E H:i" }} – {{ offer.end_at|date:"j E H:i" }}
-            {% if offer.recovery %}· применено{% elif offer.superseded_at %}· отозвано{% endif %}
-            {% if offer.accepted_at %}· согласие {{ offer.accepted_at|date:"j E H:i" }}{% endif %}
+          <li>{{ offer.created_at|date:_("j E H:i") }} · {{ offer.target.name }} · {{ offer.start_at|date:_("j E H:i") }} – {{ offer.end_at|date:_("j E H:i") }}
+            {% if offer.recovery %}{% translate "· применено" %}{% elif offer.superseded_at %}{% translate "· отозвано" %}{% endif %}
+            {% if offer.accepted_at %}{% blocktranslate with accepted_at=offer.accepted_at|date:_("j E H:i") %}· согласие {{ accepted_at }}{% endblocktranslate %}{% endif %}
           </li>
         {% endfor %}
       </ul>

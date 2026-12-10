@@ -1,25 +1,26 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n %}
 
-{% block title %}Экспорт календаря · Bosogo{% endblock %}
+{% block title %}{% translate "Экспорт календаря" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap receipt">
-  <a class="nav-link" href="{% url 'owner_cottage_settings' cottage.pk %}">← Тариф и публикация</a>
+  <a class="nav-link" href="{% url 'owner_cottage_settings' cottage.pk %}">{% translate "← Тариф и публикация" %}</a>
   <section class="booking-panel">
-    <h1>Экспорт календаря</h1>
+    <h1>{% translate "Экспорт календаря" %}</h1>
     <p class="intro">{{ cottage.name }}</p>
     {% if url %}
-      <p>Добавьте ссылку как подписку во внешнем календаре. Каждый, у кого есть ссылка, увидит занятые даты.</p>
-      {% include "bookings/storefront_copy_link.html" with input_id=cottage.pk label="Ссылка iCal" %}
+      <p>{% translate "Добавьте ссылку как подписку во внешнем календаре. Каждый, у кого есть ссылка, увидит занятые даты." %}</p>
+      {% include "bookings/storefront_copy_link.html" with input_id=cottage.pk label=_("Ссылка iCal") %}
       <form class="owner-form" method="post">
         {% csrf_token %}
-        <button class="button" type="submit" name="action" value="rotate">Заменить ссылку</button>
-        <button class="nav-link owner-logout" type="submit" name="action" value="revoke">Отключить выгрузку</button>
+        <button class="button" type="submit" name="action" value="rotate">{% translate "Заменить ссылку" %}</button>
+        <button class="nav-link owner-logout" type="submit" name="action" value="revoke">{% translate "Отключить выгрузку" %}</button>
       </form>
     {% else %}
-      <p>Создайте приватную ссылку для выгрузки занятых дат этого объекта.</p>
+      <p>{% translate "Создайте приватную ссылку для выгрузки занятых дат этого объекта." %}</p>
       <form class="owner-form" method="post">
         {% csrf_token %}
-        <button class="button" type="submit" name="action" value="enable">Создать ссылку iCal</button>
+        <button class="button" type="submit" name="action" value="enable">{% translate "Создать ссылку iCal" %}</button>
       </form>
     {% endif %}
   </section>

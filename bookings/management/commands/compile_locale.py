@@ -2,7 +2,7 @@
 
 The Docker image and Windows machines have no msgfmt, so this script writes the
 .mo format directly. It supports the subset the catalog uses: entries separated
-by blank lines, single-line or multi-line msgid/msgstr, comments and the header.
+by blank lines, an optional msgctxt, single-line or multi-line msgid/msgstr, comments and the header.
 Run it after editing a .po file and commit both files.
 
     python manage.py compile_locale
@@ -27,7 +27,7 @@ def parse(path):
                 continue
             if line.startswith("#"):
                 fuzzy = fuzzy or (line.startswith("#,") and "fuzzy" in line)
-            elif line.startswith(("msgid ", "msgstr ")):
+            elif line.startswith(("msgctxt ", "msgid ", "msgstr ")):
                 current, _, value = line.partition(" ")
                 entry[current] = ast.literal_eval(value)
             elif line.startswith('"') and current:
@@ -35,7 +35,9 @@ def parse(path):
             else:
                 raise CommandError(f"{path}: entry {block_number}: unsupported line: {raw}")
         if "msgid" in entry and entry.get("msgstr") and not fuzzy:
-            messages[entry["msgid"]] = entry["msgstr"]
+            # gettext stores a message with a context under "context\x04message".
+            key = f"{entry['msgctxt']}\x04{entry['msgid']}" if "msgctxt" in entry else entry["msgid"]
+            messages[key] = entry["msgstr"]
     return messages
 
 

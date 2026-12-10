@@ -1,30 +1,31 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n guest_text %}
 
-{% block title %}Оплаты подписки · Bosogo{% endblock %}
+{% block title %}{% translate "Оплаты подписки" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
-  <a class="nav-link" href="{% url 'owner_subscriptions' %}">← Подписка</a>
-  <h1>Оплаты подписки</h1>
+  <a class="nav-link" href="{% url 'owner_subscriptions' %}">{% translate "← Подписка" %}</a>
+  <h1>{% translate "Оплаты подписки" %}</h1>
   <p>{{ organization.name }}</p>
   {% if page %}
     <ul class="booking-list">
       {% for payment in page %}
         <li class="member-row">
-          <strong>{{ payment.amount }} сом</strong>
+          <strong>{% blocktranslate with amount=payment.amount|money %}{{ amount }} сом{% endblocktranslate %}</strong>
           <span>{{ payment.period_start|date:"d.m.Y" }}–{{ payment.period_end|date:"d.m.Y" }}</span>
-          <span>Подтверждено {{ payment.confirmed_at|date:"d.m.Y, H:i" }}</span>
+          <span>{% blocktranslate with confirmed_at=payment.confirmed_at|date:"d.m.Y, H:i" %}Подтверждено {{ confirmed_at }}{% endblocktranslate %}</span>
         </li>
       {% endfor %}
     </ul>
     {% if page.paginator.num_pages > 1 %}
-      <nav class="page-nav" aria-label="Страницы оплат">
-        {% if page.has_previous %}<a class="nav-link" href="?page={{ page.previous_page_number }}">Назад</a>{% endif %}
-        <span>{{ page.number }} из {{ page.paginator.num_pages }}</span>
-        {% if page.has_next %}<a class="nav-link" href="?page={{ page.next_page_number }}">Дальше</a>{% endif %}
+      <nav class="page-nav" aria-label="{% translate "Страницы оплат" %}">
+        {% if page.has_previous %}<a class="nav-link" href="?page={{ page.previous_page_number }}">{% translate "Назад" %}</a>{% endif %}
+        <span>{% blocktranslate with number=page.number num_pages=page.paginator.num_pages %}{{ number }} из {{ num_pages }}{% endblocktranslate %}</span>
+        {% if page.has_next %}<a class="nav-link" href="?page={{ page.next_page_number }}">{% translate "Дальше" %}</a>{% endif %}
       </nav>
     {% endif %}
   {% else %}
-    <p>Подтверждённых оплат пока нет.</p>
+    <p>{% translate "Подтверждённых оплат пока нет." %}</p>
   {% endif %}
 </main>
 {% endblock %}

@@ -1,11 +1,12 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n guest_text %}
 
-{% block title %}Статистика · Bosogo{% endblock %}
+{% block title %}{% translate "Статистика" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
-  <a class="nav-link" href="{% url 'owner_home' %}">← Все брони</a>
-  <h1>Статистика</h1>
-  <nav class="period-presets" aria-label="Период отчёта">
+  <a class="nav-link" href="{% url 'owner_home' %}">{% translate "← Все брони" %}</a>
+  <h1>{% translate "Статистика" %}</h1>
+  <nav class="period-presets" aria-label="{% translate "Период отчёта" %}">
     {% for preset in presets %}
       <a class="nav-link" href="{% querystring date_from=preset.start|date:'Y-m-d' date_to=preset.end|date:'Y-m-d' format=None %}"{% if preset.current %} aria-current="true"{% endif %}>{{ preset.label }}</a>
     {% endfor %}
@@ -13,21 +14,21 @@
   <form class="owner-form report-form" method="get">
     {{ period_form.non_field_errors }}
     <details class="form-extra"{% if period_form.errors or period_form.non_field_errors %} open{% endif %}{% if custom_period %} open{% endif %}>
-      <summary><span>Свой период</span> <small>с даты по дату</small></summary>
+      <summary><span>{% translate "Свой период" %}</span> <small>{% translate "с даты по дату" %}</small></summary>
       <div class="form-extra-body">
         <div class="form-fields">
           {% for field in period_form %}
             <div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
           {% endfor %}
         </div>
-        <p class="hint">Оставьте даты пустыми для отчёта за последние 30 дней.</p>
+        <p class="hint">{% translate "Оставьте даты пустыми для отчёта за последние 30 дней." %}</p>
       </div>
     </details>
-    <label class="check-row"><input type="checkbox" name="demo" value="1"{% if include_demo %} checked{% endif %}> Включить демоданные</label>
+    <label class="check-row"><input type="checkbox" name="demo" value="1"{% if include_demo %} checked{% endif %}> {% translate "Включить демоданные" %}</label>
     <div class="header-actions">
-      <button class="button" type="submit">Показать отчёт</button>
+      <button class="button" type="submit">{% translate "Показать отчёт" %}</button>
       {% if period %}
-        <a class="nav-link" href="{% querystring format='csv' %}">Скачать CSV</a>
+        <a class="nav-link" href="{% querystring format='csv' %}">{% translate "Скачать CSV" %}</a>
       {% endif %}
     </div>
   </form>
@@ -38,14 +39,14 @@
     {% endfor %}
   </dl>
   <section class="booking-panel owner-form">
-    <h2>По источникам</h2>
+    <h2>{% translate "По источникам" %}</h2>
     {% if sources %}
-      <div class="calendar-scroll" tabindex="0" role="region" aria-label="События по источникам">
+      <div class="calendar-scroll" tabindex="0" role="region" aria-label="{% translate "События по источникам" %}">
         <table class="calendar-table">
           <thead><tr>
-            <th scope="col">Источник</th><th scope="col">Резервы</th>
-            <th scope="col">Подтверждения</th><th scope="col">Отмены</th>
-            <th scope="col">Подтверждённые резервы периода</th><th scope="col">Конверсия резервов</th>
+            <th scope="col">{% translate "Источник" %}</th><th scope="col">{% translate "Резервы" %}</th>
+            <th scope="col">{% translate "Подтверждения" %}</th><th scope="col">{% translate "Отмены" %}</th>
+            <th scope="col">{% translate "Подтверждённые резервы периода" %}</th><th scope="col">{% translate "Конверсия резервов" %}</th>
           </tr></thead>
           <tbody>
             {% for label, holds, confirmed, cancelled, converted, rate in sources %}
@@ -57,69 +58,69 @@
           </tbody>
         </table>
       </div>
-      <p class="hint">Конверсия учитывает резервы, созданные в выбранном периоде и подтверждённые к его концу. Колонка «Подтверждения» включает также ручные брони и подтверждения резервов из прошлых периодов.</p>
+      <p class="hint">{% translate "Конверсия учитывает резервы, созданные в выбранном периоде и подтверждённые к его концу. Колонка «Подтверждения» включает также ручные брони и подтверждения резервов из прошлых периодов." %}</p>
     {% else %}
-      <p class="intro">За выбранный период событий по источникам пока нет.</p>
+      <p class="intro">{% translate "За выбранный период событий по источникам пока нет." %}</p>
     {% endif %}
   </section>
   <section class="booking-panel owner-form">
-    <h2>Загрузка</h2>
+    <h2>{% translate "Загрузка" %}</h2>
     {% if occupancy.last_night %}
-      <p class="intro">{{ occupancy.start|date:"j E Y" }} — {{ occupancy.last_night|date:"j E Y" }}</p>
+      <p class="intro">{{ occupancy.start|date:_("j E Y") }} — {{ occupancy.last_night|date:_("j E Y") }}</p>
     {% else %}
-      <p class="intro">В выбранном периоде ещё нет прошедших ночей.</p>
+      <p class="intro">{% translate "В выбранном периоде ещё нет прошедших ночей." %}</p>
     {% endif %}
     <dl class="receipt-details">
-      <div><dt>Доступные ночи</dt><dd>{{ occupancy.available }}</dd></div>
-      <div><dt>Забронированные ночи</dt><dd>{{ occupancy.booked }}</dd></div>
-      <div><dt>Ночи закрыты владельцем</dt><dd>{{ occupancy.closed }}</dd></div>
-      <div><dt>Доля забронированных</dt><dd>{% if occupancy.rate != None %}{{ occupancy.rate }}%{% else %}—{% endif %}</dd></div>
+      <div><dt>{% translate "Доступные ночи" %}</dt><dd>{{ occupancy.available }}</dd></div>
+      <div><dt>{% translate "Забронированные ночи" %}</dt><dd>{{ occupancy.booked }}</dd></div>
+      <div><dt>{% translate "Ночи закрыты владельцем" %}</dt><dd>{{ occupancy.closed }}</dd></div>
+      <div><dt>{% translate "Доля забронированных" %}</dt><dd>{% if occupancy.rate != None %}{{ occupancy.rate }}%{% else %}—{% endif %}</dd></div>
     </dl>
-    <p class="hint">Подтверждённые и завершённые брони по текущим объектам. Закрытые ночи исключены из доступных.</p>
+    <p class="hint">{% translate "Подтверждённые и завершённые брони по текущим объектам. Закрытые ночи исключены из доступных." %}</p>
   </section>
   <section class="booking-panel owner-form">
-    <h2>Касса</h2>
+    <h2>{% translate "Касса" %}</h2>
     <dl class="receipt-details">
-      <div><dt>Платежи</dt><dd>{{ receipts.count }}</dd></div>
-      <div><dt>Получено до вычета возвратов</dt><dd>{{ receipts.total }} сом</dd></div>
+      <div><dt>{% translate "Платежи" %}</dt><dd>{{ receipts.count }}</dd></div>
+      <div><dt>{% translate "Получено до вычета возвратов" %}</dt><dd>{% blocktranslate with total=receipts.total|money %}{{ total }} сом{% endblocktranslate %}</dd></div>
       {% for label, amount in cash_totals %}
-        <div><dt>{{ label }}</dt><dd>{{ amount }} сом</dd></div>
+        <div><dt>{{ label }}</dt><dd>{% blocktranslate with amount=amount|money %}{{ amount }} сом{% endblocktranslate %}</dd></div>
       {% endfor %}
     </dl>
-    <p class="hint">Поступления и возвраты учитываются по дате операции. Остаток рассчитан на сегодня по подтверждённым и завершённым броням с заездом в выбранном периоде.</p>
+    <p class="hint">{% translate "Поступления и возвраты учитываются по дате операции. Остаток рассчитан на сегодня по подтверждённым и завершённым броням с заездом в выбранном периоде." %}</p>
   </section>
   <section class="booking-panel owner-form">
-    <h2>Залоги</h2>
+    <h2>{% translate "Залоги" %}</h2>
     <dl class="receipt-details">
       {% for label, amount in deposits %}
-        <div><dt>{{ label }}</dt><dd>{{ amount }} сом</dd></div>
+        <div><dt>{{ label }}</dt><dd>{% blocktranslate with amount=amount|money %}{{ amount }} сом{% endblocktranslate %}</dd></div>
       {% endfor %}
     </dl>
   </section>
   <section class="booking-panel owner-form">
-    <h2>Задержки уборки</h2>
+    <h2>{% translate "Задержки уборки" %}</h2>
     <dl class="receipt-details">
-      <div><dt>Открыты дольше 24 часов</dt><dd>{{ cleaning_delay.overdue }}</dd></div>
-      <div><dt>Завершены позже 24 часов</dt><dd>{{ cleaning_delay.completed_late }}</dd></div>
+      <div><dt>{% translate "Открыты дольше 24 часов" %}</dt><dd>{{ cleaning_delay.overdue }}</dd></div>
+      <div><dt>{% translate "Завершены позже 24 часов" %}</dt><dd>{{ cleaning_delay.completed_late }}</dd></div>
     </dl>
-    <p class="hint">Время отсчитывается с момента оформления выезда.</p>
+    <p class="hint">{% translate "Время отсчитывается с момента оформления выезда." %}</p>
   </section>
   {% if reliability %}
     <section class="booking-panel owner-form">
-      <h2>Надёжность</h2>
-      <p class="hint">По организациям, где у вас роль владельца. Общий ресурс учитывается, когда инцидент затронул бронь или резерв выбранного домика.</p>
+      <h2>{% translate "Надёжность" %}</h2>
+      <p class="hint">{% translate "По организациям, где у вас роль владельца. Общий ресурс учитывается, когда инцидент затронул бронь или резерв выбранного домика." %}</p>
       <dl class="receipt-details">
         {% for label, total in reliability.incident_metrics %}
           <div><dt>{{ label }}</dt><dd>{{ total|default_if_none:"—" }}</dd></div>
         {% endfor %}
       </dl>
-      <h3>Проверки к сроку</h3>
+      <h3>{% translate "Проверки к сроку" %}</h3>
       {% if reliability.checks %}
-        <div class="calendar-scroll" tabindex="0" role="region" aria-label="Проверки обещаний к сроку">
+        <div class="calendar-scroll" tabindex="0" role="region" aria-label="{% translate "Проверки обещаний к сроку" %}">
           <table class="calendar-table">
             <thead><tr>
-              <th scope="col">Обещание</th><th scope="col">Требовали проверки</th>
-              <th scope="col">Проверены к сроку</th><th scope="col">Доля</th>
+              <th scope="col">{% translate "Обещание" %}</th><th scope="col">{% translate "Требовали проверки" %}</th>
+              <th scope="col">{% translate "Проверены к сроку" %}</th><th scope="col">{% translate "Доля" %}</th>
             </tr></thead>
             <tbody>
               {% for label, due, checked, rate in reliability.checks %}
@@ -133,9 +134,9 @@
             </tfoot>
           </table>
         </div>
-        <p class="hint">Засчитывается запись для текущей версии обещания и способа проверки, сделанная до срока включительно и действовавшая на тот момент.</p>
+        <p class="hint">{% translate "Засчитывается запись для текущей версии обещания и способа проверки, сделанная до срока включительно и действовавшая на тот момент." %}</p>
       {% else %}
-        <p class="intro">За выбранный период нет обязательных проверок с наступившим сроком.</p>
+        <p class="intro">{% translate "За выбранный период нет обязательных проверок с наступившим сроком." %}</p>
       {% endif %}
     </section>
   {% endif %}
