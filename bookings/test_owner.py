@@ -575,6 +575,7 @@ class OwnerWorkflowTests(TestCase):
         url = reverse("owner_bulk_pricing")
         setup = reverse("owner_setup")
         self.assertContains(self.client.get(setup), url)
+        self.assertEqual(list(self.client.get(url).context["form"].fields), ["cottages", "weekday_price", "weekend_price"])
         data = {"action": "preview", "cottages": [self.cottage.pk, second.pk], "weekday_price": 4100}
         self.assertEqual(self.client.post(url, {**data, "weekday_price": 2**31}).status_code, 400)
         preview = self.client.post(url, data)
@@ -623,11 +624,16 @@ class OwnerWorkflowTests(TestCase):
         granted = Membership.objects.create(organization=other_org, user=self.owner, role=Membership.Role.OWNER)
         preview = self.client.post(url, data).context["preview"]
         Cottage.objects.filter(pk=second.pk).update(weekend_price=8000)
-        self.assertContains(
-            self.client.post(url, {"action": "apply", "preview": preview}),
-            "Тарифы изменились после предпросмотра", status_code=409,
-        )
-        preview = self.client.post(url, data).context["preview"]
+        stale = self.client.post(url, {"action": "apply", "preview": preview})
+        self.assertContains(stale, "Тарифы изменились после предпросмотра", status_code=409)
+        self.assertFalse(stale.context["preview"])
+        preserved = stale.context["form"]
+        self.assertEqual(set(preserved["cottages"].value()), {str(self.cottage.pk), str(second.pk)})
+        self.assertEqual(preserved["weekend_price"].value(), 9000)
+        self.assertIsNone(preserved["weekday_price"].value())
+        fresh = self.client.post(url, data)
+        self.assertContains(fresh, "8000 → 9000")
+        preview = fresh.context["preview"]
         granted.delete()
         self.assertEqual(self.client.post(url, {"action": "apply", "preview": preview}).status_code, 404)
         self.cottage.refresh_from_db()

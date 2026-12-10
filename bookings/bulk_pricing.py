@@ -24,13 +24,16 @@ class CottageChoices(forms.ModelMultipleChoiceField):
         return f"{cottage.name} · {cottage.organization.name}"
 
 
-class BulkPricingForm(CottageSettingsForm):
+class BulkPricingForm(forms.ModelForm):
     cottages = CottageChoices(
         queryset=Cottage.objects.none(), label="Домики", widget=forms.CheckboxSelectMultiple,
         help_text=f"Выберите от 2 до {MAX_COTTAGES} домиков.",
     )
-    class Meta(CottageSettingsForm.Meta):
+
+    class Meta:
+        model = Cottage
         fields = ["cottages", *PRICE_FIELDS]
+        labels = CottageSettingsForm.Meta.labels
 
     def __init__(self, *args, cottages, **kwargs):
         super().__init__(*args, **kwargs)
@@ -130,6 +133,10 @@ def bulk_pricing(request):
                 issue = "Предпросмотр недоступен. Выберите домики и проверьте тарифы ещё раз."
                 status = 409
             except StaleRates:
+                form = BulkPricingForm(
+                    cottages=cottages, label_suffix="",
+                    initial={"cottages": list(preview["snapshots"]), **dict(zip(PRICE_FIELDS, preview["prices"]))},
+                )
                 issue = "Тарифы изменились после предпросмотра. Проверьте текущие цены и подтвердите ещё раз."
                 status = 409
             else:
