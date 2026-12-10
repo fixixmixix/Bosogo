@@ -11,13 +11,14 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from .calendar_imports import apply_import_plan, plan_import, read_ical
+from .calendar_imports import apply_import_plan, encode_spans, plan_import, read_ical
 from .calendar_network import CalendarDownloadError, SYNC_INTERVAL_MINUTES, download_calendar
 from .dashboard import owned_cottages
 from .models import Cottage, CottageCalendarSource, Membership
 
 
 MANUAL_REFRESH_INTERVAL = timedelta(minutes=1)
+MAX_REPORTED_CONFLICTS = 10
 
 
 def schedule_next_attempt(source, now):
@@ -103,6 +104,7 @@ def finish_sync(claim, intervals, outcome, *, actor_id=None):
     if source is None:
         return None
     now = timezone.now()
+    source.conflict_spans = []
     if not owners_for(source, cottage.organization_id).select_for_update(of=("self",)).exists():
         outcome = state.REVOKED
         source.next_sync_at = None
@@ -110,9 +112,10 @@ def finish_sync(claim, intervals, outcome, *, actor_id=None):
         plan = plan_import(cottage, intervals, now)
         if plan.conflicts:
             outcome = state.CONFLICT
+            source.conflict_spans = encode_spans(plan.conflicts[:MAX_REPORTED_CONFLICTS])
         else:
             apply_import_plan(cottage, plan, now, actor_id or source.configured_by_id)
             source.last_success_at = now
     source.state = outcome
-    source.save(update_fields=["state", "last_success_at", "next_sync_at"])
+    source.save(update_fields=["state", "last_success_at", "next_sync_at", "conflict_spans"])
     return outcome

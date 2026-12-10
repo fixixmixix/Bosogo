@@ -362,6 +362,7 @@ class CottageCalendarSource(models.Model):
     next_sync_at = models.DateTimeField(null=True, db_index=True)
     last_attempt_at = models.DateTimeField(null=True)
     last_success_at = models.DateTimeField(null=True)
+    conflict_spans = models.JSONField(default=list, blank=True, db_default=models.Value([], output_field=models.JSONField()))
 
 
 class CottageBlock(models.Model):

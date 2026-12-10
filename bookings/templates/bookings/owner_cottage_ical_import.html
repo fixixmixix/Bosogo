@@ -10,7 +10,15 @@
     {% for message in messages %}<p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>{% endfor %}
     {% if source %}
       <h2>Автообновление</h2>
-      <p>{{ source.get_state_display }}{% if source.last_success_at %} · Последнее обновление {{ source.last_success_at|date:"d.m.Y H:i" }}{% endif %}</p>
+      <p>{{ source.get_state_display }}{% if source.last_success_at %} · Последнее успешное обновление {{ source.last_success_at|date:"d.m.Y H:i" }}{% endif %}</p>
+      {% if sync_conflicts %}
+        <h3>Конфликтующие периоды</h3>
+        <p>Текущая занятость сохранена. Сверьте эти брони или резервы с внешним календарём и повторите обновление.</p>
+        <ul>
+          {% for start, end in sync_conflicts %}<li>{{ start|date:"d.m.Y" }} — {{ end|date:"d.m.Y" }}</li>{% endfor %}
+        </ul>
+        {% if sync_conflicts|length == 10 %}<p>Показаны первые 10 периодов.</p>{% endif %}
+      {% endif %}
       {% if source.next_sync_at %}<p>Следующая проверка после {{ source.next_sync_at|date:"d.m.Y H:i" }}.</p>{% endif %}
       <div class="header-actions">
         {% if source.next_sync_at %}

@@ -340,10 +340,14 @@ class CalendarImportTests(TestCase):
             check_due_source()
         self.assertEqual(source.state, state.CONFLICT)
         self.assertEqual(source.last_success_at, last_success)
+        self.assertEqual(source.conflict_spans, [[self.day(8).isoformat(), self.day(9).isoformat()]])
+        self.assertContains(self.client.get(self.url), f"{self.day(8):%d.%m.%Y} — {self.day(9):%d.%m.%Y}")
 
         with patch("bookings.calendar_sync.download_calendar", side_effect=CalendarDownloadError):
             check_due_source()
         self.assertEqual(source.state, state.UNAVAILABLE)
+        self.assertEqual(source.conflict_spans, [])
+        self.assertNotContains(self.client.get(self.url), "Конфликтующие периоды")
         self.assertEqual(source.last_success_at, last_success)
         self.assertEqual(list(active.values_list("check_in", "check_out")), [(self.day(5), self.day(7))])
 
@@ -385,7 +389,9 @@ class CalendarImportTests(TestCase):
             patch("bookings.calendar_sync.download_calendar", return_value=self.calendar_file((6, 8))),
             patch("django.utils.timezone.now", return_value=now),
         ):
-            self.assertContains(self.client.post(url, follow=True), "Текущая занятость сохранена.")
+            response = self.client.post(url, follow=True)
+            self.assertContains(response, "Текущая занятость сохранена.")
+            self.assertContains(response, f"{self.day(6):%d.%m.%Y} — {self.day(7):%d.%m.%Y}")
         source.refresh_from_db()
         self.assertEqual(source.state, CottageCalendarSource.State.CONFLICT)
         self.assertEqual(source.last_success_at, last_success)

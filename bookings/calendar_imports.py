@@ -315,7 +315,11 @@ def cottage_ical_import(request, cottage_id):
     imported = CottageBlock.objects.filter(
         cottage=cottage, imported_from_ical=True, reopened_at__isnull=True, check_out__gt=timezone.localdate(),
     ).count()
+    sync_conflicts = [
+        (date.fromisoformat(start), date.fromisoformat(end))
+        for start, end in source.conflict_spans
+    ] if source else []
     return render(request, "bookings/owner_cottage_ical_import.html", {
         "cottage": cottage, "form": form, "plan": plan, "issue": issue, "preview": preview, "imported": imported,
-        "source": source, "url_form": url_form, "connecting": bool(source_url),
+        "source": source, "sync_conflicts": sync_conflicts, "url_form": url_form, "connecting": bool(source_url),
     }, status=status)
