@@ -14,16 +14,17 @@ from bookings.services import active_blocks, blocking_bookings, stay_price
 from bookings.promises import cottage_resource, reserve_promises
 
 
-OLD_DEMO_NAME = "Домик в Чон-Кемине"
+OLD_DEMO_NAMES = ("Домик в Чон-Кемине", "Гостевой дом «Арча»")
 DEMO_COTTAGE = {
-    "name": "Гостевой дом «Арча»",
+    "name": "A-frame домик «Арча»",
     "location": "Кеминский район, Чуйская область",
     "description": (
-        "Весь дом для вашей компании: до 8 гостей, баня, мангал и двор с видом на горы. "
+        "Отдельный A-frame домик в лесу: гостиная с панорамными окнами, обеденная зона, "
+        "спальня на втором ярусе и терраса с костровищем. До 4 гостей. "
         "Заезд с 14:00, выезд до 12:00."
     ),
 }
-DEMO_GUEST_CAPACITY = 8
+DEMO_GUEST_CAPACITY = 4
 
 
 class Command(BaseCommand):
@@ -104,18 +105,16 @@ class Command(BaseCommand):
             raise CommandError(f"The demo username {username} is already in use.") from error
 
     def refresh_demo_cottage(self, cottage):
-        """Rename the demo cottage seeded under its old name; leave owner edits alone."""
-        if cottage.name == OLD_DEMO_NAME:
+        """Move a demo cottage seeded under an earlier name to the current one; keep owner edits."""
+        resource = cottage_resource(cottage)
+        if cottage.name in OLD_DEMO_NAMES:
+            if resource.name == cottage.name:
+                resource.name = DEMO_COTTAGE["name"]
+            resource.guest_capacity = DEMO_GUEST_CAPACITY
             for field, value in DEMO_COTTAGE.items():
                 setattr(cottage, field, value)
             cottage.save(update_fields=[*DEMO_COTTAGE])
-        resource = cottage_resource(cottage)
-        updates = []
-        if resource.name == OLD_DEMO_NAME:
-            resource.name = cottage.name
-            updates.append("name")
-        if resource.guest_capacity is None:
+            resource.save(update_fields=["name", "guest_capacity"])
+        elif resource.guest_capacity is None:
             resource.guest_capacity = DEMO_GUEST_CAPACITY
-            updates.append("guest_capacity")
-        if updates:
-            resource.save(update_fields=updates)
+            resource.save(update_fields=["guest_capacity"])
