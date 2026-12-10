@@ -354,3 +354,12 @@ msgstr "%(day)s, 14:00дөн баштап"
 #, python-format
 msgid "%(day)s, до 12:00"
 msgstr "%(day)s, 12:00гө чейин"
+
+msgid "Другая услуга"
+msgstr "Башка кызмат"
+
+msgid "Недостаточно данных"
+msgstr "Маалымат жетишсиз"
+
+msgid "Опаздывает"
+msgstr "Кечигүүдө"

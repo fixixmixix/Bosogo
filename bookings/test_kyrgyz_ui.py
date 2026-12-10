@@ -156,3 +156,28 @@ class KyrgyzCatalogTests(TransactionTestCase):
         self.assertTrue(expected)
         for message, translation in expected.items():
             self.assertEqual(compiled.gettext(message), translation, message)
+
+
+class KyrgyzPassportLabelTests(TransactionTestCase):
+    """Every readiness label a guest can see on the passport has a Kyrgyz translation."""
+
+    SAME_IN_BOTH = {"Wi-Fi", "Трансфер"}
+
+    def test_promise_kinds_and_readiness_states_are_translated(self):
+        import re
+        from pathlib import Path
+
+        from django.utils import translation
+
+        from .models import Promise
+
+        source = Path(__file__).with_name("readiness.py").read_text(encoding="utf-8")
+        states = set(re.findall(r'return "([^"]+)", ', source))
+        labels = {str(label) for _, label in Promise.Kind.choices}
+        self.assertIn("Недостаточно данных", states)
+        with translation.override("ky"):
+            missing = sorted(
+                text for text in states | labels
+                if text not in self.SAME_IN_BOTH and translation.gettext(text) == text
+            )
+        self.assertEqual(missing, [])
