@@ -23,8 +23,9 @@
       </form>
       <a class="nav-link" href="{% url 'owner_change_dates' booking.reference %}">Выбрать другие даты</a>
     {% else %}
-      <form class="owner-form" method="post">
+      <form class="owner-form" method="post" data-availability="availability">
         {% csrf_token %}
+        {{ availability|json_script:"availability" }}
         {% for field in form %}
           <div class="field">
             {{ field.label_tag }}

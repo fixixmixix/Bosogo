@@ -50,6 +50,14 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 main { min-width: 0; }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 p, li, dd { text-wrap: pretty; }
 a {
   color: var(--green);
@@ -328,6 +336,313 @@ h3 { font-size: 1.15rem; line-height: 1.3; }
   animation: appear var(--base) var(--ease) both;
 }
 .form-notice .errorlist, .form-notice p { margin: 0; }
+
+/* Optional block behind a "+" disclosure (extra services, a custom report period). */
+.form-extra {
+  margin: 0 0 1.25rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  transition: border-color var(--fast) ease, background-color var(--base) ease;
+}
+.form-extra[open] { border-style: solid; border-color: var(--line); background: var(--surface); }
+.form-extra summary {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: .6rem;
+  min-height: 52px;
+  padding: .5rem .9rem;
+  color: var(--green);
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+.form-extra summary::-webkit-details-marker { display: none; }
+.form-extra summary::before {
+  content: "+";
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 1.05rem;
+  line-height: 1;
+  transition: transform var(--base) var(--ease);
+}
+.form-extra[open] summary::before { transform: rotate(45deg); }
+.form-extra summary small { color: var(--muted); font-size: .8rem; font-weight: 400; }
+.form-extra-body { display: grid; gap: 1rem; padding: .25rem .9rem 1rem; }
+.form-extra[open] .form-extra-body { animation: appear var(--base) var(--ease) both; }
+.form-extra-body .form-fields { gap: 1rem .75rem; }
+@media (max-width: 480px) {
+  .form-extra summary small { grid-column: 2; grid-row: 2; }
+}
+
+/* Checkboxes: a rounded square with a check, the label beside it. */
+.field input[type="checkbox"], input[type="checkbox"] {
+  appearance: none;
+  display: inline-grid;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface) center / 14px no-repeat;
+  vertical-align: -5px;
+  cursor: pointer;
+  transition: background-color var(--fast) ease, border-color var(--fast) ease, transform var(--fast) var(--ease);
+}
+.field input[type="checkbox"]:hover, input[type="checkbox"]:hover { border-color: var(--green); }
+.field input[type="checkbox"]:checked, input[type="checkbox"]:checked {
+  border-color: var(--green);
+  background-color: var(--green);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.6-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.field input[type="checkbox"]:focus, input[type="checkbox"]:focus { box-shadow: none; }
+.field input[type="checkbox"]:focus-visible, input[type="checkbox"]:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+input[type="checkbox"]:active { transform: scale(.92); }
+label:has(> input[type="checkbox"]), .check-row { display: inline-flex; align-items: center; gap: .6rem; min-height: 44px; cursor: pointer; font-weight: 600; }
+.field:has(> input[type="checkbox"]) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: .65rem; }
+.field:has(> input[type="checkbox"]) > * { grid-column: 1 / -1; }
+.field:has(> input[type="checkbox"]) > input[type="checkbox"] { grid-column: 1; grid-row: 1; }
+.field:has(> input[type="checkbox"]) > label { grid-column: 2; grid-row: 1; min-height: 44px; margin: 0; display: flex; align-items: center; cursor: pointer; }
+
+/* Quick report periods: a row of pills, the current one filled. */
+.period-presets { display: flex; flex-wrap: wrap; gap: .45rem; margin: .5rem 0 1rem; }
+.nav-link[aria-current="true"] { border-color: var(--green); background: var(--green); color: #fff; }
+@media (hover: hover) { .nav-link[aria-current="true"]:hover { background: var(--green-hover); color: #fff; } }
+.report-form .form-extra { margin-bottom: .5rem; }
+
+/* Choice buttons: short option lists as a row of pills instead of a drop-down.
+   They are real radio or checkbox inputs, so keyboard and form posting stay native. */
+.field:has(> .choice-chips), .field:has(> div > .choice-chips) { grid-column: 1 / -1; }
+.choice-chips { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; }
+.choice-chips > div { display: contents; }
+.field .choice-chip, .choice-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 44px;
+  margin: 0;
+  padding: .5rem 1rem .5rem .75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: .92rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--fast) ease, border-color var(--fast) ease, color var(--fast) ease, transform var(--fast) var(--ease);
+}
+.field .choice-chip input, .choice-chip input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.choice-chip::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface) center / 12px no-repeat;
+  transition: background-color var(--fast) ease, border-color var(--fast) ease, box-shadow var(--fast) ease;
+}
+.choice-chips.is-multiple .choice-chip::before { border-radius: 5px; }
+@media (hover: hover) {
+  .choice-chip:hover:not(:has(input:disabled)) { border-color: var(--green); }
+}
+.choice-chip:active:not(:has(input:disabled)) { transform: scale(.97); }
+.choice-chip:has(input:checked) { border-color: var(--green); background: var(--green-soft); color: var(--green); }
+.choice-chip:has(input:checked)::before { border-color: var(--green); background-color: var(--green); box-shadow: inset 0 0 0 3.5px var(--surface); }
+.choice-chips.is-multiple .choice-chip:has(input:checked)::before {
+  box-shadow: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.6-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.choice-chip:has(input:focus-visible) { outline: 2px solid var(--green); outline-offset: 2px; }
+.choice-chip:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+.choice-chips[aria-invalid="true"] .choice-chip:not(:has(input:checked)) { border-color: var(--red); }
+
+/* Range calendar: arrival and departure picked on one month grid. Taken nights are struck
+   through, the chosen stay is a soft band between two solid ends. */
+.form-fields > .date-picker { grid-column: 1 / -1; }
+.date-picker {
+  display: grid;
+  gap: .8rem;
+  min-width: 0;
+  padding: .85rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  transition: border-color var(--fast) ease;
+}
+.date-picker[data-invalid] { border-color: var(--red); }
+.date-picker-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .35rem; }
+.date-end {
+  display: grid;
+  gap: .1rem;
+  min-width: 0;
+  min-height: 58px;
+  padding: .5rem .8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--fast) ease, background-color var(--fast) ease, box-shadow var(--base) var(--ease);
+}
+.date-end-label { color: var(--muted); font-size: .76rem; font-weight: 650; }
+.date-end-value { overflow: hidden; font-size: 1rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.date-end.is-empty .date-end-value { color: var(--muted); font-weight: 500; }
+.date-end[aria-pressed="true"] { border-color: var(--green); background: var(--surface); box-shadow: 0 0 0 3px rgb(30 74 56 / .14); }
+.date-end[aria-pressed="true"] .date-end-label { color: var(--green); }
+@media (hover: hover) { .date-end:hover:not(:disabled) { border-color: var(--green); } }
+.date-end:disabled { cursor: default; opacity: .6; }
+.date-picker[data-invalid] .date-end.is-empty { border-color: var(--red); }
+.date-end:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.date-end-arrow { color: var(--muted); font-size: .95rem; }
+.date-picker-errors:empty { display: none; }
+.date-picker-errors .errorlist { margin: 0; color: var(--red); font-size: .85rem; }
+.date-picker-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.date-picker-titles { flex: 1; font-weight: 700; text-align: center; }
+.date-picker[data-months="2"] .date-picker-head { margin-bottom: -2.9rem; position: relative; z-index: 1; pointer-events: none; }
+.date-picker[data-months="2"] .date-picker-head > button { pointer-events: auto; }
+.date-picker[data-months="2"] .date-picker-titles { visibility: hidden; }
+.date-nav {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 0 0 3px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--green);
+  font: inherit;
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--fast) ease, border-color var(--fast) ease, opacity var(--fast) ease, transform var(--fast) var(--ease);
+}
+@media (hover: hover) { .date-nav:hover:not(:disabled) { border-color: var(--green); background: var(--green-soft); } }
+.date-nav:active:not(:disabled) { transform: scale(.92); }
+.date-nav:disabled { opacity: .3; cursor: default; }
+.date-picker-months { display: grid; grid-template-columns: repeat(var(--months, 1), minmax(0, 1fr)); gap: 1.5rem; }
+.date-picker[data-months="2"] .date-picker-months { --months: 2; }
+.date-month-title { display: none; margin: 0 0 .6rem; font-weight: 700; text-align: center; line-height: 44px; }
+.date-picker[data-months="2"] .date-month-title { display: block; }
+.date-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 3px; }
+.date-weekday { padding-bottom: .35rem; color: var(--muted); font-size: .74rem; font-weight: 650; text-align: center; }
+.date-day {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: .95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.date-day::before {
+  content: "";
+  position: absolute;
+  inset: 1px 50%;
+  z-index: -1;
+  width: 42px;
+  max-width: 100%;
+  border-radius: 999px;
+  transform: translateX(-50%);
+  transition: background-color var(--fast) ease, box-shadow var(--fast) ease;
+}
+@media (hover: hover) {
+  .date-day:hover:not(:disabled, .is-start, .is-end)::before { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--green); }
+}
+.date-day:focus-visible { outline: none; }
+.date-day:focus-visible::before { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--green); }
+.date-day.is-today { color: var(--green); }
+.date-day.is-today::after {
+  content: "";
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  transform: translateX(-50%);
+}
+.date-day:disabled { color: #b7bcb7; cursor: default; }
+.date-day.is-busy { color: #8e958f; text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.date-day.is-busy::before { background: repeating-linear-gradient(135deg, transparent 0 4px, rgb(24 34 28 / .06) 4px 5.5px); }
+.date-day:is(.in-range, .in-preview) { background: var(--green-soft); }
+.date-day.in-preview { background: color-mix(in srgb, var(--green-soft) 70%, transparent); }
+.date-day.is-start.has-range { background: linear-gradient(90deg, transparent 50%, var(--green-soft) 50%); }
+.date-day:is(.is-end, .is-preview-end).has-range { background: linear-gradient(270deg, transparent 50%, var(--green-soft) 50%); }
+.date-day:is(.is-start, .is-end) { color: #fff; text-decoration: none; }
+.date-day:is(.is-start, .is-end)::before { background: var(--green); box-shadow: 0 2px 8px rgb(30 74 56 / .28); }
+.date-day.is-preview-end::before { background: var(--surface); box-shadow: inset 0 0 0 2px var(--green); }
+.date-grid > .date-day:nth-child(7n + 1):is(.in-range, .in-preview) { border-radius: 999px 0 0 999px; }
+.date-grid > .date-day:nth-child(7n):is(.in-range, .in-preview) { border-radius: 0 999px 999px 0; }
+.date-picker-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .4rem .75rem;
+  min-height: 44px;
+  padding-top: .65rem;
+  border-top: 1px solid var(--line);
+}
+.date-picker-status { margin: 0; color: var(--muted); font-size: .9rem; }
+.date-picker-status.is-done { color: var(--green); font-weight: 700; }
+.date-picker[data-invalid] .date-picker-status:not(.is-done) { color: var(--red); font-weight: 650; }
+.date-reset {
+  min-height: 44px;
+  padding: .3rem .85rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+@media (hover: hover) { .date-reset:hover { border-color: var(--ink); color: var(--ink); } }
+.date-legend { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin: -.25rem 0 0; color: var(--muted); font-size: .78rem; }
+.date-legend-item { display: inline-flex; align-items: center; gap: .4rem; }
+.date-legend-item::before { content: ""; width: 14px; height: 14px; border-radius: 50%; }
+.date-legend-item.is-selected::before { background: var(--green); }
+.date-legend-item.is-busy::before { box-shadow: inset 0 0 0 1px var(--line-strong); background: repeating-linear-gradient(135deg, transparent 0 3px, rgb(24 34 28 / .18) 3px 4px); }
+@media (max-width: 420px) {
+  .date-picker { padding: .65rem; }
+  .date-end { padding-inline: .6rem; }
+  .date-end-value { font-size: .92rem; }
+}
 .estimate {
   display: flex;
   flex-wrap: wrap;
@@ -440,6 +755,174 @@ h3 { font-size: 1.15rem; line-height: 1.3; }
 }
 .receipt-details div:last-child { border-bottom: 0; }
 .receipt-details dd { margin: 0; text-align: end; }
+
+/* Reservation status page: a state mark, the stay as arrival → nights → departure,
+   the total, and for a live hold the three steps to a confirmed booking. */
+.reservation-card { --panel-pad: clamp(1.15rem, 3vw, 2.1rem); padding: var(--panel-pad); overflow: hidden; }
+.reservation-photo {
+  display: block;
+  width: calc(100% + 2 * var(--panel-pad, 1.5rem));
+  max-width: none;
+  height: auto;
+  aspect-ratio: 16 / 7;
+  margin: calc(-1 * var(--panel-pad, 1.5rem)) calc(-1 * var(--panel-pad, 1.5rem)) 1.25rem;
+  object-fit: cover;
+}
+.reservation-hero { display: flex; align-items: flex-start; gap: .9rem; }
+.reservation-hero h1 { margin-top: .15rem; }
+.reservation-mark {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  margin-top: .2rem;
+  border-radius: 50%;
+  background: var(--green);
+  color: #fff;
+  box-shadow: 0 6px 18px rgb(30 74 56 / .25);
+  animation: mark-in var(--slow) var(--ease) both;
+}
+.reservation-mark::before {
+  content: "";
+  width: 11px;
+  height: 20px;
+  margin-top: -4px;
+  border-right: 3px solid currentColor;
+  border-bottom: 3px solid currentColor;
+  transform: rotate(45deg);
+}
+[data-state="hold"] .reservation-mark { background: var(--amber-soft); color: var(--amber); box-shadow: inset 0 0 0 2px var(--amber); }
+[data-state="hold"] .reservation-mark::before {
+  width: 3px;
+  height: 13px;
+  margin: -6px 0 0;
+  border: 0;
+  border-radius: 2px;
+  background: currentColor;
+  transform: none;
+  transform-origin: 50% 100%;
+  animation: clock-hand 6s linear infinite;
+}
+[data-state="hold"] .reservation-mark::after {
+  content: "";
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+[data-state="expired"] .reservation-mark,
+[data-state="cancelled"] .reservation-mark { background: #ecebe6; color: #5d635e; box-shadow: none; }
+[data-state="expired"] .reservation-mark::before,
+[data-state="cancelled"] .reservation-mark::before,
+[data-state="expired"] .reservation-mark::after,
+[data-state="cancelled"] .reservation-mark::after {
+  content: "";
+  position: absolute;
+  width: 20px;
+  height: 3px;
+  margin: 0;
+  border: 0;
+  border-radius: 2px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+[data-state="expired"] .reservation-mark::after,
+[data-state="cancelled"] .reservation-mark::after { transform: rotate(-45deg); }
+@keyframes mark-in { from { opacity: 0; transform: scale(.6); } }
+@keyframes clock-hand { to { transform: rotate(360deg); } }
+.stay-dates {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: .5rem;
+  margin: 1.25rem 0 .25rem;
+  padding: .9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+}
+.stay-end { display: grid; gap: .1rem; min-width: 0; }
+.stay-end:last-child { text-align: end; }
+.stay-end span { color: var(--muted); font-size: .78rem; font-weight: 650; }
+.stay-end strong { font-size: 1.05rem; line-height: 1.25; }
+.stay-end small { color: var(--muted); font-size: .8rem; }
+.stay-nights { position: relative; display: grid; place-items: center; min-width: 4.5rem; }
+.stay-nights::before { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1px dashed var(--line-strong); }
+.stay-nights span {
+  position: relative;
+  padding: .2rem .65rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: .8rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.receipt-details .receipt-total dt { color: var(--ink); font-weight: 650; }
+.receipt-details .receipt-total dd { color: var(--green); font-size: 1.35rem; font-weight: 750; letter-spacing: -.01em; }
+.reservation-steps { display: grid; gap: 0; margin: .5rem 0 1.25rem; padding: 0; list-style: none; counter-reset: step; }
+.reservation-steps li {
+  position: relative;
+  display: grid;
+  gap: .1rem;
+  padding: 0 0 1rem 2.6rem;
+  counter-increment: step;
+}
+.reservation-steps li::before {
+  content: counter(step);
+  position: absolute;
+  top: -.1rem;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 700;
+}
+.reservation-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 1.75rem;
+  bottom: .2rem;
+  left: 13.5px;
+  width: 1.5px;
+  background: var(--line);
+}
+.reservation-steps li.is-done::before { content: "✓"; border-color: var(--green); background: var(--green); color: #fff; }
+.reservation-steps li.is-done::after { background: var(--green); }
+.reservation-steps li.is-current::before { border-color: var(--amber); background: var(--amber-soft); color: var(--amber); }
+.reservation-steps strong { font-size: .95rem; }
+.reservation-steps span { color: var(--muted); font-size: .88rem; }
+.reservation-steps li:not(.is-done, .is-current) strong { color: var(--muted); }
+.prepayment { margin-bottom: 1.25rem; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius-m); }
+.prepayment h2 { margin-top: 0; font-size: 1.1rem; }
+.prepayment-amount strong { font-size: 1.15rem; }
+.reservation-note {
+  margin: 0 0 1.25rem;
+  padding: .75rem 1rem;
+  border-radius: var(--radius-s);
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+@media (max-width: 420px) {
+  .stay-dates { padding: .8rem; gap: .35rem; }
+  .stay-end strong { font-size: .95rem; }
+  .stay-nights { min-width: 3.6rem; }
+  .reservation-hero { gap: .7rem; }
+  .reservation-mark { width: 40px; height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-state="hold"] .reservation-mark::before { animation: none; }
+}
 
 @media (max-width: 780px) {
   .cottage-layout { grid-template-columns: 1fr; max-width: 560px; }

@@ -14,19 +14,19 @@
     <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
   {% endfor %}
   {% if rows %}
-    <ul class="booking-list">
+    <ul class="setup-list">
       {% for cottage, storefront_url in rows %}
-        <li class="member-row">
-          <span><strong>{{ cottage.name }}</strong><small>{{ cottage.organization.name }}</small></span>
-          <span>
-            {% if cottage.is_published %}Витрина открыта{% else %}Витрина закрыта{% endif %}
-            {% if cottage.first_storefront_booking %}
-              <small><a class="nav-link" href="{% url 'owner_booking' cottage.first_storefront_booking %}">Первое подтверждение с витрины</a></small>
-            {% elif cottage.is_published %}
-              <small>Первая заявка ещё не подтверждена.</small>
-            {% endif %}
-          </span>
-          <span>
+        <li class="setup-card">
+          <div class="setup-head">
+            <span><strong>{{ cottage.name }}</strong><small>{{ cottage.organization.name }}</small></span>
+            <span class="booking-status" data-status="{% if cottage.is_published %}confirmed{% else %}closed{% endif %}">{% if cottage.is_published %}Витрина открыта{% else %}Витрина закрыта{% endif %}</span>
+          </div>
+          {% if cottage.first_storefront_booking %}
+            <p class="setup-note"><a href="{% url 'owner_booking' cottage.first_storefront_booking %}">Первое подтверждение с витрины</a></p>
+          {% elif cottage.is_published %}
+            <p class="setup-note">Первая заявка ещё не подтверждена.</p>
+          {% endif %}
+          <div class="setup-actions">
             <a class="nav-link" href="{% url 'owner_cottage_settings' cottage.pk %}">Тариф и публикация</a>
             <a class="nav-link" href="{% url 'owner_cottage_cleaner_settings' cottage.pk %}">Назначить смотрителя</a>
             <a class="nav-link" href="{% url 'owner_cottage_weather' cottage.pk %}">Прогноз погоды</a>
@@ -35,7 +35,7 @@
             {% if storefront_url %}
               <a class="nav-link" href="{{ storefront_url }}">Открыть витрину</a>
             {% endif %}
-          </span>
+          </div>
           {% if storefront_url %}
             <details class="storefront-links">
               <summary>Поделиться витриной</summary>

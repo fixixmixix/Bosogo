@@ -5,15 +5,25 @@
 <main id="main" class="wrap owner-main">
   <a class="nav-link" href="{% url 'owner_home' %}">← Все брони</a>
   <h1>Статистика</h1>
-  <form class="owner-form" method="get">
+  <nav class="period-presets" aria-label="Период отчёта">
+    {% for preset in presets %}
+      <a class="nav-link" href="{% querystring date_from=preset.start|date:'Y-m-d' date_to=preset.end|date:'Y-m-d' format=None %}"{% if preset.current %} aria-current="true"{% endif %}>{{ preset.label }}</a>
+    {% endfor %}
+  </nav>
+  <form class="owner-form report-form" method="get">
     {{ period_form.non_field_errors }}
-    <div class="form-fields">
-      {% for field in period_form %}
-        <div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
-      {% endfor %}
-    </div>
-    <p class="hint">Оставьте даты пустыми для отчёта за последние 30 дней.</p>
-    <label><input type="checkbox" name="demo" value="1"{% if include_demo %} checked{% endif %}> Включить демоданные</label>
+    <details class="form-extra"{% if period_form.errors or period_form.non_field_errors %} open{% endif %}{% if custom_period %} open{% endif %}>
+      <summary><span>Свой период</span> <small>с даты по дату</small></summary>
+      <div class="form-extra-body">
+        <div class="form-fields">
+          {% for field in period_form %}
+            <div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
+          {% endfor %}
+        </div>
+        <p class="hint">Оставьте даты пустыми для отчёта за последние 30 дней.</p>
+      </div>
+    </details>
+    <label class="check-row"><input type="checkbox" name="demo" value="1"{% if include_demo %} checked{% endif %}> Включить демоданные</label>
     <div class="header-actions">
       <button class="button" type="submit">Показать отчёт</button>
       {% if period %}

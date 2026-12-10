@@ -8,46 +8,72 @@
     <h1>Календарь</h1>
     <a class="button" href="{% url 'owner_add_booking' %}">Добавить бронь</a>
   </div>
-  <nav class="page-nav" aria-label="Период календаря">
-    <a class="nav-link" href="{% querystring start=previous_date|date:'Y-m-d' page=cottage_page.number %}">← Назад</a>
-    <a class="nav-link" href="{% querystring start=None page=cottage_page.number %}">Сегодня</a>
-    <a class="nav-link" href="{% querystring start=next_date|date:'Y-m-d' page=cottage_page.number %}">Дальше →</a>
+  <div class="calendar-toolbar">
+    <nav class="calendar-period" aria-label="Период календаря">
+      <a class="nav-link" href="{% querystring start=previous_date|date:'Y-m-d' page=cottage_page.number %}" aria-label="Предыдущие две недели">←</a>
+      <a class="nav-link" href="{% querystring start=None page=cottage_page.number %}">Сегодня</a>
+      <a class="nav-link" href="{% querystring start=next_date|date:'Y-m-d' page=cottage_page.number %}" aria-label="Следующие две недели">→</a>
+      <p class="calendar-range">{{ days.0|date:"j E" }} – {{ days.13|date:"j E Y" }}</p>
+    </nav>
     <a class="nav-link" href="{% url 'owner_calendar_blocks' %}">Закрыть даты</a>
-  </nav>
+  </div>
   {% if rows %}
+    <ul class="calendar-legend" aria-label="Обозначения">
+      <li><span class="booking-status" data-status="confirmed">Бронь</span></li>
+      <li><span class="booking-status" data-status="hold">Резерв</span></li>
+      <li><span class="booking-status" data-status="closed">Закрыто</span></li>
+      <li class="calendar-legend-free"><span aria-hidden="true">+</span> Свободно — нажмите, чтобы добавить бронь</li>
+    </ul>
     <div class="calendar-scroll" tabindex="0" role="region" aria-label="Занятость домиков по дням">
       <table class="calendar-table">
-        <caption>{{ days.0|date:"j E Y" }} – {{ days.13|date:"j E Y" }}</caption>
+        <caption class="visually-hidden">{{ days.0|date:"j E Y" }} – {{ days.13|date:"j E Y" }}</caption>
+        <colgroup>
+          <col class="calendar-col-name">
+          {% for day in days %}<col class="calendar-col{% if day == today %} is-today{% endif %}{% if day.weekday == 4 or day.weekday == 5 %} is-weekend{% endif %}">{% endfor %}
+        </colgroup>
         <thead>
           <tr>
-            <th scope="col">Домик</th>
+            <th scope="col" class="calendar-corner">Домик</th>
             {% for day in days %}
-              <th scope="col"{% if day == today %} class="calendar-today" aria-label="Сегодня, {{ day|date:'j E' }}"{% endif %}>
-                <time datetime="{{ day|date:'Y-m-d' }}">{{ day|date:"d.m" }}</time>
+              <th scope="col" class="calendar-head{% if day == today %} is-today{% endif %}{% if day.weekday == 4 or day.weekday == 5 %} is-weekend{% endif %}"{% if day == today %} aria-current="date"{% endif %}>
+                <time datetime="{{ day|date:'Y-m-d' }}">
+                  <span class="calendar-weekday">{% if day == today %}Сегодня{% else %}{{ day|date:"D" }}{% endif %}</span>
+                  <span class="calendar-date">{{ day|date:"j" }}</span>
+                  <span class="calendar-month">{% if forloop.first or day.day == 1 %}{{ day|date:"M"|lower }}{% endif %}</span>
+                </time>
               </th>
             {% endfor %}
           </tr>
         </thead>
         <tbody>
-          {% for cottage, cells in rows %}
+          {% for cottage, lane in lanes %}
             <tr>
               <th scope="row">{{ cottage.name }}</th>
-              {% for booking in cells %}
-                <td>
-                  {% if booking.reason %}
-                    <a class="calendar-booking booking-status" data-status="closed"
-                       href="{% url 'owner_calendar_blocks' %}"
-                       aria-label="Закрыто: {{ booking.get_reason_display }}">Закрыто</a>
-                  {% elif booking %}
-                    <a class="calendar-booking booking-status" data-status="{{ booking.status }}"
-                       href="{% url 'owner_booking' booking.reference %}"
-                       aria-label="{{ booking.get_status_display }}: {{ booking.guest_name }}">
-                      {% if booking.status == "hold" %}Резерв{% else %}Бронь{% endif %}
-                    </a>
+              {% for segment in lane %}
+                {% with booking=segment.occupancy %}
+                  {% if booking is None %}
+                    <td class="calendar-cell">
+                      <a class="calendar-add" href="{% url 'owner_add_booking' %}?cottage={{ cottage.pk }}&amp;check_in={{ segment.day|date:'Y-m-d' }}"
+                         aria-label="Свободно. Добавить бронь: {{ cottage.name }}, {{ segment.day|date:'j E' }}"><span aria-hidden="true">+</span></a>
+                    </td>
                   {% else %}
-                    <span class="calendar-free" aria-label="Свободно">—</span>
+                    <td class="calendar-cell" colspan="{{ segment.span }}">
+                      {% if booking.reason %}
+                        <a class="calendar-booking calendar-bar booking-status" data-status="closed"{% if segment.cut_start %} data-cut-start{% endif %}{% if segment.cut_end %} data-cut-end{% endif %}
+                           href="{% url 'owner_calendar_blocks' %}" title="Закрыто: {{ booking.get_reason_display }}"
+                           aria-label="Закрыто: {{ booking.get_reason_display }}, {{ booking.check_in|date:'j E' }} – {{ booking.check_out|date:'j E' }}">
+                          <span class="calendar-bar-name">Закрыто</span>{% if segment.span > 1 %}<span class="calendar-bar-meta">{{ booking.get_reason_display }}</span>{% endif %}
+                        </a>
+                      {% else %}
+                        <a class="calendar-booking calendar-bar booking-status" data-status="{{ booking.status }}"{% if segment.cut_start %} data-cut-start{% endif %}{% if segment.cut_end %} data-cut-end{% endif %}
+                           href="{% url 'owner_booking' booking.reference %}" title="{{ booking.guest_name }} · {{ booking.check_in|date:'j E' }} – {{ booking.check_out|date:'j E' }}"
+                           aria-label="{{ booking.get_status_display }}: {{ booking.guest_name }}, {{ booking.check_in|date:'j E' }} – {{ booking.check_out|date:'j E' }}">
+                          <span class="calendar-bar-name">{% if segment.span > 1 %}{{ booking.guest_name }}{% elif booking.status == "hold" %}Резерв{% else %}Бронь{% endif %}</span>{% if segment.span > 2 %}<span class="calendar-bar-meta">{{ segment.nights }} н.</span>{% endif %}
+                        </a>
+                      {% endif %}
+                    </td>
                   {% endif %}
-                </td>
+                {% endwith %}
               {% endfor %}
             </tr>
           {% endfor %}

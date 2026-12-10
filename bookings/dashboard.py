@@ -17,6 +17,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
+from .availability import busy_nights, busy_nights_by_cottage
 from .exports import (
     BOOKING_COLUMNS, DEPOSIT_COLUMNS, PAYMENT_COLUMNS, booking_rows, csv_response, deposit_rows,
     payment_rows, report_rows,
@@ -378,6 +379,25 @@ def cottage_weather(request, cottage_id):
     }, status=status)
 
 
+def calendar_lane(cells, days, start, end):
+    """Merge the nights one stay or block covers into a single bar for the calendar row."""
+    lane = []
+    for day, occupancy in zip(days, cells):
+        if occupancy is not None and lane and lane[-1]["occupancy"] is occupancy:
+            lane[-1]["span"] += 1
+            continue
+        lane.append({
+            "occupancy": occupancy, "day": day, "span": 1,
+            "cut_start": occupancy is not None and occupancy.check_in < start,
+        })
+    for segment in lane:
+        occupancy = segment["occupancy"]
+        segment["cut_end"] = occupancy is not None and occupancy.check_out > end
+        if occupancy is not None:
+            segment["nights"] = (occupancy.check_out - occupancy.check_in).days
+    return lane
+
+
 @never_cache
 @login_required
 @require_safe
@@ -417,6 +437,7 @@ def calendar(request):
         for cottage in visible_cottages
     ]
     return render(request, "bookings/owner_calendar.html", {
+        "lanes": [(cottage, calendar_lane(cells, days, start, end)) for cottage, cells in rows],
         "days": days,
         "today": today,
         "rows": rows,
@@ -469,6 +490,7 @@ def calendar_blocks(request):
     ).select_related("cottage").order_by("check_in", "pk")
     return render(request, "bookings/owner_calendar_blocks.html", {
         "form": form, "blocks": Paginator(blocks, 20).get_page(request.GET.get("page")),
+        "availability": busy_nights_by_cottage(cottages, today),
     }, status=status)
 
 
@@ -497,7 +519,12 @@ def statistics(request):
     if not include_demo:
         cottages = cottages.filter(is_demo=False)
     form = ReportPeriodForm(request.GET, label_suffix="")
-    context = {"include_demo": include_demo, "period_form": form}
+    presets = report_presets(form)
+    context = {
+        "include_demo": include_demo, "period_form": form, "presets": presets,
+        "custom_period": form.is_valid() and form.cleaned_data.get("date_from") is not None
+        and not any(preset["current"] for preset in presets),
+    }
     if not form.is_valid():
         return render(request, "bookings/owner_statistics.html", context, status=400)
     owners = owner_memberships(request.user)
@@ -512,6 +539,25 @@ def statistics(request):
             report_rows(report, include_demo),
         )
     return render(request, "bookings/owner_statistics.html", {**context, **report})
+
+
+def report_presets(form):
+    """Ready-made report periods shown as buttons above the custom date fields."""
+    today = timezone.localdate()
+    month_start = today.replace(day=1)
+    last_month_end = month_start - timedelta(days=1)
+    presets = [
+        ("7 дней", today - timedelta(days=6), today),
+        ("30 дней", None, None),
+        ("90 дней", today - timedelta(days=89), today),
+        ("Этот месяц", month_start, today),
+        ("Прошлый месяц", last_month_end.replace(day=1), last_month_end),
+    ]
+    chosen = (form.cleaned_data.get("date_from"), form.cleaned_data.get("date_to")) if form.is_valid() else ("?", "?")
+    return [
+        {"label": label, "start": start, "end": end, "current": (start, end) == chosen}
+        for label, start, end in presets
+    ]
 
 
 @never_cache
@@ -535,6 +581,13 @@ def add_booking(request):
                 return redirect("owner_add_cottage")
             return redirect("owner_home")
         initial["cottage"] = requested_cottage_id(request, cottages)
+        try:
+            requested_day = date.fromisoformat(request.GET.get("check_in", ""))
+        except ValueError:
+            requested_day = None
+        if requested_day and today <= requested_day < date.max:
+            initial["check_in"] = requested_day
+            initial["check_out"] = requested_day + timedelta(days=1)
     form = ManualBookingForm(
         request.POST if request.method == "POST" else None,
         cottages=cottages, initial=initial,
@@ -557,6 +610,7 @@ def add_booking(request):
                 )
                 return render(request, "bookings/owner_add_booking.html", {
                     "form": form, "result": result, "promise_enabled": True,
+                    "availability": busy_nights_by_cottage(cottages, today),
                 })
             try:
                 booking = create_manual_booking(
@@ -576,6 +630,7 @@ def add_booking(request):
             status = 400
     return render(request, "bookings/owner_add_booking.html", {
         "form": form, "promise_enabled": settings.BOSOGO_PROMISE_ENGINE_ENABLED,
+        "availability": busy_nights_by_cottage(cottages, today),
     }, status=status)
 
 
@@ -878,6 +933,7 @@ def change_dates(request, reference):
     return render(request, "bookings/owner_change_dates.html", {
         "booking": booking, "form": form, "quote": quote,
         "total": total, "issue": issue,
+        "availability": busy_nights(booking.cottage, timezone.localdate(), exclude_booking=booking.pk),
     }, status=status)
 
 

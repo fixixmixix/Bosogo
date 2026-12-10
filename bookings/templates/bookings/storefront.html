@@ -75,7 +75,8 @@
               data-weekend-price="{{ cottage.weekend_price|unlocalize }}"
               data-currency="{% translate "сом" %}"
               data-nights="{% translate "ночь" %}|{% translate "ночи" %}|{% translate "ночей" %}"
-              data-less="{% translate "Меньше гостей" %}" data-more="{% translate "Больше гостей" %}">
+              data-less="{% translate "Меньше гостей" %}" data-more="{% translate "Больше гостей" %}"
+              data-availability="availability">
           {% csrf_token %}
           {{ form.request_key }}
           {{ form.source }}
@@ -111,13 +112,13 @@
               <summary><span>{% translate "Добавить баню или другую услугу" %}</span> <small>{% translate "необязательно" %}</small></summary>
               <div class="form-extra-body">
                 {% include "bookings/_field.html" with field=form.service_resource %}
-                <div class="form-fields">
+                <div class="form-fields" data-service-times="service">
                   {% include "bookings/_field.html" with field=form.service_start %}
                   {% include "bookings/_field.html" with field=form.service_end %}
                 </div>
                 {% if form.second_service_resource %}
                   {% include "bookings/_field.html" with field=form.second_service_resource %}
-                  <div class="form-fields">
+                  <div class="form-fields" data-service-times="second_service">
                     {% include "bookings/_field.html" with field=form.second_service_start %}
                     {% include "bookings/_field.html" with field=form.second_service_end %}
                   </div>
@@ -129,6 +130,7 @@
             <span>{% translate "Стоимость проживания" %} <small data-estimate-nights></small></span>
             <output data-estimate-value></output>
           </div>
+          {{ availability|json_script:"availability" }}
           <button class="button" type="submit">{% translate "Зарезервировать даты" %}</button>
           {% if cottage.is_demo %}<p class="hint">{% translate "Для теста используйте вымышленные имя и телефон." %}</p>{% endif %}
         </form>
