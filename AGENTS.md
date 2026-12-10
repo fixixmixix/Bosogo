@@ -31,7 +31,7 @@
 
 | Проект | Чей | Назначение |
 |---|---|---|
-| `bosogo-ngrok-demo` | Codex | Публичное демо `https://divisive-dairy-pointing.ngrok-free.dev`: `web`, `db`, `bot`, `calendar-sync`, `ngrok`. Собирается из worktree `%USERPROFILE%\.codex\worktreesosogo-public-demo\Bosogo` (его `compose.yaml` + локальный override и env-файлы) с `-p bosogo-ngrok-demo` |
+| `bosogo-ngrok-demo` | Codex | Публичное демо `https://divisive-dairy-pointing.ngrok-free.dev`: `web`, `db`, `bot`, `calendar-sync`, `ngrok`. Собирается из worktree `%USERPROFILE%\.codex\worktrees\bosogo-public-demo\Bosogo` (его `compose.yaml` + локальный override и env-файлы) с `-p bosogo-ngrok-demo` |
 | `bosogo-audit` | Claude Code | Прогон тестов, порт 8093 |
 | `bosogo` | старый | Бот и calendar-sync остановлены, автозапуск отключён. Осталась только старая база `bosogo-db-1`; не использовать для демо |
 
