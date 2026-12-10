@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
+from django.utils.translation import gettext_lazy as _
 from icalendar import Calendar
 
 from .calendar_network import CalendarDownloadError, MAX_FILE_BYTES, SYNC_INTERVAL_MINUTES, download_calendar
@@ -42,19 +43,19 @@ def local_calendar_datetime(property_value):
     value = property_value.dt
     if timezone.is_naive(value):
         if "TZID" in property_value.params:
-            raise forms.ValidationError("Не удалось определить часовой пояс события.")
+            raise forms.ValidationError(_("Не удалось определить часовой пояс события."))
         value = timezone.make_aware(value, LOCAL)
     return timezone.localtime(value, LOCAL)
 
 
 def timed_event_span(event, start, end):
     if not isinstance(start, datetime) or not isinstance(end, datetime):
-        raise forms.ValidationError("Для события со временем укажите дату и время начала и окончания.")
+        raise forms.ValidationError(_("Для события со временем укажите дату и время начала и окончания."))
     try:
         begins = local_calendar_datetime(event["DTSTART"])
         ends = local_calendar_datetime(event["DTEND"])
         if ends.astimezone(UTC) <= begins.astimezone(UTC):
-            raise forms.ValidationError("Время окончания события должно быть позже начала.")
+            raise forms.ValidationError(_("Время окончания события должно быть позже начала."))
         first_night = begins.date()
         if begins < local_time(first_night, 12):
             first_night -= ONE_DAY
@@ -64,84 +65,84 @@ def timed_event_span(event, start, end):
         # A daytime closure still has to block stays that continue through the turnover gap.
         return first_night, max(last_boundary, first_night + ONE_DAY)
     except OverflowError as error:
-        raise forms.ValidationError("Событие выходит за диапазон дат.") from error
+        raise forms.ValidationError(_("Событие выходит за диапазон дат.")) from error
 
 
 def read_ical(content):
     try:
         calendar = Calendar.from_ical(content.decode("utf-8-sig"))
     except (ValueError, TypeError, RecursionError) as error:
-        raise forms.ValidationError("Не удалось прочитать файл iCal.") from error
+        raise forms.ValidationError(_("Не удалось прочитать файл iCal.")) from error
     if not isinstance(calendar, Calendar) or calendar.errors or str(calendar.get("VERSION")) != "2.0":
-        raise forms.ValidationError("Загрузите файл календаря iCal 2.0.")
+        raise forms.ValidationError(_("Загрузите файл календаря iCal 2.0."))
     if str(calendar.get("METHOD", "PUBLISH")).upper() != "PUBLISH":
-        raise forms.ValidationError("Нужен экспорт всего календаря, а не приглашение или изменение встречи.")
+        raise forms.ValidationError(_("Нужен экспорт всего календаря, а не приглашение или изменение встречи."))
     events = [item for item in calendar.subcomponents if item.name != "VTIMEZONE"]
     if len(events) > MAX_EVENTS:
-        raise forms.ValidationError("В файле должно быть не более 1000 событий.")
+        raise forms.ValidationError(_("В файле должно быть не более 1000 событий."))
 
     spans = []
     occurrences = 0
     for event in events:
         if event.name != "VEVENT" or event.errors:
-            raise forms.ValidationError("Файл содержит повреждённое событие или неподдерживаемый компонент.")
+            raise forms.ValidationError(_("Файл содержит повреждённое событие или неподдерживаемый компонент."))
         if "RECURRENCE-ID" in event:
-            raise forms.ValidationError("Отдельные изменения событий серии пока не поддерживаются.")
+            raise forms.ValidationError(_("Отдельные изменения событий серии пока не поддерживаются."))
         if str(event.get("STATUS", "")).upper() == "CANCELLED" or str(event.get("TRANSP", "OPAQUE")).upper() == "TRANSPARENT":
             continue
         recurring = "RRULE" in event
         if "RDATE" in event or "EXRULE" in event or ("EXDATE" in event and not recurring):
-            raise forms.ValidationError("Правило повторения содержит неподдерживаемые исключения.")
+            raise forms.ValidationError(_("Правило повторения содержит неподдерживаемые исключения."))
         start = getattr(event.get("DTSTART"), "dt", None)
         end = getattr(event.get("DTEND"), "dt", None)
         if "DTEND" in event and "DURATION" in event:
-            raise forms.ValidationError("У события должен быть один способ указать окончание.")
+            raise forms.ValidationError(_("У события должен быть один способ указать окончание."))
         if isinstance(start, datetime) or isinstance(end, datetime):
             if recurring:
-                raise forms.ValidationError("Повторения поддерживаются только для событий на весь день.")
+                raise forms.ValidationError(_("Повторения поддерживаются только для событий на весь день."))
             spans.append(timed_event_span(event, start, end))
             occurrences += 1
             if occurrences > MAX_EVENTS:
-                raise forms.ValidationError("Суммарное число событий с повторениями должно быть не больше 1000.")
+                raise forms.ValidationError(_("Суммарное число событий с повторениями должно быть не больше 1000."))
             continue
         if type(start) is not date or ("DTEND" in event and type(end) is not date):
-            raise forms.ValidationError("Укажите дату начала и проверьте формат окончания события.")
+            raise forms.ValidationError(_("Укажите дату начала и проверьте формат окончания события."))
         if end is None:
             duration = getattr(event.get("DURATION"), "dt", ONE_DAY)
             if not isinstance(duration, timedelta) or duration.days < 1 or duration.seconds or duration.microseconds:
-                raise forms.ValidationError("Укажите длительность события в целых днях.")
+                raise forms.ValidationError(_("Укажите длительность события в целых днях."))
             try:
                 end = start + duration
             except OverflowError as error:
-                raise forms.ValidationError("Событие выходит за диапазон дат.") from error
+                raise forms.ValidationError(_("Событие выходит за диапазон дат.")) from error
         if end <= start:
-            raise forms.ValidationError("Дата окончания события должна быть позже начала.")
+            raise forms.ValidationError(_("Дата окончания события должна быть позже начала."))
         starts = expanded_dates(event, start, MAX_EVENTS - occurrences) if recurring else [start]
         occurrences += len(starts)
         if occurrences > MAX_EVENTS:
-            raise forms.ValidationError("Суммарное число событий с повторениями должно быть не больше 1000.")
+            raise forms.ValidationError(_("Суммарное число событий с повторениями должно быть не больше 1000."))
         excluded = excluded_dates(event) if recurring else set()
         duration = end - start
         try:
             spans.extend((day, day + duration) for day in starts if day not in excluded)
         except OverflowError as error:
-            raise forms.ValidationError("Одно из повторений выходит за диапазон дат.") from error
+            raise forms.ValidationError(_("Одно из повторений выходит за диапазон дат.")) from error
     return merge_spans(spans)
 
 
 class CalendarImportForm(forms.Form):
-    calendar = forms.FileField(label="Файл iCal", widget=forms.FileInput(attrs={"accept": ".ics,text/calendar"}))
+    calendar = forms.FileField(label=_("Файл iCal"), widget=forms.FileInput(attrs={"accept": ".ics,text/calendar"}))
 
     def clean_calendar(self):
         upload = self.cleaned_data["calendar"]
         if upload.size > MAX_FILE_BYTES:
-            raise forms.ValidationError("Размер файла должен быть не больше 1 МБ.")
+            raise forms.ValidationError(_("Размер файла должен быть не больше 1 МБ."))
         return read_ical(upload.read())
 
 
 class CalendarURLForm(forms.Form):
     url = forms.URLField(
-        label="HTTPS-ссылка на календарь", max_length=2048, assume_scheme="https",
+        label=_("HTTPS-ссылка на календарь"), max_length=2048, assume_scheme="https",
         widget=forms.URLInput(attrs={"autocomplete": "off"}),
     )
 
@@ -241,7 +242,7 @@ def cottage_ical_import(request, cottage_id):
     if request.method == "POST":
         if action in ("preview", "preview-url"):
             if source is not None:
-                issue = "Отключите текущий источник перед подключением другого календаря."
+                issue = _("Отключите текущий источник перед подключением другого календаря.")
                 status = 409
             else:
                 try:
@@ -261,7 +262,7 @@ def cottage_ical_import(request, cottage_id):
             with transaction.atomic():
                 cottage = get_object_or_404(scope.select_for_update(of=("self",)), pk=cottage_id)
                 CottageCalendarSource.objects.filter(cottage=cottage).delete()
-            messages.success(request, "Автообновление отключено. Загруженные даты сохранены.")
+            messages.success(request, _("Автообновление отключено. Загруженные даты сохранены."))
             return redirect("owner_cottage_ical_import", cottage_id=cottage.pk)
         elif action == "apply":
             try:
@@ -274,7 +275,7 @@ def cottage_ical_import(request, cottage_id):
                 intervals = [(date.fromisoformat(start), date.fromisoformat(end)) for start, end in payload["intervals"]]
                 source_url = payload.get("url", "")
             except signing.BadSignature:
-                issue = "Предпросмотр устарел или недоступен. Проверьте календарь ещё раз."
+                issue = _("Предпросмотр устарел или недоступен. Проверьте календарь ещё раз.")
                 status = 409
             else:
                 with transaction.atomic():
@@ -284,12 +285,12 @@ def cottage_ical_import(request, cottage_id):
                     if source is not None:
                         if source_url == source.url and source.configured_by_id == request.user.pk:
                             return redirect("owner_cottage_ical_import", cottage_id=cottage.pk)
-                        issue = "У домика уже подключён внешний календарь."
+                        issue = _("У домика уже подключён внешний календарь.")
                         status = 409
                     else:
                         plan = plan_import(cottage, intervals, now)
                         if plan.conflicts or (plan.snapshot() != payload["plan"] and (plan.additions or plan.removals)):
-                            issue = "Занятость изменилась. Проверьте обновлённый предпросмотр."
+                            issue = _("Занятость изменилась. Проверьте обновлённый предпросмотр.")
                             status = 409
                         else:
                             apply_import_plan(cottage, plan, now, request.user.pk)
@@ -300,7 +301,7 @@ def cottage_ical_import(request, cottage_id):
                                     last_success_at=now, last_attempt_at=now,
                                     next_sync_at=now + timedelta(minutes=SYNC_INTERVAL_MINUTES),
                                 )
-                            messages.success(request, "Календарь синхронизирован.")
+                            messages.success(request, _("Календарь синхронизирован."))
                             return redirect("owner_cottage_ical_import", cottage_id=cottage.pk)
         else:
             raise Http404

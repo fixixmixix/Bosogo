@@ -5,7 +5,7 @@ from uuid import uuid4
 from django.db import connection, transaction
 from django.db.models import F, Q
 from django.utils import timezone
-from django.utils.translation import gettext
+from django.utils.translation import gettext, gettext_lazy
 
 from .booking_terms import record_baseline, record_terms
 from .models import (
@@ -96,7 +96,7 @@ def create_on_locked_cottage(
 
     total_price = stay_price(cottage, check_in, check_out)
     if prepayment_amount is not None and not 0 <= prepayment_amount <= total_price:
-        raise BookingRejected("Предоплата должна быть в пределах стоимости брони.")
+        raise BookingRejected(gettext_lazy("Предоплата должна быть в пределах стоимости брони."))
 
     show_guest_payment = status == Booking.Status.HOLD and not cottage.is_demo
     requested_prepayment = None
@@ -192,7 +192,7 @@ def managed_cottages(user_id):
 def create_manual_booking(user_id, cottage, *, hold=False, **fields):
     cottage = managed_cottages(user_id).select_for_update(of=("self",)).get(pk=cottage.pk)
     if hold and fields.get("prepayment_amount"):
-        raise BookingRejected("Для резерва оставьте предоплату пустой и подтвердите её позже.")
+        raise BookingRejected(gettext_lazy("Для резерва оставьте предоплату пустой и подтвердите её позже."))
     status = Booking.Status.HOLD if hold else Booking.Status.CONFIRMED
     booking, created = create_on_locked_cottage(cottage, status=status, **fields)
     if created and not hold:
@@ -209,7 +209,7 @@ def block_dates(user_id, cottage, *, check_in, check_out, reason):
     cottage = managed_cottages(user_id).select_for_update(of=("self",)).get(pk=cottage.pk)
     now = timezone.now()
     if check_in < timezone.localdate(now) or check_out <= check_in:
-        raise BookingRejected("Укажите сегодняшний или будущий день и более позднюю дату открытия.")
+        raise BookingRejected(gettext_lazy("Укажите сегодняшний или будущий день и более позднюю дату открытия."))
     blocks = CottageBlock.objects.filter(cottage=cottage)
     existing = blocks.filter(
         check_in=check_in, check_out=check_out, reason=reason, reopened_at__isnull=True,
@@ -219,9 +219,9 @@ def block_dates(user_id, cottage, *, check_in, check_out, reason):
     if blocking_bookings(
         Booking.objects.filter(cottage=cottage), check_in=check_in, check_out=check_out, now=now,
     ).exists():
-        raise BookingRejected("На эти даты уже есть бронь или активный резерв.")
+        raise BookingRejected(gettext_lazy("На эти даты уже есть бронь или активный резерв."))
     if active_blocks(blocks, check_in=check_in, check_out=check_out).exists():
-        raise BookingRejected("Часть выбранных дат уже закрыта.")
+        raise BookingRejected(gettext_lazy("Часть выбранных дат уже закрыта."))
     block = CottageBlock(cottage=cottage, check_in=check_in, check_out=check_out, reason=reason)
     save_cottage_blocks(cottage, [block], user_id)
     return block
@@ -269,20 +269,20 @@ def date_change_quote(booking, check_in, check_out):
     now = timezone.now()
     today = timezone.localdate(now)
     if booking.status != Booking.Status.CONFIRMED or booking.check_in < today:
-        raise BookingRejected("Перенос доступен для подтверждённой брони до начала проживания.")
+        raise BookingRejected(gettext_lazy("Перенос доступен для подтверждённой брони до начала проживания."))
     if check_in < today or check_out <= check_in:
-        raise BookingRejected("Выберите дату заезда и более позднюю дату выезда.")
+        raise BookingRejected(gettext_lazy("Выберите дату заезда и более позднюю дату выезда."))
     if (check_in, check_out) == (booking.check_in, booking.check_out):
-        raise BookingRejected("Выберите новые даты для переноса.")
+        raise BookingRejected(gettext_lazy("Выберите новые даты для переноса."))
     if blocking_bookings(
         Booking.objects.filter(cottage_id=booking.cottage_id).exclude(pk=booking.pk),
         check_in=check_in, check_out=check_out, now=now,
     ).exists():
-        raise BookingRejected("На новые даты уже есть бронь или активный резерв.")
+        raise BookingRejected(gettext_lazy("На новые даты уже есть бронь или активный резерв."))
     ensure_dates_open(booking.cottage_id, check_in, check_out)
     total = stay_price(booking.cottage, check_in, check_out)
     if total < booking.amount_paid:
-        raise BookingRejected("Новая стоимость меньше уже полученной оплаты. Сначала согласуйте возврат с гостем.")
+        raise BookingRejected(gettext_lazy("Новая стоимость меньше уже полученной оплаты. Сначала согласуйте возврат с гостем."))
     return total
 
 
@@ -300,11 +300,11 @@ def reschedule_booking(user_id, reference, *, check_in, check_out, old, quoted_t
                 == (check_in, check_out, quoted_total)
                 and booking.amount_paid == old[3]):
             return booking
-        raise BookingRejected("Бронь изменилась. Проверьте новые даты и стоимость ещё раз.")
+        raise BookingRejected(gettext_lazy("Бронь изменилась. Проверьте новые даты и стоимость ещё раз."))
     booking.cottage = cottage
     total = date_change_quote(booking, check_in, check_out)
     if total != quoted_total:
-        raise BookingRejected("Тариф изменился. Проверьте новую стоимость перед сохранением.")
+        raise BookingRejected(gettext_lazy("Тариф изменился. Проверьте новую стоимость перед сохранением."))
     if booking.planned_cleaning_start:
         booking.planned_cleaning_start += check_in - booking.check_in
     slots = recheck_slots(booking, check_in, check_out)
@@ -347,12 +347,12 @@ def confirm_prepayment(user_id, reference, amount):
     if booking.status == Booking.Status.CONFIRMED and booking.prepayment_amount == amount:
         return booking
     if booking.status != Booking.Status.HOLD:
-        raise BookingRejected("Эта заявка уже обработана.")
+        raise BookingRejected(gettext_lazy("Эта заявка уже обработана."))
     now = timezone.now()
     if booking.hold_expires_at <= now:
-        raise BookingRejected("Резерв истёк. Сверьте перевод и предложите гостю новую заявку.")
+        raise BookingRejected(gettext_lazy("Резерв истёк. Сверьте перевод и предложите гостю новую заявку."))
     if not 0 <= amount <= booking.total_price or (amount == 0 and booking.total_price):
-        raise BookingRejected("Укажите полученную сумму от 1 сома до стоимости брони.")
+        raise BookingRejected(gettext_lazy("Укажите полученную сумму от 1 сома до стоимости брони."))
     slots = recheck_slots(booking, booking.check_in, booking.check_out)
     booking.prepayment_amount = amount
     booking.prepaid_at = now
@@ -379,17 +379,17 @@ def record_booking_payment(
     if previous:
         if (previous.kind, previous.amount, previous.method, previous.note) == (kind, amount, method, note):
             return previous
-        raise BookingRejected("Эта операция уже сохранена. Откройте новую форму.")
+        raise BookingRejected(gettext_lazy("Эта операция уже сохранена. Откройте новую форму."))
     if kind == BookingPayment.Kind.REFUND:
         if booking.status not in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED, Booking.Status.CANCELLED):
-            raise BookingRejected("Возврат доступен после подтверждения брони.")
+            raise BookingRejected(gettext_lazy("Возврат доступен после подтверждения брони."))
         if not 0 < amount <= booking.amount_paid or not 1 <= len(note) <= 250:
-            raise BookingRejected("Укажите причину и сумму в пределах полученной оплаты за проживание.")
+            raise BookingRejected(gettext_lazy("Укажите причину и сумму в пределах полученной оплаты за проживание."))
     else:
         if kind != BookingPayment.Kind.SUPPLEMENT or booking.status not in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED):
-            raise BookingRejected("Доплата доступна для подтверждённой или завершённой брони.")
+            raise BookingRejected(gettext_lazy("Доплата доступна для подтверждённой или завершённой брони."))
         if not 0 < amount <= booking.amount_due:
-            raise BookingRejected("Сумма доплаты должна быть больше нуля и укладываться в остаток.")
+            raise BookingRejected(gettext_lazy("Сумма доплаты должна быть больше нуля и укладываться в остаток."))
     return booking.payments.create(
         request_key=request_key, kind=kind, amount=amount, method=method, note=note, recorded_by_id=user_id,
     )
@@ -402,16 +402,16 @@ def record_deposit_movement(user_id, reference, *, kind, amount, note, request_k
     if previous:
         if (previous.kind, previous.amount, previous.note) == (kind, amount, note):
             return previous
-        raise BookingRejected("Эта операция уже записана. Откройте новую форму.")
+        raise BookingRejected(gettext_lazy("Эта операция уже записана. Откройте новую форму."))
     if kind not in BookingDepositMovement.Kind.values or not 0 < amount <= 2**63 - 1 or len(note) > 250:
-        raise BookingRejected("Проверьте вид операции и сумму.")
+        raise BookingRejected(gettext_lazy("Проверьте вид операции и сумму."))
     if kind == BookingDepositMovement.Kind.RETAINED and not note.strip():
-        raise BookingRejected("Укажите причину удержания.")
+        raise BookingRejected(gettext_lazy("Укажите причину удержания."))
     if kind == BookingDepositMovement.Kind.RECEIVED:
         if booking.status != Booking.Status.CONFIRMED:
-            raise BookingRejected("Принять залог можно по подтверждённой брони.")
+            raise BookingRejected(gettext_lazy("Принять залог можно по подтверждённой брони."))
     elif amount > booking.deposit_balance:
-        raise BookingRejected("Сумма превышает остаток залога.")
+        raise BookingRejected(gettext_lazy("Сумма превышает остаток залога."))
     return booking.deposit_movements.create(
         request_key=request_key, kind=kind, amount=amount, note=note, recorded_by_id=user_id,
     )
@@ -421,15 +421,15 @@ def record_deposit_movement(user_id, reference, *, kind, amount, note, request_k
 def record_late_transfer(user_id, reference, *, amount, reason):
     _, booking = lock_managed_booking(user_id, reference)
     if not booking.hold_expired:
-        raise BookingRejected("Поздний перевод можно записать только для истёкшего резерва.")
+        raise BookingRejected(gettext_lazy("Поздний перевод можно записать только для истёкшего резерва."))
     if not 0 < amount <= 2**63 - 1 or not reason.strip() or len(reason) > 250:
-        raise BookingRejected("Укажите положительную сумму и причину перевода.")
+        raise BookingRejected(gettext_lazy("Укажите положительную сумму и причину перевода."))
     transfer, created = LateTransfer.objects.get_or_create(
         booking=booking,
         defaults={"amount": amount, "reason": reason, "recorded_by_id": user_id},
     )
     if not created and (transfer.amount, transfer.reason) != (amount, reason):
-        raise BookingRejected("По этому резерву уже записан поздний перевод.")
+        raise BookingRejected(gettext_lazy("По этому резерву уже записан поздний перевод."))
     return transfer
 
 
@@ -445,7 +445,7 @@ def resolve_late_transfer(user_id, reference, *, check_in=None, check_out=None):
             transfer.replacement.check_in, transfer.replacement.check_out,
         ):
             return transfer
-        raise BookingRejected("Этот перевод уже обработан.")
+        raise BookingRejected(gettext_lazy("Этот перевод уже обработан."))
     if not refund:
         shift = check_in - booking.check_in
         services = tuple(
@@ -474,7 +474,7 @@ def cancel_booking(user_id, reference):
     if booking.status == Booking.Status.CANCELLED:
         return booking
     if booking.status not in (Booking.Status.HOLD, Booking.Status.CONFIRMED):
-        raise BookingRejected("Отмена доступна для резерва или подтверждённой брони.")
+        raise BookingRejected(gettext_lazy("Отмена доступна для резерва или подтверждённой брони."))
     booking.status = Booking.Status.CANCELLED
     booking.save(update_fields=["status"])
     booking.resource_reservations.filter(status__in=(
@@ -496,8 +496,8 @@ def anonymize_booking_guest(user_id, reference):
     if booking.guest_anonymized_at:
         return
     if not booking.can_anonymize_guest:
-        raise BookingRejected("Сначала закройте бронь, уборку и открытые операции по оплате и залогу.")
-    booking.guest_name = "Гость (контакты удалены)"
+        raise BookingRejected(gettext_lazy("Сначала закройте бронь, уборку и открытые операции по оплате и залогу."))
+    booking.guest_name = gettext_lazy("Гость (контакты удалены)")
     booking.guest_phone = ""
     booking.guest_anonymized_at = timezone.now()
     booking.guest_anonymized_by_id = user_id
@@ -512,7 +512,7 @@ def record_checkout(user_id, reference):
     if booking.status == Booking.Status.COMPLETED:
         return CleaningTask.objects.get(booking=booking)
     if booking.status != Booking.Status.CONFIRMED or booking.check_in > timezone.localdate():
-        raise BookingRejected("Оформить выезд можно после даты начала подтверждённой брони.")
+        raise BookingRejected(gettext_lazy("Оформить выезд можно после даты начала подтверждённой брони."))
     cleaner = Membership.objects.filter(
         pk=cottage.cleaner_id, organization_id=cottage.organization_id,
         role=Membership.Role.CLEANER, user__is_active=True,
@@ -555,7 +555,7 @@ def lock_dashboard_cleaning_task(user_id, reference):
 def start_cleaning_from_dashboard(user_id, reference):
     task = lock_dashboard_cleaning_task(user_id, reference)
     if task.done_at is not None:
-        raise BookingRejected("Уборка уже завершена.")
+        raise BookingRejected(gettext_lazy("Уборка уже завершена."))
     return start_cleaning(task)
 
 

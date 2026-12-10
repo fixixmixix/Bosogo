@@ -1,61 +1,62 @@
 {% extends "bookings/owner_base.html" %}
-{% block title %}Ресурс · Bosogo{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Ресурс" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap receipt">
-  <a class="nav-link" href="{% url 'owner_resources' %}">← Все ресурсы</a>
+  <a class="nav-link" href="{% url 'owner_resources' %}">{% translate "← Все ресурсы" %}</a>
   <section class="booking-panel">
     <h1>{{ resource.name }}</h1>
-    <p class="intro">{{ resource.get_kind_display }} · эксклюзивное использование</p>
+    <p class="intro">{% blocktranslate with get_kind_display=resource.get_kind_display %}{{ get_kind_display }} · эксклюзивное использование{% endblocktranslate %}</p>
     {% if resource.pk %}
-      <a class="nav-link" href="{% url 'owner_incidents' %}?resource={{ resource.pk }}">Сообщить о сбое</a>
+      <a class="nav-link" href="{% url 'owner_incidents' %}?resource={{ resource.pk }}">{% translate "Сообщить о сбое" %}</a>
     {% endif %}
     <form class="owner-form" method="post">
       {% csrf_token %}
       {{ form.non_field_errors }}
       {% for field in form %}<div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
-      <button class="button" type="submit">Сохранить настройки</button>
+      <button class="button" type="submit">{% translate "Сохранить настройки" %}</button>
     </form>
   </section>
   {% if hours_form %}
     <section class="booking-panel owner-form">
-      <h2>Рабочие часы по Бишкеку</h2>
-      <p>Пустой день закрыт, если график включён. Когда время окончания раньше начала, смена заканчивается на следующий день.</p>
+      <h2>{% translate "Рабочие часы по Бишкеку" %}</h2>
+      <p>{% translate "Пустой день закрыт, если график включён. Когда время окончания раньше начала, смена заканчивается на следующий день." %}</p>
       <form class="owner-form" method="post">
         {% csrf_token %}
         {{ hours_form.non_field_errors }}
         {% for field in hours_form %}<div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
-        <button class="button" name="action" value="weekly-hours" type="submit">Сохранить график</button>
+        <button class="button" name="action" value="weekly-hours" type="submit">{% translate "Сохранить график" %}</button>
       </form>
     </section>
   {% endif %}
   {% if maintenance_form %}
     <section class="booking-panel owner-form">
-      <h2>{% if resource.kind == "staff" %}Отсутствие смотрителя{% else %}Обслуживание ресурса{% endif %}</h2>
+      <h2>{% if resource.kind == "staff" %}{% translate "Отсутствие смотрителя" %}{% else %}{% translate "Обслуживание ресурса" %}{% endif %}</h2>
       <form class="owner-form" method="post">
         {% csrf_token %}
         {% if maintenance_form.non_field_errors %}<div class="form-notice" role="alert">{{ maintenance_form.non_field_errors }}</div>{% endif %}
         {% for field in maintenance_form %}<div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
         <button class="button" name="action" value="maintenance" type="submit">
-          {% if resource.kind == "staff" %}Добавить период отсутствия{% else %}Закрыть на обслуживание{% endif %}
+          {% if resource.kind == "staff" %}{% translate "Добавить период отсутствия" %}{% else %}{% translate "Закрыть на обслуживание" %}{% endif %}
         </button>
       </form>
     </section>
   {% endif %}
   <section class="owner-form">
-    <h2>Ближайшие слоты</h2>
+    <h2>{% translate "Ближайшие слоты" %}</h2>
     {% if slots %}
       <ul class="booking-list">{% for slot in slots %}<li class="member-row">
-        <span>{{ slot.start_at|date:"j E H:i" }}</span><span>{{ slot.end_at|date:"j E H:i" }}</span>
+        <span>{{ slot.start_at|date:_("j E H:i") }}</span><span>{{ slot.end_at|date:_("j E H:i") }}</span>
         {% if slot.source == "maintenance" %}
           <form method="post" action="{% url 'owner_reopen_resource_slot' resource.pk slot.pk %}">
             {% csrf_token %}
-            <button class="nav-link owner-logout" type="submit">Открыть период</button>
+            <button class="nav-link owner-logout" type="submit">{% translate "Открыть период" %}</button>
           </form>
         {% else %}
           <span>{{ slot.get_status_display }}</span>
         {% endif %}
       </li>{% endfor %}</ul>
-    {% else %}<p class="intro">Предстоящих резервов нет.</p>{% endif %}
+    {% else %}<p class="intro">{% translate "Предстоящих резервов нет." %}</p>{% endif %}
   </section>
 </main>
 {% endblock %}

@@ -1,33 +1,34 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n %}
 
-{% block title %}Задачи · Bosogo{% endblock %}
+{% block title %}{% translate "Задачи" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
-  <h1>Задачи</h1>
+  <h1>{% translate "Задачи" %}</h1>
   {% for message in messages %}
     <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
   {% endfor %}
-  <nav class="header-actions" aria-label="Статус задач">
-    <a class="nav-link" href="{% url 'owner_tasks' %}"{% if not completed %} aria-current="page"{% endif %}>Открытые</a>
-    <a class="nav-link" href="?status=completed"{% if completed %} aria-current="page"{% endif %}>Завершённые</a>
+  <nav class="header-actions" aria-label="{% translate "Статус задач" %}">
+    <a class="nav-link" href="{% url 'owner_tasks' %}"{% if not completed %} aria-current="page"{% endif %}>{% translate "Открытые" %}</a>
+    <a class="nav-link" href="?status=completed"{% if completed %} aria-current="page"{% endif %}>{% translate "Завершённые" %}</a>
   </nav>
   {% if rows %}
     <ul class="booking-list">
       {% for task, plan in rows %}
         <li class="member-row">
           <span>
-            <strong>Уборка · {{ task.booking.cottage.name }}</strong>
-            <small>{% if task.cleaner %}{{ task.cleaner.user.get_username }}{% else %}Без исполнителя{% endif %}</small><br>
-            <a class="nav-link" href="{% url 'owner_booking' task.booking.reference %}">Открыть бронь</a>
+            <strong>{% blocktranslate with name=task.booking.cottage.name %}Уборка · {{ name }}{% endblocktranslate %}</strong>
+            <small>{% if task.cleaner %}{{ task.cleaner.user.get_username }}{% else %}{% translate "Без исполнителя" %}{% endif %}</small><br>
+            <a class="nav-link" href="{% url 'owner_booking' task.booking.reference %}">{% translate "Открыть бронь" %}</a>
           </span>
           <span>
             {{ task.status.label }}
-            {% if completed %}<small>{{ task.done_at|date:"j E в H:i" }}</small>{% endif %}
+            {% if completed %}<small>{{ task.done_at|date:_("j E в H:i") }}</small>{% endif %}
             {% if plan %}
-              <br><small>{% if plan.deadline_at %}Закончить к {{ plan.deadline_at|date:"j E, H:i" }}
-                {% else %}Следующий заезд не подтверждён{% endif %} · {{ plan.estimated_minutes }} мин</small>
+              <br><small>{% if plan.deadline_at %}{% blocktranslate with deadline_at=plan.deadline_at|date:_("j E, H:i") %}Закончить к {{ deadline_at }}{% endblocktranslate %}
+                {% else %}{% translate "Следующий заезд не подтверждён" %}{% endif %} {% blocktranslate with estimated_minutes=plan.estimated_minutes %}· {{ estimated_minutes }} мин{% endblocktranslate %}</small>
               {% if plan.shift_start %}
-                <br><small>Начало по графику {{ plan.shift_start|date:"j E, H:i" }}</small>
+                <br><small>{% blocktranslate with shift_start=plan.shift_start|date:_("j E, H:i") %}Начало по графику {{ shift_start }}{% endblocktranslate %}</small>
               {% elif plan.shift_issue %}
                 <br><small>{{ plan.shift_issue }}</small>
               {% endif %}
@@ -38,14 +39,14 @@
       {% endfor %}
     </ul>
     {% if page.paginator.num_pages > 1 %}
-      <nav class="page-nav" aria-label="Страницы задач">
-        {% if page.has_previous %}<a class="nav-link" href="?{% if completed %}status=completed&amp;{% endif %}page={{ page.previous_page_number }}">Назад</a>{% endif %}
-        <span>{{ page.number }} из {{ page.paginator.num_pages }}</span>
-        {% if page.has_next %}<a class="nav-link" href="?{% if completed %}status=completed&amp;{% endif %}page={{ page.next_page_number }}">Дальше</a>{% endif %}
+      <nav class="page-nav" aria-label="{% translate "Страницы задач" %}">
+        {% if page.has_previous %}<a class="nav-link" href="?{% if completed %}status=completed&amp;{% endif %}page={{ page.previous_page_number }}">{% translate "Назад" %}</a>{% endif %}
+        <span>{% blocktranslate with number=page.number num_pages=page.paginator.num_pages %}{{ number }} из {{ num_pages }}{% endblocktranslate %}</span>
+        {% if page.has_next %}<a class="nav-link" href="?{% if completed %}status=completed&amp;{% endif %}page={{ page.next_page_number }}">{% translate "Дальше" %}</a>{% endif %}
       </nav>
     {% endif %}
   {% else %}
-    <p class="intro">{% if completed %}Завершённых задач пока нет.{% else %}Открытых задач нет.{% endif %}</p>
+    <p class="intro">{% if completed %}{% translate "Завершённых задач пока нет." %}{% else %}{% translate "Открытых задач нет." %}{% endif %}</p>
   {% endif %}
 </main>
 {% endblock %}

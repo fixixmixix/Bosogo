@@ -1,5 +1,5 @@
 {% extends "bookings/base.html" %}
-{% load static booking_permissions %}
+{% load i18n static booking_permissions %}
 
 {% block page_type %}software{% endblock %}
 {% block page_kind %}
@@ -11,34 +11,69 @@
 {% block brand_url %}{% if request.user.is_authenticated %}{% url 'owner_home' %}{% else %}{% url 'demo' %}{% endif %}{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{% static 'bookings/owner.css' %}">{% endblock %}
-{% block language_switch %}{% endblock %}
+{% block language_switch %}{% include "bookings/language_switch.html" with languages=owner_languages %}{% endblock %}
 {% block header_detail %}
   {% if request.user.is_authenticated %}
     {% is_organization_owner request.user as is_owner %}
     {% promise_engine_enabled as show_promises %}
     {% with route=request.resolver_match.url_name %}
-      <nav class="workspace-nav" aria-label="Кабинет">
-        <div class="workspace-links">
-          <a href="{% url 'owner_home' %}"{% if route == 'owner_home' or route == 'owner_booking' or route == 'owner_add_booking' %} aria-current="page"{% endif %}>Брони</a>
-          <a href="{% url 'owner_calendar' %}"{% if route == 'owner_calendar' or route == 'owner_calendar_blocks' %} aria-current="page"{% endif %}>Календарь</a>
-          <a href="{% url 'owner_tasks' %}"{% if route == 'owner_tasks' %} aria-current="page"{% endif %}>Задачи</a>
-          <a href="{% url 'owner_statistics' %}"{% if route == 'owner_statistics' %} aria-current="page"{% endif %}>Статистика</a>
+      <svg class="icon-sprite" aria-hidden="true" focusable="false">
+        <symbol id="icon-bookings" viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8 8.5h8M8 12h8M8 15.5h5"/></symbol>
+        <symbol id="icon-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+        <symbol id="icon-tasks" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="m3.5 6.5 1.3 1.3L7 5.5M3.5 12l1.3 1.3L7 11M3.5 17.5l1.3 1.3L7 16.5"/></symbol>
+        <symbol id="icon-statistics" viewBox="0 0 24 24"><path d="M4 20h16"/><rect x="5.5" y="11" width="3" height="6.5" rx="1"/><rect x="10.5" y="6.5" width="3" height="11" rx="1"/><rect x="15.5" y="13.5" width="3" height="4" rx="1"/></symbol>
+        <symbol id="icon-setup" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
+        <symbol id="icon-more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></g></symbol>
+      </svg>
+      <nav class="workspace-nav" aria-label="{% translate "Кабинет" %}">
+        <div class="workspace-links workspace-tabs">
+          <a href="{% url 'owner_home' %}"{% if route == 'owner_home' or route == 'owner_booking' or route == 'owner_add_booking' %} aria-current="page"{% endif %}><svg class="nav-icon" aria-hidden="true"><use href="#icon-bookings"/></svg><span>{% translate "Брони" %}</span></a>
+          <a href="{% url 'owner_calendar' %}"{% if route == 'owner_calendar' or route == 'owner_calendar_blocks' %} aria-current="page"{% endif %}><svg class="nav-icon" aria-hidden="true"><use href="#icon-calendar"/></svg><span>{% translate "Календарь" %}</span></a>
+          <a href="{% url 'owner_tasks' %}"{% if route == 'owner_tasks' %} aria-current="page"{% endif %}><svg class="nav-icon" aria-hidden="true"><use href="#icon-tasks"/></svg><span>{% translate "Задачи" %}</span></a>
+          <a href="{% url 'owner_statistics' %}"{% if route == 'owner_statistics' %} aria-current="page"{% endif %}><svg class="nav-icon" aria-hidden="true"><use href="#icon-statistics"/></svg><span>{% translate "Статистика" %}</span></a>
           {% if is_owner %}
-            <a href="{% url 'owner_setup' %}"{% if route == 'owner_setup' or route == 'owner_add_cottage' or route|slice:':14' == 'owner_cottage_' %} aria-current="page"{% endif %}>Настройка</a>
+            <a class="workspace-wide" href="{% url 'owner_setup' %}"{% if route == 'owner_setup' or route == 'owner_add_cottage' or route|slice:':14' == 'owner_cottage_' %} aria-current="page"{% endif %}><svg class="nav-icon" aria-hidden="true"><use href="#icon-setup"/></svg><span>{% translate "Настройка" %}</span></a>
           {% endif %}
+          {# Phones: the fifth tab opens a sheet with everything that does not fit in the bar. #}
+          <details class="workspace-sheet" data-sheet>
+            <summary{% if route == 'owner_setup' or route == 'owner_add_cottage' or route|slice:':14' == 'owner_cottage_' or route == 'owner_attention' or route == 'owner_incidents' or route == 'owner_incident' or route == 'owner_resources' or route == 'owner_resource_edit' or route == 'owner_simulation' or route == 'owner_subscriptions' or route == 'owner_subscription_payments' or route == 'owner_exports' or route == 'owner_telegram' or route == 'owner_telegram_delivery' %} data-current{% endif %}><svg class="nav-icon" aria-hidden="true"><use href="#icon-more"/></svg><span>{% translate "Ещё" %}</span></summary>
+            <div class="sheet-panel" role="group" aria-label="{% translate "Ещё" %}">
+              <span class="sheet-handle" aria-hidden="true"></span>
+              {% if is_owner %}
+                <div class="sheet-links">
+                  <a href="{% url 'owner_setup' %}"{% if route == 'owner_setup' or route == 'owner_add_cottage' or route|slice:':14' == 'owner_cottage_' %} aria-current="page"{% endif %}>{% translate "Настройка объектов" %}</a>
+                  {% if show_promises %}
+                    <a href="{% url 'owner_attention' %}"{% if route == 'owner_attention' %} aria-current="page"{% endif %}>{% translate "Что требует внимания" %}</a>
+                    <a href="{% url 'owner_incidents' %}"{% if route == 'owner_incidents' or route == 'owner_incident' %} aria-current="page"{% endif %}>{% translate "Инциденты" %}</a>
+                    <a href="{% url 'owner_resources' %}"{% if route == 'owner_resources' or route == 'owner_resource_edit' %} aria-current="page"{% endif %}>{% translate "Ресурсы" %}</a>
+                    <a href="{% url 'owner_simulation' %}"{% if route == 'owner_simulation' %} aria-current="page"{% endif %}>{% translate "Симулятор" %}</a>
+                  {% endif %}
+                  <a href="{% url 'owner_subscriptions' %}"{% if route == 'owner_subscriptions' or route == 'owner_subscription_payments' %} aria-current="page"{% endif %}>{% translate "Подписка" %}</a>
+                  <a href="{% url 'owner_exports' %}"{% if route == 'owner_exports' %} aria-current="page"{% endif %}>{% translate "Экспорт" %}</a>
+                  <a href="{% url 'owner_telegram' %}"{% if route == 'owner_telegram' or route == 'owner_telegram_delivery' %} aria-current="page"{% endif %}>Telegram</a>
+                </div>
+              {% endif %}
+              <div class="sheet-footer">
+                <form method="post" action="{% url 'owner_logout' %}">
+                  {% csrf_token %}
+                  <button class="nav-link" type="submit">{% translate "Выйти" %}</button>
+                </form>
+              </div>
+            </div>
+          </details>
         </div>
         {% if is_owner %}
           <details class="workspace-more"{% if route == 'owner_attention' or route == 'owner_incidents' or route == 'owner_incident' or route == 'owner_resources' or route == 'owner_resource_edit' or route == 'owner_simulation' or route == 'owner_subscriptions' or route == 'owner_subscription_payments' or route == 'owner_exports' or route == 'owner_telegram' or route == 'owner_telegram_delivery' %} open{% endif %}>
-            <summary>Инструменты</summary>
+            <summary>{% translate "Инструменты" %}</summary>
             <div class="workspace-links">
               {% if show_promises %}
-                <a href="{% url 'owner_attention' %}"{% if route == 'owner_attention' %} aria-current="page"{% endif %}>Что требует внимания</a>
-                <a href="{% url 'owner_incidents' %}"{% if route == 'owner_incidents' or route == 'owner_incident' %} aria-current="page"{% endif %}>Инциденты</a>
-                <a href="{% url 'owner_resources' %}"{% if route == 'owner_resources' or route == 'owner_resource_edit' %} aria-current="page"{% endif %}>Ресурсы</a>
-                <a href="{% url 'owner_simulation' %}"{% if route == 'owner_simulation' %} aria-current="page"{% endif %}>Симулятор</a>
+                <a href="{% url 'owner_attention' %}"{% if route == 'owner_attention' %} aria-current="page"{% endif %}>{% translate "Что требует внимания" %}</a>
+                <a href="{% url 'owner_incidents' %}"{% if route == 'owner_incidents' or route == 'owner_incident' %} aria-current="page"{% endif %}>{% translate "Инциденты" %}</a>
+                <a href="{% url 'owner_resources' %}"{% if route == 'owner_resources' or route == 'owner_resource_edit' %} aria-current="page"{% endif %}>{% translate "Ресурсы" %}</a>
+                <a href="{% url 'owner_simulation' %}"{% if route == 'owner_simulation' %} aria-current="page"{% endif %}>{% translate "Симулятор" %}</a>
               {% endif %}
-              <a href="{% url 'owner_subscriptions' %}"{% if route == 'owner_subscriptions' or route == 'owner_subscription_payments' %} aria-current="page"{% endif %}>Подписка</a>
-              <a href="{% url 'owner_exports' %}"{% if route == 'owner_exports' %} aria-current="page"{% endif %}>Экспорт</a>
+              <a href="{% url 'owner_subscriptions' %}"{% if route == 'owner_subscriptions' or route == 'owner_subscription_payments' %} aria-current="page"{% endif %}>{% translate "Подписка" %}</a>
+              <a href="{% url 'owner_exports' %}"{% if route == 'owner_exports' %} aria-current="page"{% endif %}>{% translate "Экспорт" %}</a>
               <a href="{% url 'owner_telegram' %}"{% if route == 'owner_telegram' or route == 'owner_telegram_delivery' %} aria-current="page"{% endif %}>Telegram</a>
             </div>
           </details>
@@ -47,7 +82,7 @@
     {% endwith %}
     <form class="workspace-session" method="post" action="{% url 'owner_logout' %}">
       {% csrf_token %}
-      <button class="owner-logout" type="submit">Выйти</button>
+      <button class="owner-logout" type="submit">{% translate "Выйти" %}</button>
     </form>
   {% endif %}
 {% endblock %}

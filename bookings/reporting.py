@@ -4,6 +4,7 @@ from datetime import datetime, time, timedelta
 from django.db.models import Avg, BigIntegerField, Count, Exists, F, OuterRef, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 from .models import (
     Booking, BookingDepositMovement, BookingPayment, CleaningTask, CottageBlock, Evidence, Incident,
@@ -108,14 +109,14 @@ def reliability_report(cottages, period):
     return {
         "checks": checks,
         "check_totals": (
-            "Всего", total_due, total_checked, round(100 * total_checked / total_due, 1) if total_due else None,
+            _("Всего"), total_due, total_checked, round(100 * total_checked / total_due, 1) if total_due else None,
         ),
         "incident_metrics": [
-            ("Зарегистрировано инцидентов", incidents["reported"]),
-            ("Устранено инцидентов", incidents["resolved"]),
-            ("Среднее время устранения, мин", round(mean.total_seconds() / 60, 1) if mean is not None else None),
-            ("Брони и резервы, затронутые новыми инцидентами", affected),
-            ("Применено замен услуг", replacements),
+            (_("Зарегистрировано инцидентов"), incidents["reported"]),
+            (_("Устранено инцидентов"), incidents["resolved"]),
+            (_("Среднее время устранения, мин"), round(mean.total_seconds() / 60, 1) if mean is not None else None),
+            (_("Брони и резервы, затронутые новыми инцидентами"), affected),
+            (_("Применено замен услуг"), replacements),
         ],
     }
 
@@ -217,15 +218,15 @@ def pilot_report(cottages, *, date_from=None, date_to=None, reliability_cottages
         "cleaning_delay": cleaning,
         "occupancy": occupancy_report(cottages, bookings, night_start, night_end),
         "deposits": [
-            ("Получено", deposits["received"]),
-            ("Возвращено", deposits["refunded"]),
-            ("Удержано", deposits["retained"]),
-            ("Остаток залогов на конец периода", deposits["balance"]),
+            (_("Получено"), deposits["received"]),
+            (_("Возвращено"), deposits["refunded"]),
+            (_("Удержано"), deposits["retained"]),
+            (_("Остаток залогов на конец периода"), deposits["balance"]),
         ],
         "cash_totals": [
-            ("Записанные возвраты", refunded),
-            ("Поступления за вычетом записанных возвратов", receipts["total"] - refunded),
-            ("Текущий остаток по заездам периода", booking_totals["due"] - paid_supplements),
+            (_("Записанные возвраты"), refunded),
+            (_("Поступления за вычетом записанных возвратов"), receipts["total"] - refunded),
+            (_("Текущий остаток по заездам периода"), booking_totals["due"] - paid_supplements),
         ],
         "period": tuple(timezone.localtime(value).date() for value in period),
         "reliability": (

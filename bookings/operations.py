@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 from django.db.models import F, OuterRef, Subquery
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 from .models import Booking, CleaningTask, Membership, Resource
 from .promises import active_slots, local_time, resource_outages, working_windows
@@ -18,8 +19,8 @@ class CleaningPlan:
     shift_issue: str = ""
 
 
-SHIFT_UNAVAILABLE = "У смотрителя нет подходящего рабочего окна на ближайшие 7 дней."
-CLEANING_OVERRUN = "Смотритель ещё не завершил уборку, которая уже вышла за расчётное время."
+SHIFT_UNAVAILABLE = _("У смотрителя нет подходящего рабочего окна на ближайшие 7 дней.")
+CLEANING_OVERRUN = _("Смотритель ещё не завершил уборку, которая уже вышла за расчётное время.")
 
 
 def cleaner_resource(cleaner, cottage):

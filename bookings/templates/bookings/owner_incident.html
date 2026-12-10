@@ -1,49 +1,50 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n %}
 
-{% block title %}Инцидент · Bosogo{% endblock %}
+{% block title %}{% translate "Инцидент" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
-  <a class="nav-link" href="{% url 'owner_incidents' %}">← Все инциденты</a>
+  <a class="nav-link" href="{% url 'owner_incidents' %}">{% translate "← Все инциденты" %}</a>
   <h1>{{ incident.resource.name }}</h1>
   <section class="booking-panel">
     <p>{{ incident.description }}</p>
-    <p>Открыт {{ incident.reported_at|date:"j E H:i" }} · {{ incident.reported_by.get_username|default:"Пользователь удалён" }}</p>
+    <p>{% blocktranslate with reported_at=incident.reported_at|date:_("j E H:i") get_username=incident.reported_by.get_username|default:_("Пользователь удалён") %}Открыт {{ reported_at }} · {{ get_username }}{% endblocktranslate %}</p>
     {% if incident.resolved_at %}
-      <p>Устранён {{ incident.resolved_at|date:"j E H:i" }} · {{ incident.resolved_by.get_username|default:"Пользователь удалён" }}</p>
+      <p>{% blocktranslate with resolved_at=incident.resolved_at|date:_("j E H:i") get_username=incident.resolved_by.get_username|default:_("Пользователь удалён") %}Устранён {{ resolved_at }} · {{ get_username }}{% endblocktranslate %}</p>
     {% elif incident.expected_end %}
-      <p>Ресурс закрыт до {{ incident.expected_end|date:"j E H:i" }} по Бишкеку.</p>
+      <p>{% blocktranslate with expected_end=incident.expected_end|date:_("j E H:i") %}Ресурс закрыт до {{ expected_end }} по Бишкеку.{% endblocktranslate %}</p>
     {% else %}
-      <p>Ресурс закрыт до устранения инцидента.</p>
+      <p>{% translate "Ресурс закрыт до устранения инцидента." %}</p>
     {% endif %}
     {% if not incident.resolved_at %}
       <form method="post" action="{% url 'owner_resolve_incident' incident.pk %}">
         {% csrf_token %}
-        <button class="button" type="submit">Отметить сбой устранённым</button>
+        <button class="button" type="submit">{% translate "Отметить сбой устранённым" %}</button>
       </form>
     {% endif %}
   </section>
   <section class="owner-form">
-    <h2>Затронутые брони и обещания</h2>
+    <h2>{% translate "Затронутые брони и обещания" %}</h2>
     {% if page %}
       <ul class="booking-list">
         {% for impact in page %}
           <li class="member-row">
             <a class="nav-link" href="{% url 'owner_booking_promises' impact.reservation.booking.reference %}">
-              {{ impact.reservation.booking.cottage.name }} · {{ impact.reservation.booking.check_in|date:"j E" }}
+              {{ impact.reservation.booking.cottage.name }} · {{ impact.reservation.booking.check_in|date:_("j E") }}
             </a>
-            <span>{{ impact.promise.title|default:"Ресурсный слот" }}</span>
+            <span>{% if impact.promise %}{% translate impact.promise.title %}{% else %}{% translate "Ресурсный слот" %}{% endif %}</span>
             <span>
               {{ impact.reservation.booking.get_status_display }}
               {% with recovery=impact.reservation.recovery_from %}
                 {% if recovery %}
-                  <small>Заменён на {{ recovery.replacement.resource.name }} · {{ recovery.replacement.start_at|date:"j E H:i" }}–{{ recovery.replacement.end_at|date:"H:i" }}</small>
-                  <small>Согласие гостя: {{ recovery.consent_note }}{% if recovery.offer %} {{ recovery.offer.accepted_at|date:"j E H:i" }}{% endif %} · {{ recovery.applied_by.get_username|default:"Пользователь удалён" }} · {{ recovery.applied_at|date:"j E H:i" }}</small>
+                  <small>{% blocktranslate with name=recovery.replacement.resource.name start_at=recovery.replacement.start_at|date:_("j E H:i") end_at=recovery.replacement.end_at|date:"H:i" %}Заменён на {{ name }} · {{ start_at }}–{{ end_at }}{% endblocktranslate %}</small>
+                  <small>{% blocktranslate with consent_note=recovery.consent_note %}Согласие гостя: {{ consent_note }}{% endblocktranslate %}{% if recovery.offer %} {{ recovery.offer.accepted_at|date:_("j E H:i") }}{% endif %} {% blocktranslate with get_username=recovery.applied_by.get_username|default:_("Пользователь удалён") applied_at=recovery.applied_at|date:_("j E H:i") %}· {{ get_username }} · {{ applied_at }}{% endblocktranslate %}</small>
                   {% if recovery.offer %}
-                    <a class="nav-link" href="{% url 'owner_recover_incident' incident.pk impact.reservation.pk %}">История предложений</a>
+                    <a class="nav-link" href="{% url 'owner_recover_incident' incident.pk impact.reservation.pk %}">{% translate "История предложений" %}</a>
                   {% endif %}
                 {% elif not incident.resolved_at and impact.reservation.status == "confirmed" and impact.reservation.booking.status == "confirmed" %}
                   {% if incident.resource.kind == "sauna" or incident.resource.kind == "transport" %}
-                    <a class="nav-link" href="{% url 'owner_recover_incident' incident.pk impact.reservation.pk %}">Подобрать замену</a>
+                    <a class="nav-link" href="{% url 'owner_recover_incident' incident.pk impact.reservation.pk %}">{% translate "Подобрать замену" %}</a>
                   {% endif %}
                 {% endif %}
               {% endwith %}
@@ -53,7 +54,7 @@
       </ul>
       {% include "bookings/incident_pages.html" %}
     {% else %}
-      <p>На момент регистрации сбоя затронутых броней не было.</p>
+      <p>{% translate "На момент регистрации сбоя затронутых броней не было." %}</p>
     {% endif %}
   </section>
 </main>

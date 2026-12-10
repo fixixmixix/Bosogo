@@ -1,16 +1,17 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n %}
 
-{% block title %}Закрытие дат · Bosogo{% endblock %}
+{% block title %}{% translate "Закрытие дат" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
-  <a class="nav-link" href="{% url 'owner_calendar' %}">← К календарю</a>
-  <h1>Закрытие дат</h1>
+  <a class="nav-link" href="{% url 'owner_calendar' %}">{% translate "← К календарю" %}</a>
+  <h1>{% translate "Закрытие дат" %}</h1>
   {% for message in messages %}<p class="owner-message" role="status">{{ message }}</p>{% endfor %}
   <div class="booking-summary">
     <section class="booking-panel">
-      <h2>Закрыть период</h2>
-      <p class="intro">В дату открытия снова можно заселять гостей.</p>
-      <form class="owner-form manual-form" method="post" data-availability="availability" data-pick-start="Выберите первый закрытый день" data-pick-end="Теперь выберите день, с которого снова открыто">
+      <h2>{% translate "Закрыть период" %}</h2>
+      <p class="intro">{% translate "В дату открытия снова можно заселять гостей." %}</p>
+      <form class="owner-form manual-form" method="post" data-availability="availability" data-pick-start="{% translate "Выберите первый закрытый день" %}" data-pick-end="{% translate "Теперь выберите день, с которого снова открыто" %}">
         {% csrf_token %}
       {{ availability|json_script:"availability" }}
         {% if form.non_field_errors %}
@@ -25,33 +26,33 @@
             </div>
           {% endfor %}
         </div>
-        <button type="submit" class="button">Закрыть даты</button>
+        <button type="submit" class="button">{% translate "Закрыть даты" %}</button>
       </form>
     </section>
     <section class="booking-panel">
-      <h2>Закрытые периоды</h2>
+      <h2>{% translate "Закрытые периоды" %}</h2>
       {% for block in blocks %}
         <dl class="receipt-details">
-          <div><dt>{{ block.cottage.name }}</dt><dd>{% if block.imported_from_ical %}Импорт iCal{% else %}{{ block.get_reason_display }}{% endif %}</dd></div>
-          <div><dt>Закрыто с</dt><dd>{{ block.check_in|date:"j E Y" }}</dd></div>
-          <div><dt>Откроется</dt><dd>{{ block.check_out|date:"j E Y" }}</dd></div>
+          <div><dt>{{ block.cottage.name }}</dt><dd>{% if block.imported_from_ical %}{% translate "Импорт iCal" %}{% else %}{{ block.get_reason_display }}{% endif %}</dd></div>
+          <div><dt>{% translate "Закрыто с" %}</dt><dd>{{ block.check_in|date:_("j E Y") }}</dd></div>
+          <div><dt>{% translate "Откроется" %}</dt><dd>{{ block.check_out|date:_("j E Y") }}</dd></div>
         </dl>
         {% if block.imported_from_ical %}
-          <p class="hint">Период обновляется через импорт iCal.</p>
+          <p class="hint">{% translate "Период обновляется через импорт iCal." %}</p>
         {% else %}
           <form method="post" action="{% url 'owner_reopen_block' block.pk %}">
             {% csrf_token %}
-            <button class="nav-link owner-logout" type="submit">Открыть этот период</button>
+            <button class="nav-link owner-logout" type="submit">{% translate "Открыть этот период" %}</button>
           </form>
         {% endif %}
       {% empty %}
-        <p class="intro">Закрытых периодов пока нет.</p>
+        <p class="intro">{% translate "Закрытых периодов пока нет." %}</p>
       {% endfor %}
       {% if blocks.paginator.num_pages > 1 %}
-        <nav class="page-nav" aria-label="Страницы закрытых периодов">
-          {% if blocks.has_previous %}<a class="nav-link" href="?page={{ blocks.previous_page_number }}">Назад</a>{% endif %}
-          <span>{{ blocks.number }} из {{ blocks.paginator.num_pages }}</span>
-          {% if blocks.has_next %}<a class="nav-link" href="?page={{ blocks.next_page_number }}">Дальше</a>{% endif %}
+        <nav class="page-nav" aria-label="{% translate "Страницы закрытых периодов" %}">
+          {% if blocks.has_previous %}<a class="nav-link" href="?page={{ blocks.previous_page_number }}">{% translate "Назад" %}</a>{% endif %}
+          <span>{% blocktranslate with number=blocks.number num_pages=blocks.paginator.num_pages %}{{ number }} из {{ num_pages }}{% endblocktranslate %}</span>
+          {% if blocks.has_next %}<a class="nav-link" href="?page={{ blocks.next_page_number }}">{% translate "Дальше" %}</a>{% endif %}
         </nav>
       {% endif %}
     </section>

@@ -24,17 +24,7 @@
       <a class="wordmark" translate="no" href="{% block brand_url %}{% url 'demo' %}{% endblock %}"><span class="mark" aria-hidden="true"></span>Bosogo</a>
       {% block header_detail %}{% endblock %}
       {% block language_switch %}
-        {% url 'set_language' as language_url %}
-        {% if language_url %}
-        <form class="language-switch" action="{{ language_url }}" method="post" aria-label="{% translate "Язык" %}">
-          {% csrf_token %}
-          <input name="next" type="hidden" value="{{ request.get_full_path }}">
-          {% for code, short, name in guest_languages %}
-            <button class="language-option" name="language" value="{{ code }}" type="submit" lang="{{ code }}"
-                    title="{{ name }}" aria-label="{{ name }}"{% if code == LANGUAGE_CODE %} aria-current="true"{% endif %}>{{ short }}</button>
-          {% endfor %}
-        </form>
-        {% endif %}
+        {% include "bookings/language_switch.html" with languages=guest_languages %}
       {% endblock %}
     </div>
   </header>

@@ -2,6 +2,7 @@ from io import BytesIO
 from uuid import NAMESPACE_URL, uuid5
 
 from django.db import transaction
+from django.utils.translation import gettext_lazy
 from PIL import Image, ImageOps
 
 from .models import CleaningIncident, Membership
@@ -21,24 +22,24 @@ class InvalidIncidentPhoto(ValueError):
 class IncidentPhotoBuffer(BytesIO):
     def write(self, data):
         if self.tell() + len(data) > MAX_PHOTO_BYTES:
-            raise InvalidIncidentPhoto("Фото должно быть не больше 2 МБ.")
+            raise InvalidIncidentPhoto(gettext_lazy("Фото должно быть не больше 2 МБ."))
         return super().write(data)
 
 
 def normalize_photo(data):
     if not 0 < len(data) <= MAX_PHOTO_BYTES:
-        raise InvalidIncidentPhoto("Фото должно быть не больше 2 МБ.")
+        raise InvalidIncidentPhoto(gettext_lazy("Фото должно быть не больше 2 МБ."))
     try:
         with Image.open(BytesIO(data), formats=["JPEG"]) as photo:
             if photo.width * photo.height > MAX_PHOTO_PIXELS:
-                raise InvalidIncidentPhoto("Отправьте фото меньшего разрешения.")
+                raise InvalidIncidentPhoto(gettext_lazy("Отправьте фото меньшего разрешения."))
             output = IncidentPhotoBuffer()
             clean = ImageOps.exif_transpose(photo).convert("RGB")
             clean.info.clear()
             clean.save(output, format="JPEG", quality=85)
             return output.getvalue()
     except (OSError, Image.DecompressionBombError) as error:
-        raise InvalidIncidentPhoto("Отправьте корректное фото JPEG.") from error
+        raise InvalidIncidentPhoto(gettext_lazy("Отправьте корректное фото JPEG.")) from error
 
 
 def active_task_for_chat(task_id, chat_id):
@@ -48,7 +49,7 @@ def active_task_for_chat(task_id, chat_id):
 def record_incident(task_id, chat_id, message_id, comment, data):
     comment = comment.strip()
     if not 1 <= len(comment) <= 500:
-        raise InvalidIncidentPhoto("Добавьте описание поломки до 500 символов.")
+        raise InvalidIncidentPhoto(gettext_lazy("Добавьте описание поломки до 500 символов."))
     photo = normalize_photo(data)
     key = uuid5(NAMESPACE_URL, f"bosogo:cleaning-incident:{chat_id}:{message_id}")
     with transaction.atomic():

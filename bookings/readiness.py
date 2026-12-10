@@ -6,6 +6,7 @@ from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Prefetch, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
+from django.utils.translation import gettext, gettext_lazy
 
 from .incidents import normalize_photo
 from .models import Booking, CleaningIncident, CleaningTask, Cottage, Evidence, IncidentImpact, Membership, Promise, Resource
@@ -94,44 +95,44 @@ def assess(promise, prep, incident_at, now):
     if not can_check(promise.booking, now):
         if promise.booking.status == Booking.Status.HOLD and promise.booking.hold_expires_at > now:
             if promise.has_open_incident:
-                return "Заблокировано", "Ресурс затронут открытым инцидентом.", evidence
-            return "Запланировано", "После подтверждения брони можно записать проверку.", evidence
-        return "История", "", evidence
+                return gettext_lazy("Заблокировано"), gettext_lazy("Ресурс затронут открытым инцидентом."), evidence
+            return gettext_lazy("Запланировано"), gettext_lazy("После подтверждения брони можно записать проверку."), evidence
+        return gettext_lazy("История"), "", evidence
     if promise.state in (State.FULFILLED, State.WAIVED):
         return promise.get_state_display(), "", evidence
     if promise.has_open_incident:
-        return "Заблокировано", "Ресурс затронут открытым инцидентом.", evidence
+        return gettext_lazy("Заблокировано"), gettext_lazy("Ресурс затронут открытым инцидентом."), evidence
     if promise.state in (State.BLOCKED, State.UNAVAILABLE) or any(not r.is_active for r in resources):
-        return "Заблокировано", "Ресурс недоступен.", evidence
+        return gettext_lazy("Заблокировано"), gettext_lazy("Ресурс недоступен."), evidence
 
-    issue = "Нет проверки."
+    issue = gettext_lazy("Нет проверки.")
     if evidence and (
         evidence.promise_version == promise.version and evidence.verification_policy == promise.verification_policy
     ):
         affected = any(r.cottage_id == promise.booking.cottage_id for r in resources)
         if promise.incident_changed_at and promise.incident_changed_at >= evidence.created_at:
-            issue = "После инцидента нужна повторная проверка."
+            issue = gettext_lazy("После инцидента нужна повторная проверка.")
         elif affected and incident_at and incident_at >= evidence.created_at:
-            issue = "После проверки есть сообщение о поломке. Нужна повторная проверка."
+            issue = gettext_lazy("После проверки есть сообщение о поломке. Нужна повторная проверка.")
         elif promise.kind == Promise.Kind.CLEANLINESS and prep.task and (
             prep.task.done_at is None or prep.task.done_at > evidence.created_at
         ):
-            issue = "После проверки изменилось состояние уборки. Нужна повторная проверка."
+            issue = gettext_lazy("После проверки изменилось состояние уборки. Нужна повторная проверка.")
         elif evidence.valid_until <= max(now, promise.due_at):
-            issue = "Срок подтверждения истёк или закончится до дедлайна."
+            issue = gettext_lazy("Срок подтверждения истёк или закончится до дедлайна.")
         else:
-            return "Готово", "", evidence
+            return gettext_lazy("Готово"), "", evidence
     elif evidence:
-        issue = "Условия проверки изменились. Нужна новая проверка."
+        issue = gettext_lazy("Условия проверки изменились. Нужна новая проверка.")
     if promise.kind == Promise.Kind.CLEANLINESS and prep.shift_issue:
-        return "Под риском", prep.shift_issue, evidence
+        return gettext_lazy("Под риском"), prep.shift_issue, evidence
     if now >= promise.due_at or (
         promise.kind == Promise.Kind.CLEANLINESS and prep.slack_minutes is not None and prep.slack_minutes < 0
     ):
-        return "Опаздывает", issue, evidence
+        return gettext_lazy("Опаздывает"), issue, evidence
     if promise.kind == Promise.Kind.CLEANLINESS and prep.predicted_at is None and evidence is None:
-        return "Недостаточно данных", "Укажите время начала уборки или оформите выезд предыдущего гостя. " + issue, evidence
-    return "Под риском", issue, evidence
+        return gettext_lazy("Недостаточно данных"), gettext("Укажите время начала уборки или оформите выезд предыдущего гостя.") + f" {issue}", evidence
+    return gettext_lazy("Под риском"), issue, evidence
 
 
 STAFF_CHECK_POLICIES = (Promise.Verification.STAFF_CHECK, Promise.Verification.PHOTO)
@@ -189,11 +190,11 @@ def lock_promise(user_id, reference, promise_id):
 
 def validate_check(promise, version, now):
     if promise.version != version:
-        raise BookingRejected("Условия изменились. Откройте проверку заново.")
+        raise BookingRejected(gettext_lazy("Условия изменились. Откройте проверку заново."))
     if not can_check(promise.booking, now):
-        raise BookingRejected("Проверку можно записать в действующей подтверждённой брони.")
+        raise BookingRejected(gettext_lazy("Проверку можно записать в действующей подтверждённой брони."))
     if promise.state in (Promise.State.FULFILLED, Promise.State.WAIVED):
-        raise BookingRejected("Это обещание уже закрыто.")
+        raise BookingRejected(gettext_lazy("Это обещание уже закрыто."))
 
 
 @transaction.atomic
@@ -205,7 +206,7 @@ def change_policy(user_id, reference, promise_id, *, version, policy):
     )
     validate_check(promise, version, timezone.now())
     if policy not in CHECK_POLICIES:
-        raise BookingRejected("Выберите ручную проверку, чек-лист или фото.")
+        raise BookingRejected(gettext_lazy("Выберите ручную проверку, чек-лист или фото."))
     if promise.verification_policy != policy:
         promise.verification_policy = policy
         promise.version += 1
@@ -239,24 +240,24 @@ def save_evidence(promise, *, user_id, version, request_key, description, photo)
         if (previous.promise_version, previous.created_by_id, previous.description, previous_photo) != (
             version, user_id, description, photo,
         ):
-            raise BookingRejected("Эта форма уже отправлена. Откройте новую проверку.")
+            raise BookingRejected(gettext_lazy("Эта форма уже отправлена. Откройте новую проверку."))
         return previous
 
     now = timezone.now()
     validate_check(promise, version, now)
     if promise.verification_policy not in CHECK_POLICIES:
-        raise BookingRejected("Для этого способа проверки нужна другая форма подтверждения.")
+        raise BookingRejected(gettext_lazy("Для этого способа проверки нужна другая форма подтверждения."))
     if promise.verification_policy == Promise.Verification.PHOTO and photo is None:
-        raise BookingRejected("Для этой проверки обязательно фото JPEG.")
+        raise BookingRejected(gettext_lazy("Для этой проверки обязательно фото JPEG."))
     if now + EVIDENCE_TTL <= promise.due_at:
-        raise BookingRejected("Запишите проверку менее чем за 24 часа до дедлайна.")
+        raise BookingRejected(gettext_lazy("Запишите проверку менее чем за 24 часа до дедлайна."))
     resources = list(Resource.objects.filter(promises=promise).order_by("pk").select_for_update())
     if active_impacts(promise.incident_impacts.all()).exists():
-        raise BookingRejected("Сначала устраните инцидент, затронувший это обещание.")
+        raise BookingRejected(gettext_lazy("Сначала устраните инцидент, затронувший это обещание."))
     if not resources or promise.state in (Promise.State.BLOCKED, Promise.State.UNAVAILABLE) or any(
         not resource.is_active for resource in resources
     ):
-        raise BookingRejected("Проверьте доступность ресурсов, прежде чем подтверждать готовность.")
+        raise BookingRejected(gettext_lazy("Проверьте доступность ресурсов, прежде чем подтверждать готовность."))
 
     task = None
     if promise.kind == Promise.Kind.CLEANLINESS:
@@ -265,7 +266,7 @@ def save_evidence(promise, *, user_id, version, request_key, description, photo)
             cottage_id=booking.cottage_id, check_out=booking.check_in, status=Booking.Status.CONFIRMED,
         ).exists()
         if previous_stay or (task is not None and task.done_at is None):
-            raise BookingRejected("Сначала оформите предыдущий выезд и завершите уборку.")
+            raise BookingRejected(gettext_lazy("Сначала оформите предыдущий выезд и завершите уборку."))
     evidence = promise.evidence.create(
         task=task, promise_version=promise.version, verification_policy=promise.verification_policy,
         request_key=request_key, created_by_id=user_id, created_at=now, valid_until=now + EVIDENCE_TTL,

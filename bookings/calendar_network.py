@@ -1,3 +1,4 @@
+from django.utils.translation import gettext_lazy as _
 import re
 import socket
 from ipaddress import ip_address, ip_network
@@ -37,7 +38,7 @@ def calendar_endpoint(url):
         ):
             raise ValueError
     except (ValueError, UnicodeError) as error:
-        raise CalendarDownloadError("Укажите прямую HTTPS-ссылку на внешний календарь.") from error
+        raise CalendarDownloadError(_("Укажите прямую HTTPS-ссылку на внешний календарь.")) from error
     target = parsed.path or "/"
     if parsed.query:
         target += "?" + parsed.query
@@ -48,13 +49,13 @@ def resolve_public_address(host):
     try:
         addresses = [ip_address(item[4][0]) for item in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)]
     except (OSError, ValueError) as error:
-        raise CalendarDownloadError("Не удалось найти адрес календаря.") from error
+        raise CalendarDownloadError(_("Не удалось найти адрес календаря.")) from error
     if not addresses or any(
         not address.is_global or address.is_multicast or address.is_reserved
         or (address.version == 6 and (address not in IPV6_UNICAST or address in IPV6_6TO4))
         for address in addresses
     ):
-        raise CalendarDownloadError("Источник должен иметь общедоступный сетевой адрес.")
+        raise CalendarDownloadError(_("Источник должен иметь общедоступный сетевой адрес."))
     return str(min(addresses, key=lambda address: address.version))
 
 
@@ -72,22 +73,22 @@ def download_calendar(url):
             )
             try:
                 if response.status != 200 or response.headers.get("Content-Encoding", "identity").lower() != "identity":
-                    raise CalendarDownloadError("Нужна прямая ссылка на файл без перенаправления или сжатия.")
+                    raise CalendarDownloadError(_("Нужна прямая ссылка на файл без перенаправления или сжатия."))
                 length = response.headers.get("Content-Length")
                 if length is not None and int(length) > MAX_FILE_BYTES:
-                    raise CalendarDownloadError("Размер файла должен быть не больше 1 МБ.")
+                    raise CalendarDownloadError(_("Размер файла должен быть не больше 1 МБ."))
                 deadline = monotonic() + 10
                 body = bytearray()
                 while chunk := response.read1(65536, decode_content=False):
                     body.extend(chunk)
                     if len(body) > MAX_FILE_BYTES:
-                        raise CalendarDownloadError("Размер файла должен быть не больше 1 МБ.")
+                        raise CalendarDownloadError(_("Размер файла должен быть не больше 1 МБ."))
                     if monotonic() > deadline:
-                        raise CalendarDownloadError("Источник слишком долго передаёт файл.")
+                        raise CalendarDownloadError(_("Источник слишком долго передаёт файл."))
                 return bytes(body)
             finally:
                 response.close()
     except CalendarDownloadError:
         raise
     except (HTTPError, OSError, ValueError) as error:
-        raise CalendarDownloadError("Не удалось скачать файл календаря по HTTPS.") from error
+        raise CalendarDownloadError(_("Не удалось скачать файл календаря по HTTPS.")) from error

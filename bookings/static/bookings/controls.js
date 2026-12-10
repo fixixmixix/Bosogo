@@ -513,4 +513,19 @@ for (const form of document.querySelectorAll("form")) {
     if (start?.type === "date" && end?.type === "date") rangeCalendar(form, start, end);
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Cabinet "More" sheet on phones: a <details> that already opens and closes without JS. Here it
+// also closes on Escape and keeps the page behind it from scrolling.
+// ---------------------------------------------------------------------------------------------
+
+for (const sheet of document.querySelectorAll("[data-sheet]")) {
+  const summary = sheet.querySelector("summary");
+  sheet.addEventListener("toggle", () => document.documentElement.classList.toggle("sheet-open", sheet.open));
+  sheet.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !sheet.open) return;
+    sheet.open = false;
+    summary.focus();
+  });
+}
 })();

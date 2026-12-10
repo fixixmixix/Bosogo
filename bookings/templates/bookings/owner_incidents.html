@@ -1,11 +1,12 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n %}
 
-{% block title %}Инциденты · Bosogo{% endblock %}
+{% block title %}{% translate "Инциденты" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
-  <h1>Инциденты</h1>
+  <h1>{% translate "Инциденты" %}</h1>
   <section class="booking-panel">
-    <h2>Сообщить о сбое ресурса</h2>
+    <h2>{% translate "Сообщить о сбое ресурса" %}</h2>
     <form method="post" class="owner-form">
       {% csrf_token %}
       {{ form.non_field_errors }}{{ form.request_key }}{{ form.request_key.errors }}
@@ -15,7 +16,7 @@
           {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
         </div>
       {% endfor %}
-      <button class="button" type="submit">Зарегистрировать сбой</button>
+      <button class="button" type="submit">{% translate "Зарегистрировать сбой" %}</button>
     </form>
   </section>
   {% if page %}
@@ -23,8 +24,8 @@
       {% for incident in page %}
         <li class="member-row">
           <a class="nav-link" href="{% url 'owner_incident' incident.pk %}">{{ incident.resource.name }}</a>
-          <span>{{ incident.reported_at|date:"j E H:i" }}</span>
-          <span>{% if incident.resolved_at %}Устранён{% else %}Открыт{% endif %}</span>
+          <span>{{ incident.reported_at|date:_("j E H:i") }}</span>
+          <span>{% if incident.resolved_at %}{% translate "Устранён" %}{% else %}{% translate "Открыт" %}{% endif %}</span>
         </li>
       {% endfor %}
     </ul>

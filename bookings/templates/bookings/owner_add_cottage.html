@@ -1,25 +1,26 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n %}
 
-{% block title %}Добавить объект · Bosogo{% endblock %}
+{% block title %}{% translate "Добавить объект" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap receipt">
-  <a class="nav-link" href="{% url 'owner_setup' %}">← Настройка объектов</a>
+  <a class="nav-link" href="{% url 'owner_setup' %}">{% translate "← Настройка объектов" %}</a>
   <section class="booking-panel">
-    <h1>Добавить объект</h1>
+    <h1>{% translate "Добавить объект" %}</h1>
     <form class="owner-form" method="post">
       {% csrf_token %}
       {{ form.request_key }}
       {% if form.request_key.errors or form.non_field_errors %}
         <div class="form-notice" role="alert">
           {{ form.non_field_errors }}
-          {% if form.request_key.errors %}<p>Откройте форму заново и повторите сохранение.</p>{% endif %}
+          {% if form.request_key.errors %}<p>{% translate "Откройте форму заново и повторите сохранение." %}</p>{% endif %}
         </div>
       {% endif %}
       {% for field in form.visible_fields %}
         <div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
       {% endfor %}
-      <p class="hint">Витрина откроется после публикации в настройках объекта.</p>
-      <button class="button" type="submit">Сохранить объект</button>
+      <p class="hint">{% translate "Витрина откроется после публикации в настройках объекта." %}</p>
+      <button class="button" type="submit">{% translate "Сохранить объект" %}</button>
     </form>
   </section>
 </main>

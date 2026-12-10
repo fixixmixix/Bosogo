@@ -13,6 +13,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
+from django.utils.translation import gettext_lazy as _
 
 from .dashboard import owned_cottages, owner_memberships
 from .forms import ResourceSettingsForm
@@ -34,26 +35,26 @@ def resource_scope(user):
 
 
 class AddResourceForm(forms.Form):
-    organization = forms.ModelChoiceField(queryset=Organization.objects.none(), label="Организация")
-    name = forms.CharField(max_length=120, label="Название")
-    kind = forms.ChoiceField(choices=Resource.Kind.choices[1:], label="Тип")
+    organization = forms.ModelChoiceField(queryset=Organization.objects.none(), label=_("Организация"))
+    name = forms.CharField(max_length=120, label=_("Название"))
+    kind = forms.ChoiceField(choices=Resource.Kind.choices[1:], label=_("Тип"))
 
 
 class MaintenanceForm(forms.Form):
-    start_at = forms.DateTimeField(label="Закрыть с", widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
-    end_at = forms.DateTimeField(label="Открыть с", widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
+    start_at = forms.DateTimeField(label=_("Закрыть с"), widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
+    end_at = forms.DateTimeField(label=_("Открыть с"), widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
 
 
 class WeeklyHoursForm(forms.Form):
-    DAYS = ("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
-    enabled = forms.BooleanField(label="Ограничивать бронирование графиком", required=False)
+    DAYS = (_("Понедельник"), _("Вторник"), _("Среда"), _("Четверг"), _("Пятница"), _("Суббота"), _("Воскресенье"))
+    enabled = forms.BooleanField(label=_("Ограничивать бронирование графиком"), required=False)
 
     def __init__(self, *args, hours, **kwargs):
         super().__init__(*args, **kwargs)
         self.initial["enabled"] = hours is not None
         for day, label in enumerate(self.DAYS):
             opens, closes = (hours or {}).get(str(day), ("", ""))
-            for edge, suffix, initial in (("start", "начало", opens), ("end", "конец", closes)):
+            for edge, suffix, initial in (("start", _("начало"), opens), ("end", _("конец"), closes)):
                 self.fields[f"{day}_{edge}"] = forms.TimeField(
                     label=f"{label}, {suffix}", required=False, initial=initial, input_formats=["%H:%M"],
                     widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
@@ -68,7 +69,7 @@ class WeeklyHoursForm(forms.Form):
         for day in range(len(self.DAYS)):
             opens, closes = data.get(f"{day}_start"), data.get(f"{day}_end")
             if (opens is None) != (closes is None) or (opens is not None and opens == closes):
-                self.add_error(f"{day}_end", "Укажите два разных времени или оставьте оба поля пустыми.")
+                self.add_error(f"{day}_end", _("Укажите два разных времени или оставьте оба поля пустыми."))
             elif opens is not None and closes is not None:
                 hours[str(day)] = (opens.isoformat(timespec="minutes"), closes.isoformat(timespec="minutes"))
         data["hours"] = hours
@@ -145,7 +146,7 @@ def edit_resource(request, resource_id=None, cottage_id=None):
             not within_weekly_hours(hours, max(start, now), end)
             for start, end in bookings.values_list("start_at", "end_at").iterator()
         ):
-            hours_form.add_error(None, "Новый график пересекается с действующей бронью или резервом.")
+            hours_form.add_error(None, _("Новый график пересекается с действующей бронью или резервом."))
             status = 409
         else:
             resource.weekly_hours = hours
@@ -158,7 +159,7 @@ def edit_resource(request, resource_id=None, cottage_id=None):
                 pk=staff.pk,
             ).exists()
             if not still_eligible or Resource.objects.filter(staff_member=staff).exclude(pk=resource.pk).exists():
-                form.add_error("staff_member", "Смотритель недоступен или уже привязан к другому ресурсу.")
+                form.add_error("staff_member", _("Смотритель недоступен или уже привязан к другому ресурсу."))
         if not form.errors:
             form.save()
             return redirect("owner_resources")
@@ -215,19 +216,19 @@ def booking_promises(request, reference):
 
 class EvidenceForm(forms.Form):
     CHECK_LABELS = {
-        Promise.Kind.CLEANLINESS: "Я проверил постель, санузел и кухню после уборки",
-        Promise.Kind.ACCESS: "Я проверил, что домик открывается по согласованной инструкции",
-        Promise.Kind.HEATING: "Я проверил работу отопления в домике",
-        Promise.Kind.HOT_WATER: "Я проверил наличие горячей воды",
-        Promise.Kind.WIFI: "Я проверил подключение к Wi-Fi и доступ в интернет",
+        Promise.Kind.CLEANLINESS: _("Я проверил постель, санузел и кухню после уборки"),
+        Promise.Kind.ACCESS: _("Я проверил, что домик открывается по согласованной инструкции"),
+        Promise.Kind.HEATING: _("Я проверил работу отопления в домике"),
+        Promise.Kind.HOT_WATER: _("Я проверил наличие горячей воды"),
+        Promise.Kind.WIFI: _("Я проверил подключение к Wi-Fi и доступ в интернет"),
     }
 
     version = forms.IntegerField(min_value=1, widget=forms.HiddenInput())
     request_key = forms.UUIDField(widget=forms.HiddenInput())
-    checked = forms.BooleanField(label="Я лично проверил выполнение этого обещания")
-    description = forms.CharField(label="Результат проверки", max_length=500, required=False, widget=forms.Textarea)
+    checked = forms.BooleanField(label=_("Я лично проверил выполнение этого обещания"))
+    description = forms.CharField(label=_("Результат проверки"), max_length=500, required=False, widget=forms.Textarea)
     photo = forms.FileField(
-        label="Фото JPEG, до 2 МБ", required=False, widget=forms.ClearableFileInput(attrs={"accept": "image/jpeg"}),
+        label=_("Фото JPEG, до 2 МБ"), required=False, widget=forms.ClearableFileInput(attrs={"accept": "image/jpeg"}),
     )
 
     def __init__(self, *args, promise_kind, **kwargs):
@@ -240,13 +241,13 @@ class EvidenceForm(forms.Form):
         if photo is None:
             return None
         if photo.size > MAX_PHOTO_BYTES:
-            raise forms.ValidationError("Файл должен быть не больше 2 МБ.")
+            raise forms.ValidationError(_("Файл должен быть не больше 2 МБ."))
         return photo.read(MAX_PHOTO_BYTES + 1)
 
 
 class PolicyForm(forms.Form):
     version = forms.IntegerField(min_value=1, widget=forms.HiddenInput())
-    policy = forms.ChoiceField(label="Способ проверки", choices=[(policy, policy.label) for policy in CHECK_POLICIES])
+    policy = forms.ChoiceField(label=_("Способ проверки"), choices=[(policy, policy.label) for policy in CHECK_POLICIES])
 
 
 @never_cache
@@ -292,7 +293,7 @@ def promise_check(request, reference, promise_id):
                 submitted.add_error(None, str(error))
                 status = 409
             else:
-                messages.success(request, "Проверка записана." if action == "record" else "Способ проверки сохранён.")
+                messages.success(request, _("Проверка записана.") if action == "record" else _("Способ проверки сохранён."))
                 return redirect("owner_promise_check", reference=reference, promise_id=promise.pk)
     history = promise.evidence.defer("photo").select_related("created_by").annotate(
         photo_available=ExpressionWrapper(
@@ -325,7 +326,7 @@ def evidence_photo(request, reference, evidence_id):
 
 
 class SaunaFailureForm(forms.Form):
-    sauna = forms.ModelChoiceField(queryset=Resource.objects.none(), label="Баня")
+    sauna = forms.ModelChoiceField(queryset=Resource.objects.none(), label=_("Баня"))
 
 
 @never_cache

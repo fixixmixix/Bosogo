@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef
 from django.utils import timezone
+from django.utils.translation import gettext_lazy
 
 from .models import Booking, IncidentImpact, RecoveryOffer, ResourceReservation
 from .readiness import can_check
@@ -35,7 +36,7 @@ def publish_offer(user_id, incident_id, original, *, resource_id, start, end):
     slot = next((slot for slot in outage_replacements(incident, original, now)
                  if (slot.resource.pk, slot.start_at, slot.end_at) == (resource_id, start, end)), None)
     if slot is None:
-        raise BookingRejected("Вариант больше недоступен. Выберите другой слот.")
+        raise BookingRejected(gettext_lazy("Вариант больше недоступен. Выберите другой слот."))
     promise = booking.promises.get(kind=RECOVERABLE_SERVICES[original.resource.kind], resources=original.resource_id)
     current = available_offers(RecoveryOffer.objects.filter(original=original), now).first()
     if current and (current.incident_id, current.target_id, current.start_at, current.end_at) == (
@@ -55,7 +56,7 @@ def accept_offer(booking_id, offer_id):
     booking = Booking.objects.select_for_update(no_key=True).get(pk=booking_id)
     now = timezone.now()
     if booking.guest_anonymized_at or not can_check(booking, now):
-        raise BookingRejected("Бронь больше недоступна.")
+        raise BookingRejected(gettext_lazy("Бронь больше недоступна."))
     offer = available_offers(RecoveryOffer.objects.filter(original__booking_id=booking.pk), now).get(pk=offer_id)
     if offer.accepted_at is None:
         offer.accepted_at = now
@@ -71,10 +72,10 @@ def apply_accepted_offer(user_id, incident_id, original, offer_id):
     if existing is not None:
         return existing
     if not available_offers(RecoveryOffer.objects.filter(pk=offer.pk, accepted_at__isnull=False), timezone.now()).exists():
-        raise BookingRejected("Нужно действующее согласие гостя на этот вариант.")
+        raise BookingRejected(gettext_lazy("Нужно действующее согласие гостя на этот вариант."))
     recovery = apply_outage_replacement(
         user_id, incident_id, original.pk, resource_id=offer.target_id, start=offer.start_at, end=offer.end_at,
-        consent_note="Гость подтвердил замену в паспорте брони.",
+        consent_note=gettext_lazy("Гость подтвердил замену в паспорте брони."),
     )
     recovery.offer = offer
     recovery.save(update_fields=["offer"])

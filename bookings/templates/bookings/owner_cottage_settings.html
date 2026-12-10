@@ -1,15 +1,16 @@
 {% extends "bookings/owner_base.html" %}
+{% load i18n %}
 
-{% block title %}Тариф и публикация · Bosogo{% endblock %}
+{% block title %}{% translate "Тариф и публикация" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap receipt">
-  <a class="nav-link" href="{% url 'owner_setup' %}">← Настройка объектов</a>
+  <a class="nav-link" href="{% url 'owner_setup' %}">{% translate "← Настройка объектов" %}</a>
   <section class="booking-panel">
-    <h1>Тариф и публикация</h1>
+    <h1>{% translate "Тариф и публикация" %}</h1>
     <p class="intro">{{ cottage.name }}</p>
-    <a class="nav-link" href="{% url 'owner_cottage_rate_history' cottage.pk %}">История тарифов</a>
-    <a class="nav-link" href="{% url 'owner_cottage_calendar_feed' cottage.pk %}">Экспорт календаря iCal</a>
-    <a class="nav-link" href="{% url 'owner_cottage_ical_import' cottage.pk %}">Импорт календаря iCal</a>
+    <a class="nav-link" href="{% url 'owner_cottage_rate_history' cottage.pk %}">{% translate "История тарифов" %}</a>
+    <a class="nav-link" href="{% url 'owner_cottage_calendar_feed' cottage.pk %}">{% translate "Экспорт календаря iCal" %}</a>
+    <a class="nav-link" href="{% url 'owner_cottage_ical_import' cottage.pk %}">{% translate "Импорт календаря iCal" %}</a>
     <form class="owner-form" method="post">
       {% csrf_token %}
       {{ form.non_field_errors }}
@@ -24,8 +25,8 @@
           {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
         </div>
       {% endfor %}
-      <p class="hint">Тариф применяется к новым заявкам. Закрытие витрины останавливает новые заявки, существующие остаются в кабинете.</p>
-      <button class="button" type="submit">Сохранить</button>
+      <p class="hint">{% translate "Тариф применяется к новым заявкам. Закрытие витрины останавливает новые заявки, существующие остаются в кабинете." %}</p>
+      <button class="button" type="submit">{% translate "Сохранить" %}</button>
     </form>
   </section>
 </main>
