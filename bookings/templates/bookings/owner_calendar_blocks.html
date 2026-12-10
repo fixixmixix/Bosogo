@@ -10,8 +10,9 @@
     <section class="booking-panel">
       <h2>Закрыть период</h2>
       <p class="intro">В дату открытия снова можно заселять гостей.</p>
-      <form class="owner-form manual-form" method="post">
+      <form class="owner-form manual-form" method="post" data-availability="availability" data-pick-start="Выберите первый закрытый день" data-pick-end="Теперь выберите день, с которого снова открыто">
         {% csrf_token %}
+      {{ availability|json_script:"availability" }}
         {% if form.non_field_errors %}
           <div class="form-notice" role="alert">{{ form.non_field_errors }}</div>
         {% endif %}

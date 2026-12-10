@@ -7,10 +7,12 @@ from django.db import OperationalError, connection
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.translation import gettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_safe
 
 from .forms import StorefrontBookingForm
+from .availability import busy_nights
 from .gallery import demo_gallery
 from .models import Booking, Cottage, Resource, ResourceReservation
 from .services import BookingRejected, reserve
@@ -88,7 +90,8 @@ def storefront(request, slug):
 
     return render(
         request, "bookings/storefront.html", {"cottage": cottage, "form": form, "paused": paused,
-         "gallery": demo_gallery() if cottage.is_demo else ()}, status=status
+         "gallery": demo_gallery() if cottage.is_demo else (),
+         "availability": busy_nights(cottage, today)}, status=status
     )
 
 
@@ -98,11 +101,19 @@ def reservation(request, reference):
     booking = get_object_or_404(Booking.objects.select_related("cottage"), reference=reference)
     remaining = booking.hold_expires_at - timezone.now()
     active_hold = booking.status == Booking.Status.HOLD and remaining > timedelta(0)
+    nights = (booking.check_out - booking.check_in).days
+    if booking.status == Booking.Status.HOLD:
+        state = "hold" if active_hold else "expired"
+    else:
+        state = booking.status
     response = render(
         request,
         "bookings/reservation.html",
         {
             "booking": booking,
+            "state": state,
+            "nights": nights_label(nights),
+            "photo": "bookings/cabin/exterior-900.webp" if booking.cottage.is_demo else None,
             "active_hold": active_hold,
             "hold_remaining_ms": math.ceil(remaining / timedelta(milliseconds=1)) if active_hold else 0,
             "services": booking.resource_reservations.exclude(
@@ -114,3 +125,13 @@ def reservation(request, reference):
     )
     response["Referrer-Policy"] = "strict-origin"
     return response
+
+
+def nights_label(count):
+    if count % 10 == 1 and count % 100 != 11:
+        word = gettext("ночь")
+    elif 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
+        word = gettext("ночи")
+    else:
+        word = gettext("ночей")
+    return f"{count} {word}"

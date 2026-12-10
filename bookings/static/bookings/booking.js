@@ -18,17 +18,21 @@ if (form) {
     return count + " " + (nightWords[index] || nightWords[0] || "");
   }
 
+  const dayValue = (input) => (/^\d{4}-\d{2}-\d{2}$/.test(input.value) ? Date.parse(input.value + "T00:00:00Z") : NaN);
+
   function renderEstimate() {
-    departure.min = Number.isFinite(arrival.valueAsNumber)
-      ? new Date(arrival.valueAsNumber + day).toISOString().slice(0, 10)
-      : departure.getAttribute("data-initial-min");
-    const nights = (departure.valueAsNumber - arrival.valueAsNumber) / day;
+    if (arrival.type === "date") {
+      departure.min = Number.isFinite(dayValue(arrival))
+        ? new Date(dayValue(arrival) + day).toISOString().slice(0, 10)
+        : departure.getAttribute("data-initial-min");
+    }
+    const nights = (dayValue(departure) - dayValue(arrival)) / day;
     if (!Number.isFinite(nights) || nights <= 0) {
       estimate.hidden = true;
       return;
     }
 
-    const firstDay = new Date(arrival.valueAsNumber).getUTCDay();
+    const firstDay = new Date(dayValue(arrival)).getUTCDay();
     let weekendNights = Math.floor(nights / 7) * 2;
     for (let offset = 0; offset < nights % 7; offset += 1) {
       const weekday = (firstDay + offset) % 7;
@@ -88,7 +92,43 @@ if (form) {
   departure.addEventListener("change", renderEstimate);
   renderEstimate();
 
-  const error = form.querySelector("[data-errors], [aria-invalid='true']");
+  // Optional service: the time fields only matter once a service is picked. Picking one
+  // suggests an evening slot on the arrival day, which the guest can change.
+  for (const prefix of ["service", "second_service"]) {
+    const times = form.querySelector(`[data-service-times="${prefix}"]`);
+    const startTime = form.elements[`${prefix}_start`];
+    const endTime = form.elements[`${prefix}_end`];
+    if (!times || !startTime || !endTime) continue;
+    const choice = () => form.querySelector(`input[name="${prefix}_resource"]:checked`)?.value
+      ?? form.elements[`${prefix}_resource`]?.value ?? "";
+    const suggest = () => {
+      if (!arrival.value) return;
+      startTime.value = arrival.value + "T18:00";
+      endTime.value = arrival.value + "T20:00";
+      times.dataset.suggested = "";
+    };
+    const showTimes = (picking) => {
+      const picked = choice() !== "";
+      if (picking && !picked) {
+        startTime.value = "";
+        endTime.value = "";
+        delete times.dataset.suggested;
+      }
+      if (picked && !startTime.value && !endTime.value) suggest();
+      times.hidden = !(picked || startTime.value || endTime.value || times.querySelector(".errorlist"));
+    };
+    for (const input of [startTime, endTime]) {
+      input.addEventListener("input", () => delete times.dataset.suggested);
+    }
+    form.addEventListener("change", (event) => {
+      if (event.target.name === `${prefix}_resource`) showTimes(true);
+      if (event.target === arrival && times.dataset.suggested !== undefined && choice() !== "") suggest();
+    });
+    showTimes(false);
+  }
+
+  const error = form.querySelector("[data-errors], [aria-invalid='true']:not([type='hidden'])")
+    || (form.querySelector(".date-picker[data-invalid]") && form.querySelector(".date-picker .date-end"));
   if (error) error.focus();
 }
 

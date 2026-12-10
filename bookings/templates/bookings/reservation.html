@@ -1,18 +1,26 @@
 {% extends "bookings/base.html" %}
-{% load i18n l10n %}
+{% load i18n l10n static %}
 
 {% block title %}{% translate "Статус заявки" %} · Bosogo{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 
 {% block content %}
-<main id="main" class="wrap receipt">
-  <section class="booking-panel" aria-labelledby="reservation-title">
-    <p class="location">{{ booking.cottage.name }}</p>
-    <h1 id="reservation-title">
-      {% if active_hold %}{% translate "Даты зарезервированы" %}
-      {% elif booking.status == "hold" %}{% translate "Резерв истёк" %}
-      {% else %}{% translate booking.get_status_display %}{% endif %}
-    </h1>
+<main id="main" class="wrap receipt reservation">
+  <section class="booking-panel reservation-card" data-state="{{ state }}" aria-labelledby="reservation-title">
+    {% if photo %}
+      <img class="reservation-photo" src="{% static photo %}" alt="" width="900" height="600" decoding="async">
+    {% endif %}
+    <div class="reservation-hero">
+      <span class="reservation-mark" aria-hidden="true"></span>
+      <div>
+        <p class="location">{{ booking.cottage.name }}</p>
+        <h1 id="reservation-title">
+          {% if active_hold %}{% translate "Даты зарезервированы" %}
+          {% elif booking.status == "hold" %}{% translate "Резерв истёк" %}
+          {% else %}{% translate booking.get_status_display %}{% endif %}
+        </h1>
+      </div>
+    </div>
     {% if active_hold %}
       <p class="intro">{% blocktranslate with expires=booking.hold_expires_at|date:_("j E в H:i")|lower %}Резерв действует до {{ expires }} по Бишкеку.{% endblocktranslate %}</p>
       <p class="hold-countdown" data-hold-ms="{{ hold_remaining_ms|unlocalize }}" hidden>
@@ -21,21 +29,45 @@
     {% elif booking.status == "hold" and booking.cottage.is_published %}
       <p class="intro">{% translate "Вернитесь к форме, чтобы проверить доступность дат и создать новую заявку." %}</p>
     {% endif %}
+
+    <div class="stay-dates">
+      <div class="stay-end">
+        <span>{% translate "Заезд" %}</span>
+        <strong>{{ booking.check_in|date:_("D, j E")|lower|capfirst }}</strong>
+        <small>{{ booking.check_in|date:"Y" }}</small>
+      </div>
+      <div class="stay-nights"><span>{{ nights }}</span></div>
+      <div class="stay-end">
+        <span>{% translate "Выезд" %}</span>
+        <strong>{{ booking.check_out|date:_("D, j E")|lower|capfirst }}</strong>
+        <small>{{ booking.check_out|date:"Y" }}</small>
+      </div>
+    </div>
+
     <dl class="receipt-details">
-      <div><dt>{% translate "Заезд" %}</dt><dd>{{ booking.check_in|date:_("j E Y")|lower }}</dd></div>
-      <div><dt>{% translate "Выезд" %}</dt><dd>{{ booking.check_out|date:_("j E Y")|lower }}</dd></div>
-      <div><dt>{% translate "Стоимость проживания" %}</dt><dd>{{ booking.total_price }} {% translate "сом" %}</dd></div>
+      <div class="visually-hidden"><dt>{% translate "Заезд" %}</dt><dd>{{ booking.check_in|date:_("j E Y")|lower }}</dd></div>
+      <div class="visually-hidden"><dt>{% translate "Выезд" %}</dt><dd>{{ booking.check_out|date:_("j E Y")|lower }}</dd></div>
       {% for slot in services %}
         <div><dt>{{ slot.resource.name }}</dt><dd>{{ slot.start_at|date:_("j E H:i")|lower }}–{{ slot.end_at|date:"H:i" }}</dd></div>
       {% endfor %}
+      <div class="receipt-total"><dt>{% translate "Стоимость проживания" %}</dt><dd>{{ booking.total_price }} {% translate "сом" %}</dd></div>
     </dl>
+
+    {% if active_hold %}
+      <ol class="reservation-steps" aria-label="{% translate "Что дальше" %}">
+        <li class="is-done"><strong>{% translate "Даты зарезервированы" %}</strong></li>
+        <li class="is-current"><strong>{% translate "Предоплата" %}</strong><span>{% translate "Договоритесь с владельцем и переведите предоплату." %}</span></li>
+        <li><strong>{% translate "Подтверждение" %}</strong><span>{% translate "Владелец проверит перевод и подтвердит бронь." %}</span></li>
+      </ol>
+    {% endif %}
+
     {% if booking.cottage.is_demo %}
-      <p class="hint">{% translate "Это тестовая заявка. Переводить деньги не нужно." %}</p>
+      <p class="hint reservation-note">{% translate "Это тестовая заявка. Переводить деньги не нужно." %}</p>
     {% elif active_hold %}
-      <section aria-labelledby="prepayment-heading">
+      <section class="prepayment" aria-labelledby="prepayment-heading">
         <h2 id="prepayment-heading">{% translate "Предоплата" %}</h2>
         {% if booking.requested_prepayment_amount %}
-          <p>{% translate "Сумма предоплаты:" %} <strong>{{ booking.requested_prepayment_amount }} {% translate "сом" %}</strong></p>
+          <p class="prepayment-amount">{% translate "Сумма предоплаты:" %} <strong>{{ booking.requested_prepayment_amount }} {% translate "сом" %}</strong></p>
         {% endif %}
         {% if booking.prepayment_instructions %}
           <div class="field" data-copy-group data-copy-success="{% translate "Инструкция скопирована." %}" data-copy-fallback="{% translate "Инструкция выделена. Скопируйте её вручную." %}">
@@ -53,7 +85,7 @@
       </section>
     {% endif %}
     {% if booking.cottage.is_published %}
-      <a class="button" href="{% url 'storefront' booking.cottage.slug %}">{% translate "Вернуться к домику" %}</a>
+      <a class="button" href="{% url 'storefront' booking.cottage.slug %}">{% if state == "expired" %}{% translate "Выбрать даты заново" %}{% else %}{% translate "Вернуться к домику" %}{% endif %}</a>
     {% endif %}
   </section>
 </main>
