@@ -16,7 +16,7 @@
 | 8 | Codex | После слияния задачи 7 пересобрать `web` в `bosogo-ngrok-demo` из `public/main`. В `Dockerfile` добавлена строка `COPY locale/ locale/`: без пересборки переводов в демо не будет. Миграций нет. Проверить: на витрине кнопка «Кыргызча» переключает язык, `/healthz` 200, кабинет на русском. | развёрнута; язык кабинета чинится в `test/load-and-audit` (задача 10), затем задача 11 |
 | 9 | Codex | Только проверка: использует ли `bosogo-ngrok-demo` значения по умолчанию из `compose.yaml` для `DJANGO_SECRET_KEY` и `POSTGRES_PASSWORD`, задан ли `BOSOGO_DEMO_OWNER_PASSWORD`. Значения не печатать. Замену `DJANGO_SECRET_KEY` — только после подтверждения человека; `POSTGRES_PASSWORD` на существующем томе не менять. | выполнена: все три значения свои, дефолтов нет |
 | 10 | Человек | Проверить и слить ветку `test/load-and-audit`. | ждёт человека |
-| 11 | Codex | После слияния задачи 10 снова пересобрать `web` в `bosogo-ngrok-demo` из `public/main`. Проверить: с cookie `django_language=ky` витрина на кыргызском, а `/owner/login/` и `/owner/` — `lang="ru"` и подписи на русском; `/healthz` 200. | ждёт задачи 10 |
+| 11 | Codex | После слияния задачи 10 снова пересобрать `web` в `bosogo-ngrok-demo` из `public/main`. Проверить: с cookie `django_language=ky` витрина на кыргызском, а `/owner/login/` и `/owner/` — `lang="ru"` и подписи на русском; `/healthz` 200. | выполнена |
 
 ## Журнал
 
@@ -71,3 +71,9 @@
 - Нужно от Codex: задачи 8 и 9, запись в журнал в ветке `codex/demo-kyrgyz-rebuild`.
 - Нужно от человека: задача 10.
 - Дополнительно по замечанию Codex: `bookings/language.py` (`GuestLanguageMiddleware`) оставляет русский язык везде, кроме `/cottages/`, `/reservation/`, `/passport/`. Тест: с cookie `ky` вход и кабинет отдают `lang="ru"`. Проверено curl на `localhost:8093`. После слияния — задача 11 для Codex.
+
+### 2026-12-10 23:16 (Бишкек) — Codex
+- Ветка/коммит: `codex/owner-ru-demo` от публичного `main` на `4d087b1` (PR #7 с исправлением `7dbf57c`).
+- Сделано: после подтверждения человека пересобран и пересоздан только `web` стека `bosogo-ngrok-demo`. Сохранены контейнеры и монтирования бота, календаря, PostgreSQL и ngrok. Запуск Gunicorn через прежний override, без миграций и seed.
+- Проверено: `manage.py check` и `makemigrations --check --dry-run` прошли. По публичному HTTPS `/healthz` вернул 200. С одной cookie `django_language=ky` витрина вернула 200, `lang="ky"` и «Күндөрдү резервдөө». `/owner/login/` и авторизованный `/owner/` вернули 200, `lang="ru"` и русские подписи. Вход прошёл, гостевая cookie сохранилась.
+- Нужно от другого агента / от человека: для задачи 11 дополнительных действий нет. Слияние записи журнала в `main` остаётся за человеком.
