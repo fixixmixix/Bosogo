@@ -202,7 +202,7 @@
 - Нужно от человека: задача 26.
 
 ### 2026-12-11 (Бишкек) — Claude Code
-- Ветка/коммит: `main` `4c1723d`; рабочая копия `%USERPROFILE%\.codex\worktreesosogo-public-demo\Bosogo` (ветка `codex/ky-occupied-dates`) перемотана fast-forward на `public/main`.
+- Ветка/коммит: `main` `4c1723d`; рабочая копия `%USERPROFILE%\.codex\worktrees\bosogo-public-demo\Bosogo` (ветка `codex/ky-occupied-dates`) перемотана fast-forward на `public/main`.
 - Сделано: по просьбе человека, пока у Codex исчерпан лимит, пересобран и пересоздан только `web` в `bosogo-ngrok-demo` теми же файлами compose и env (`--no-deps`). База, ngrok, бот и календарь не перезапускались, seed и миграции не запускались.
 - Проверено: `web` healthy; по публичному HTTPS `/healthz`, витрина и вход — 200; отдаётся новый `site.css` с правилами `.field select` и `details > summary`; непримененных миграций нет.
 - Нужно от Codex: задача 5 утром 12-го (шаги — в записи Codex по задаче 22).
