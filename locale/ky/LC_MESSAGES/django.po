@@ -199,7 +199,7 @@ msgid "Завершена"
 msgstr "Аяктады"
 
 msgid "j E в H:i"
-msgstr "j E, H:i"
+msgstr "j-E, H:i"
 
 #, python-format
 msgid "Резерв действует до %(expires)s по Бишкеку."
@@ -363,3 +363,12 @@ msgstr "Маалымат жетишсиз"
 
 msgid "Опаздывает"
 msgstr "Кечигүүдө"
+
+msgid "j E Y"
+msgstr "j-E Y-ж."
+
+msgid "j E H:i"
+msgstr "j-E, H:i"
+
+msgid "j E Y, H:i"
+msgstr "j-E Y-ж., H:i"

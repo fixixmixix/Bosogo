@@ -8,7 +8,8 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import Client, TransactionTestCase
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.formats import date_format
 
 from .management.commands.compile_locale import parse
 from .models import Cottage, Membership, Organization, Resource
@@ -114,6 +115,10 @@ class KyrgyzGuestPagesTests(TransactionTestCase):
         self.assertContains(receipt, "Күндөр резервделди")
         self.assertContains(receipt, "Бишкек убактысы менен")
         self.assertNotContains(receipt, " в ")
+        with translation.override("ky"):
+            month = date_format(self.day, "E")
+        self.assertContains(receipt, f"{self.day.day}-{month.lower()} {self.day.year}-ж.")
+        self.assertNotContains(receipt, month)
 
         confirm_prepayment(self.owner.pk, booking.reference, 1000)
         self.client.force_login(self.owner)
@@ -124,6 +129,7 @@ class KyrgyzGuestPagesTests(TransactionTestCase):
         passport = client.get(passport_url)
         self.assertContains(passport, "Брондун паспорту")
         self.assertContains(passport, "14:00дөн баштап")
+        self.assertContains(passport, f"{self.day.day}-{month.lower()} {self.day.year}-ж., 14:00дөн баштап")
         self.assertContains(passport, "<dt>Мончо</dt>")
         self.assertNotContains(passport, "Паспорт брони")
         self.assertContains(Client().get(passport_url), "Паспорт брони")
