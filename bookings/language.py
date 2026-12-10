@@ -18,3 +18,12 @@ class GuestLanguageMiddleware:
             translation.activate(settings.LANGUAGE_CODE)
             request.LANGUAGE_CODE = settings.LANGUAGE_CODE
         return self.get_response(request)
+
+
+# Code, short label and full name for the switcher in the guest header. Each name is written
+# in its own language so a guest finds theirs whatever the page is in now.
+GUEST_LANGUAGES = (("ru", "РУ", "Русский"), ("ky", "КЫ", "Кыргызча"), ("en", "EN", "English"))
+
+
+def guest_languages(request):
+    return {"guest_languages": GUEST_LANGUAGES}

@@ -1,0 +1,505 @@
+# English translation of the Bosogo guest pages (storefront, reservation, passport).
+# Compile with: python manage.py compile_locale
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "К содержанию"
+msgstr "Skip to content"
+
+msgid "Тарифы и заявка на бронирование."
+msgstr "Rates and booking request."
+
+msgid "Выберите даты и отправьте заявку на бронирование."
+msgstr "Choose your dates and send a booking request."
+
+msgid "Демо-объект"
+msgstr "Demo"
+
+msgid "Кабинет"
+msgstr "Host login"
+
+msgid "Выбрать даты"
+msgstr "Choose dates"
+
+msgid "Воскресенье–четверг"
+msgstr "Sunday–Thursday"
+
+msgid "Пятница и суббота"
+msgstr "Friday and Saturday"
+
+msgid "сом"
+msgstr "som"
+
+msgid "за ночь"
+msgstr "per night"
+
+msgid "Бронирование"
+msgstr "Booking"
+
+msgid "Сейчас объект не принимает новые заявки через витрину."
+msgstr "This place is not taking new requests online right now."
+
+msgid "Укажите даты и контакты. Резерв действует 30 минут."
+msgstr "Enter your dates and contacts. We hold the dates for 30 minutes."
+
+msgid "Откройте страницу заново и повторите заявку."
+msgstr "Reload the page and send the request again."
+
+msgid "Стоимость проживания"
+msgstr "Price of the stay"
+
+msgid "Зарезервировать даты"
+msgstr "Hold these dates"
+
+msgid "Для теста используйте вымышленные имя и телефон."
+msgstr "This is a demo: use a made-up name and phone number."
+
+msgid "Заезд"
+msgstr "Check-in"
+
+msgid "Выезд"
+msgstr "Check-out"
+
+msgid "Имя"
+msgstr "Name"
+
+msgid "Телефон для связи"
+msgstr "Phone number"
+
+msgid "Число гостей"
+msgstr "Guests"
+
+msgid "Дополнительная услуга"
+msgstr "Extra service"
+
+msgid "Начало услуги"
+msgstr "Service starts"
+
+msgid "Конец услуги"
+msgstr "Service ends"
+
+msgid "Вторая услуга"
+msgstr "Second service"
+
+msgid "Начало второй услуги"
+msgstr "Second service starts"
+
+msgid "Конец второй услуги"
+msgstr "Second service ends"
+
+msgid "Укажите номер телефона с цифрами и кодом страны при необходимости."
+msgstr "Enter a phone number in digits, with the country code if needed."
+
+msgid "В номере телефона должно быть от 7 до 15 цифр."
+msgstr "A phone number has 7 to 15 digits."
+
+msgid "Дата выезда должна быть позже даты заезда."
+msgstr "Check-out must be after check-in."
+
+msgid "Для каждой выбранной услуги укажите ресурс, начало и конец."
+msgstr "For each service you add, choose what it is and when it starts and ends."
+
+msgid "Выберите услугу другого типа. Можно добавить одну баню и один трансфер."
+msgstr "Choose a different kind of service. You can add one sauna and one transfer."
+
+msgid "Баня"
+msgstr "Sauna"
+
+msgid "Транспорт"
+msgstr "Transfer"
+
+msgid "Владелец закрыл часть выбранных дат. Выберите другой период."
+msgstr "The host has closed some of these dates. Please choose other dates."
+
+msgid "Эта форма уже отправлена. Обновите страницу для новой заявки."
+msgstr "This form was already sent. Reload the page to make a new request."
+
+msgid "Укажите будущие даты или заезд сегодня и более поздний выезд."
+msgstr "Choose future dates, or check in today and check out later."
+
+msgid "Часть выбранных дат уже занята. Выберите другие даты."
+msgstr "Some of these dates are already taken. Please choose other dates."
+
+msgid "У вас несколько активных резервов. Дождитесь окончания одного из них."
+msgstr "You already hold several dates. Wait until one of the holds ends."
+
+msgid "Ресурс не относится к выбранному заказу."
+msgstr "This service does not belong to this booking."
+
+msgid "Вместимость ресурса «%(name)s» — %(capacity)s."
+msgstr "“%(name)s” fits %(capacity)s guests."
+
+msgid "Услуга должна занимать действительный интервал между заездом и выездом."
+msgstr "The service must fit between check-in and check-out."
+
+msgid "Ресурс «%(name)s» недоступен."
+msgstr "“%(name)s” is not available."
+
+msgid "Ресурс «%(name)s» закрыт из-за инцидента."
+msgstr "“%(name)s” is closed because of a breakdown."
+
+msgid "Ресурс «%(name)s» не работает в выбранное время."
+msgstr "“%(name)s” is not open at that time."
+
+msgid "Ресурс «%(name)s» занят в выбранное время."
+msgstr "“%(name)s” is taken at that time."
+
+msgid "Ресурс недоступен для этого заказа."
+msgstr "This service is not available for this booking."
+
+msgid "Время начала услуги уже прошло. Создайте новый резерв."
+msgstr "The service start time has passed. Please make a new request."
+
+msgid "Слишком много заявок"
+msgstr "Too many requests"
+
+msgid "Слишком много попыток бронирования"
+msgstr "Too many booking attempts"
+
+msgid "Подождите %(retry_after)s сек. и попробуйте отправить заявку снова."
+msgstr "Wait %(retry_after)s seconds and send the request again."
+
+msgid "К форме бронирования"
+msgstr "Back to the booking form"
+
+msgid "Статус заявки"
+msgstr "Request status"
+
+msgid "Даты зарезервированы"
+msgstr "Your dates are on hold"
+
+msgid "Резерв истёк"
+msgstr "The hold has expired"
+
+msgid "Ожидает предоплату"
+msgstr "Waiting for prepayment"
+
+msgid "Подтверждена"
+msgstr "Confirmed"
+
+msgid "Отменена"
+msgstr "Cancelled"
+
+msgid "Завершена"
+msgstr "Completed"
+
+msgid "j E в H:i"
+msgstr "M j, H:i"
+
+msgid "Резерв действует до %(expires)s по Бишкеку."
+msgstr "We hold the dates until %(expires)s, Bishkek time."
+
+msgid "Осталось"
+msgstr "Time left"
+
+msgid "Вернитесь к форме, чтобы проверить доступность дат и создать новую заявку."
+msgstr "Go back to the form to check the dates and send a new request."
+
+msgid "Это тестовая заявка. Переводить деньги не нужно."
+msgstr "This is a test request. Do not send any money."
+
+msgid "Предоплата"
+msgstr "Prepayment"
+
+msgid "Сумма предоплаты:"
+msgstr "Prepayment amount:"
+
+msgid "Инструкция скопирована."
+msgstr "Instructions copied."
+
+msgid "Инструкция выделена. Скопируйте её вручную."
+msgstr "Instructions selected. Copy them by hand."
+
+msgid "Инструкция владельца"
+msgstr "Host's instructions"
+
+msgid "Копировать инструкцию"
+msgstr "Copy instructions"
+
+msgid "После перевода владелец проверит поступление и подтвердит бронь."
+msgstr "After your transfer the host checks the payment and confirms the booking."
+
+msgid "Дождитесь сообщения владельца, чтобы согласовать способ перевода."
+msgstr "Wait for the host's message to agree on how to pay."
+
+msgid "Дождитесь сообщения владельца по номеру из заявки. Согласуйте сумму и способ перевода перед оплатой."
+msgstr "The host will message the number in your request. Agree on the amount and how to pay before sending money."
+
+msgid "Вернуться к домику"
+msgstr "Back to the cabin"
+
+msgid "Паспорт брони"
+msgstr "Booking passport"
+
+msgid "Текущие условия"
+msgstr "Current terms"
+
+msgid "версия %(number)s"
+msgstr "version %(number)s"
+
+msgid "Версия %(number)s"
+msgstr "Version %(number)s"
+
+msgid "Время по Бишкеку."
+msgstr "Times are in Bishkek time."
+
+msgid "Предыдущие условия"
+msgstr "Earlier terms"
+
+msgid "Записано %(recorded)s."
+msgstr "Recorded %(recorded)s."
+
+msgid "Исходные условия"
+msgstr "Original terms"
+
+msgid "Подтверждение брони"
+msgstr "Booking confirmed"
+
+msgid "Перенос дат"
+msgstr "Dates moved"
+
+msgid "Замена услуги"
+msgstr "Service replaced"
+
+msgid "Предложение больше недоступно. Свяжитесь с владельцем."
+msgstr "This offer is no longer available. Please contact the host."
+
+msgid "Предложенная замена"
+msgstr "Suggested replacement"
+
+msgid "Ваше согласие записано. Владелец проверит и применит замену."
+msgstr "Your consent is recorded. The host will check and apply the change."
+
+msgid "Подтвердите до %(deadline)s. Стоимость брони сохранится."
+msgstr "Confirm by %(deadline)s. The price of the booking stays the same."
+
+msgid "Согласиться на этот слот"
+msgstr "Accept this time"
+
+msgid "Согласованные изменения"
+msgstr "Agreed changes"
+
+msgid "Готовность"
+msgstr "Readiness"
+
+msgid "Чистота"
+msgstr "Cleaning"
+
+msgid "Горячая вода"
+msgstr "Hot water"
+
+msgid "Отопление"
+msgstr "Heating"
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+msgid "Трансфер"
+msgstr "Transfer"
+
+msgid "Доступ в домик"
+msgstr "Access to the cabin"
+
+msgid "Запланировано"
+msgstr "Planned"
+
+msgid "Под риском"
+msgstr "At risk"
+
+msgid "Готово"
+msgstr "Ready"
+
+msgid "Заблокировано"
+msgstr "Blocked"
+
+msgid "Недоступно"
+msgstr "Unavailable"
+
+msgid "Выполнено"
+msgstr "Done"
+
+msgid "Снято"
+msgstr "Withdrawn"
+
+msgid "История"
+msgstr "History"
+
+msgid "Стоимость брони"
+msgstr "Price of the booking"
+
+msgid "%(day)s, с 14:00"
+msgstr "%(day)s, from 14:00"
+
+msgid "%(day)s, до 12:00"
+msgstr "%(day)s, until 12:00"
+
+msgid "Другая услуга"
+msgstr "Other service"
+
+msgid "Недостаточно данных"
+msgstr "Not enough data"
+
+msgid "Опаздывает"
+msgstr "Running late"
+
+msgid "j E Y"
+msgstr "F j, Y"
+
+msgid "j E H:i"
+msgstr "M j, H:i"
+
+msgid "j E Y, H:i"
+msgstr "F j, Y, H:i"
+
+msgid "Выберите допустимые даты заезда и выезда."
+msgstr "Choose valid check-in and check-out dates."
+
+msgid "Укажите хотя бы одного гостя."
+msgstr "Enter at least one guest."
+
+msgid "Домик занят в выбранный период."
+msgstr "The cabin is taken for these dates."
+
+msgid "Вместимость домика ещё не указана."
+msgstr "The host has not set how many guests the cabin fits."
+
+msgid "Запас времени на уборку и проверку меньше 20 минут."
+msgstr "Less than 20 minutes are left for cleaning and checks."
+
+msgid "Фото домика"
+msgstr "Photos of the cabin"
+
+msgid "Предыдущее фото"
+msgstr "Previous photo"
+
+msgid "Следующее фото"
+msgstr "Next photo"
+
+msgid "%(number)s из %(total)s"
+msgstr "%(number)s of %(total)s"
+
+msgid "Фото %(number)s"
+msgstr "Photo %(number)s"
+
+msgid "Фото"
+msgstr "Photos"
+
+msgid "Домик"
+msgstr "Cabin"
+
+msgid "Гостиная"
+msgstr "Living room"
+
+msgid "Обеденная зона"
+msgstr "Dining area"
+
+msgid "Вид со второго яруса"
+msgstr "View from the loft"
+
+msgid "Терраса и костровище"
+msgstr "Terrace and fire pit"
+
+msgid "Тёмный A-frame домик в осеннем лесу на закате"
+msgstr "Dark A-frame cabin in an autumn forest at sunset"
+
+msgid "Гостиная с диваном и панорамными окнами в лес"
+msgstr "Living room with a sofa and floor-to-ceiling windows onto the forest"
+
+msgid "Обеденный стол у высоких окон с видом на лес"
+msgstr "Dining table by tall windows looking out on the forest"
+
+msgid "Гостиная и обеденная зона, вид сверху со второго яруса"
+msgstr "Living room and dining area seen from the loft"
+
+msgid "Терраса домика и костровище с креслами вечером"
+msgstr "The cabin's terrace and fire pit with chairs in the evening"
+
+msgid "Даты и гости"
+msgstr "Dates and guests"
+
+msgid "Контакты"
+msgstr "Contacts"
+
+msgid "Добавить баню или другую услугу"
+msgstr "Add a sauna or another service"
+
+msgid "необязательно"
+msgstr "optional"
+
+msgid "ночь"
+msgstr "night"
+
+msgid "ночи"
+msgstr "nights"
+
+msgid "ночей"
+msgstr "nights"
+
+msgid "Меньше гостей"
+msgstr "Fewer guests"
+
+msgid "Больше гостей"
+msgstr "More guests"
+
+msgid "Без услуги"
+msgstr "No service"
+
+msgid "j E"
+msgstr "M j"
+
+msgid "Что дальше"
+msgstr "What happens next"
+
+msgid "Договоритесь с владельцем и переведите предоплату."
+msgstr "Agree with the host and send the prepayment."
+
+msgid "Подтверждение"
+msgstr "Confirmation"
+
+msgid "Владелец проверит перевод и подтвердит бронь."
+msgstr "The host checks the payment and confirms the booking."
+
+msgid "Выбрать даты заново"
+msgstr "Choose dates again"
+
+msgid "Язык"
+msgstr "Language"
+
+msgid "A-frame домик «Арча»"
+msgstr "Archa A-frame cabin"
+
+msgid "Кеминский район, Чуйская область"
+msgstr "Kemin District, Chuy Region"
+
+msgid "Отдельный A-frame домик в лесу: гостиная с панорамными окнами, обеденная зона, спальня на втором ярусе и терраса с костровищем. До 4 гостей. Заезд с 14:00, выезд до 12:00."
+msgstr "A private A-frame cabin in the forest: a living room with floor-to-ceiling windows, a dining area, a loft bedroom and a terrace with a fire pit. Up to 4 guests. Check-in from 14:00, check-out by 12:00."
+
+msgid "Сохраните ссылку на эту страницу: по ней можно вернуться к заявке."
+msgstr "Save the link to this page: it is how you get back to your request."
+
+msgid "Копировать ссылку"
+msgstr "Copy link"
+
+msgid "Ссылка скопирована."
+msgstr "Link copied."
+
+msgid "Ссылка выделена. Скопируйте её вручную."
+msgstr "Link selected. Copy it by hand."
+
+msgid "Ссылка на заявку"
+msgstr "Link to your request"
+
+msgid "Страница не найдена"
+msgstr "Page not found"
+
+msgid "Возможно, ссылка устарела или в ней опечатка. Попросите владельца прислать её заново."
+msgstr "The link may be out of date or mistyped. Ask the host to send it again."
+
+msgid "Что-то пошло не так"
+msgstr "Something went wrong"
+
+msgid "Обновите страницу через минуту. Если ошибка повторится, напишите владельцу."
+msgstr "Reload the page in a minute. If it happens again, message the host."

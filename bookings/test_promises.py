@@ -27,6 +27,7 @@ from .services import (
     BookingRejected, confirm_prepayment, date_change_quote, date_change_snapshot, record_late_transfer,
     reschedule_booking, reserve, resolve_late_transfer,
 )
+from .templatetags.guest_text import money
 from .telegram import send_notice, show_outage, staff_outage
 
 
@@ -135,8 +136,8 @@ class PromiseEngineTests(TransactionTestCase):
         passport = Client().get(url)
         self.assertContains(passport, "Предыдущие условия")
         self.assertContains(passport, "Текущие условия · версия 2")
-        self.assertContains(passport, f"{before.total_price} сом")
-        self.assertContains(passport, f"{after.total_price} сом")
+        self.assertContains(passport, f"{money(before.total_price)} сом")
+        self.assertContains(passport, f"{money(after.total_price)} сом")
 
     def test_guest_accepts_only_the_current_offer_for_their_booking(self):
         booking = self.hold(self.a)

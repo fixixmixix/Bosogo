@@ -53,7 +53,10 @@ class BookingForm(forms.Form):
 
 class ServiceResourceField(forms.ModelChoiceField):
     def label_from_instance(self, resource):
-        return f"{gettext(resource.get_kind_display())} · {resource.name}"
+        from .templatetags.guest_text import DEMO_SAUNA
+
+        # The kind already says "sauna", so the demo's "Демо-баня S1" is shown as "Баня · S1".
+        return f"{gettext(resource.get_kind_display())} · {resource.name.removeprefix(DEMO_SAUNA)}"
 
 
 class ResourceBookingForm(BookingForm):

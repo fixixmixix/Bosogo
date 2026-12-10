@@ -148,7 +148,37 @@ strong, dd, output, td, .tabular { font-variant-numeric: tabular-nums; }
   opacity: .7;
 }
 .header-actions { display: flex; align-items: center; gap: .9rem; }
-.language-switch { margin: 0; }
+/* Language: three segments in one pill, the current one filled. */
+.language-switch {
+  display: inline-flex;
+  flex: none;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.language-option {
+  position: relative;
+  min-width: 44px;
+  min-height: 38px;
+  padding: 0 .55rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted, #5b655e);
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 650;
+  letter-spacing: .02em;
+  cursor: pointer;
+  transition: background-color .15s ease, color .15s ease;
+}
+/* The pill's 3px padding belongs to each segment's tap area, so every target is 44px tall. */
+.language-option::after { content: ""; position: absolute; inset: -3px 0; }
+.language-option:hover { color: var(--ink); background: var(--surface-2); }
+.language-option[aria-current="true"] { background: var(--green); color: #fff; cursor: default; }
+.language-option:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 /* Action links and secondary buttons: a pill with a 1px ring instead of an underline.
    44px tall so it is a full-size tap target. */
 .nav-link,
@@ -192,7 +222,6 @@ strong, dd, output, td, .tabular { font-variant-numeric: tabular-nums; }
     box-shadow: 0 0 0 3px rgb(163 50 39 / .08);
   }
 }
-.language-switch .nav-link { padding-inline: .8rem; }
 
 /* Type */
 h1, h2, h3 {
@@ -846,8 +875,10 @@ label:has(> input[type="checkbox"]), .check-row { display: inline-flex; align-it
 }
 .stay-end { display: grid; gap: .1rem; min-width: 0; }
 .stay-end:last-child { text-align: end; }
-.stay-end span { color: var(--muted); font-size: .78rem; font-weight: 650; }
+.stay-end > span { color: var(--muted); font-size: .78rem; font-weight: 650; }
 .stay-end strong { font-size: 1.05rem; line-height: 1.25; }
+/* Wrap only after the weekday: "Жума," / "25-декабрь", never inside the date. */
+.stay-day { white-space: nowrap; }
 .stay-end small { color: var(--muted); font-size: .8rem; }
 .stay-nights { position: relative; display: grid; place-items: center; min-width: 4.5rem; }
 .stay-nights::before { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1px dashed var(--line-strong); }
@@ -941,7 +972,8 @@ label:has(> input[type="checkbox"]), .check-row { display: inline-flex; align-it
   .wordmark { gap: .45rem; font-size: 1.1rem; }
   .demo-tag { padding: .25rem .5rem; font-size: .75rem; white-space: nowrap; }
   .demo-tag::before { display: none; }
-  .nav-link, .language-switch .nav-link { padding-inline: .7rem; font-size: .85rem; }
+  .nav-link { padding-inline: .7rem; font-size: .85rem; }
+  .language-option { min-width: 38px; padding: 0 .35rem; font-size: .78rem; }
   .site-header .nav-link { padding-inline: .6rem; }
 }
 @media (max-width: 400px) {

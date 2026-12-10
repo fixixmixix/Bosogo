@@ -7,7 +7,7 @@ from django.db import OperationalError, connection
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.utils.translation import gettext
+from django.utils.translation import get_language, gettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_safe
 
@@ -128,7 +128,10 @@ def reservation(request, reference):
 
 
 def nights_label(count):
-    if count % 10 == 1 and count % 100 != 11:
+    """Russian has three forms ("1 ночь", "3 ночи", "5 ночей"); English has two ("1 night", "21 nights")."""
+    if (get_language() or "").startswith("en"):
+        word = gettext("ночь") if count == 1 else gettext("ночей")
+    elif count % 10 == 1 and count % 100 != 11:
         word = gettext("ночь")
     elif 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
         word = gettext("ночи")

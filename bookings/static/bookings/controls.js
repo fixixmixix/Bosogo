@@ -3,7 +3,7 @@
 // arrival/departure date fields become one range calendar that knows which nights are taken.
 
 (() => {
-const lang = document.documentElement.lang === "ky" ? "ky" : "ru";
+const lang = ["ky", "en"].includes(document.documentElement.lang) ? document.documentElement.lang : "ru";
 const TEXT = {
   ru: {
     none: "Не выбрано",
@@ -36,6 +36,22 @@ const TEXT = {
     today: "бүгүн",
     takenNight: "түнү бош эмес",
     unavailable: "жеткиликсиз",
+  },
+  en: {
+    none: "Not chosen",
+    pick: "Choose a date",
+    busy: "Taken",
+    selected: "Your dates",
+    reset: "Clear",
+    prev: "Previous month",
+    next: "Next month",
+    pickStart: "Choose your check-in date",
+    pickEnd: "Now choose your check-out date",
+    missing: "Choose your dates in the calendar.",
+    nights: ["night", "nights", "nights"],
+    today: "today",
+    takenNight: "night taken",
+    unavailable: "unavailable",
   },
 }[lang];
 
@@ -142,7 +158,7 @@ const fmt = lang === "ky" ? {
   range: (a, b) => ruRange.formatRange(a, b),
   weekday: (ms) => ruWeekday.format(ms),
 };
-const plural = new Intl.PluralRules(lang === "ky" ? "ky" : "ru");
+const plural = new Intl.PluralRules(lang);
 const nightsText = (count) => `${count} ${TEXT.nights[{ one: 0, few: 1 }[plural.select(count)] ?? 2]}`;
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const monthStart = (ms) => { const d = new Date(ms); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
