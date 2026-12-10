@@ -187,3 +187,20 @@ class KyrgyzPassportLabelTests(TransactionTestCase):
                 if text not in self.SAME_IN_BOTH and translation.gettext(text) == text
             )
         self.assertEqual(missing, [])
+
+
+class KyrgyzPromiseReasonTests(TransactionTestCase):
+    """Every reason the Promise Engine can show on the storefront has a Kyrgyz translation."""
+
+    def test_all_feasibility_reasons_are_translated(self):
+        import re
+
+        source = Path(__file__).with_name("promises.py").read_text(encoding="utf-8")
+        start = source.index("def evaluate")
+        body = source[start:source.index("\ndef ", start + 1)]
+        self.assertNotRegex(body, r'\("[A-Z_]+", "')
+        reasons = re.findall(r'gettext\(\s*"([^"]+)"', body)
+        self.assertGreaterEqual(len(reasons), 10)
+        with translation.override("ky"):
+            missing = [text for text in reasons if translation.gettext(text) == text]
+        self.assertEqual(missing, [])

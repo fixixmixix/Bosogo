@@ -23,6 +23,7 @@
 | 11.12 | `main` `4d087b1` (PR #7) | `manage.py test --parallel 4`; CI GitHub Actions `tests` | 140 тестов OK; CI success |
 | 11.12 | ветка `fix/kyrgyz-passport-gaps` | `manage.py test --parallel 4` | 141 тест OK; новый тест проверяет, что все статусы готовности и виды услуг в паспорте переведены |
 | 11.12 | ветка `chore/codex-journals` | `manage.py test --parallel 4` | 141 тест OK; даты на кыргызских страницах в виде «11-декабрь 2026-ж.» |
+| 11.12 | ветка `fix/kyrgyz-sweep` | `manage.py test --parallel 4` | 142 теста OK; все причины отказа Promise Engine переведены, тест это проверяет |
 | 11.12 | `main` `4d087b1`, чистый стек `bosogo-offline-check` | сценарий `OFFLINE_DEMO.md`: `up --build --wait`, `seed_demo`, `seed_bosogo_demo` | `/healthz`, витрина и вход — 200; стек удалён |
 
 Ошибок в коде бронирования, Promise Engine, платежей и изоляции организаций аудит не нашёл. Основные исправления касались сдачи, демо и документации.
