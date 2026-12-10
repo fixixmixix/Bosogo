@@ -1,8 +1,9 @@
+import re
 from calendar import monthrange
 from datetime import date, datetime, time
 from itertools import islice
 
-from dateutil.rrule import DAILY, MONTHLY, WEEKLY, rrule
+from dateutil.rrule import DAILY, MONTHLY, WEEKLY, rrule, weekday
 from django.core.exceptions import ValidationError
 
 
@@ -16,6 +17,22 @@ def rule_value(rule, field, default=None):
     if len(values) != 1:
         raise ValidationError("Правило повторения содержит несколько значений одного параметра.")
     return values[0]
+
+
+def monthly_weekdays(rule, start):
+    days_in_month = monthrange(start.year, start.month)[1]
+    ordinal_from_start = (start.day - 1) // 7 + 1
+    ordinal_from_end = -((days_in_month - start.day) // 7 + 1)
+
+    weekdays = []
+    for entry in rule["BYDAY"]:
+        match = re.fullmatch(r"([+-]?0?[1-5])([A-Z]{2})", str(entry))
+        if match is None or match[2] not in WEEKDAYS:
+            raise ValidationError("Для ежемесячного дня недели укажите его номер от 1 до 5 или от −5 до −1 с конца месяца.")
+        weekdays.append(weekday(WEEKDAYS[match[2]], int(match[1])))
+    if not any(day.weekday == start.weekday() and day.n in (ordinal_from_start, ordinal_from_end) for day in weekdays):
+        raise ValidationError("Дата начала серии должна совпадать с одним из дней повторения.")
+    return weekdays
 
 
 def expanded_dates(event, start, limit):
@@ -35,10 +52,14 @@ def expanded_dates(event, start, limit):
     if until is not None and (type(until) is not date or until < start):
         raise ValidationError("Дата окончания серии должна быть не раньше её начала.")
 
-    if freq != WEEKLY and ("BYDAY" in rule or "WKST" in rule):
-        raise ValidationError("Дни недели можно выбирать только для еженедельных повторений.")
+    if freq == DAILY and "BYDAY" in rule:
+        raise ValidationError("Дни недели можно выбирать для еженедельных и ежемесячных повторений.")
+    if freq != WEEKLY and "WKST" in rule:
+        raise ValidationError("Начало недели можно задавать только для еженедельных повторений.")
     if freq != MONTHLY and "BYMONTHDAY" in rule:
         raise ValidationError("Числа месяца можно выбирать только для ежемесячных повторений.")
+    if freq == MONTHLY and "BYDAY" in rule and "BYMONTHDAY" in rule:
+        raise ValidationError("Для ежемесячной серии выберите числа месяца или порядковые дни недели.")
 
     weekdays = None
     week_start = WEEKDAYS["MO"]
@@ -52,7 +73,9 @@ def expanded_dates(event, start, limit):
             raise ValidationError("Дата начала серии должна совпадать с одним из дней повторения.")
 
     month_days = None
-    if freq == MONTHLY:
+    if freq == MONTHLY and "BYDAY" in rule:
+        weekdays = monthly_weekdays(rule, start)
+    elif freq == MONTHLY:
         month_days = rule.get("BYMONTHDAY", [start.day])
         if any(not isinstance(day, int) or day == 0 or abs(day) > 31 for day in month_days):
             raise ValidationError("Укажите числа месяца от 1 до 31 или от −31 до −1 с конца месяца.")

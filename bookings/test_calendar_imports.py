@@ -217,6 +217,41 @@ class CalendarImportTests(TestCase):
         self.assertFalse(conflict.context.get("preview"))
         self.assertEqual(CottageBlock.objects.count(), len(expected))
 
+    def test_monthly_ordinal_weekdays_keep_exclusions_and_recheck_booking_conflicts(self):
+        year = self.today.year + 1
+
+        def first_saturday(month):
+            first = date(year, month, 1)
+            return first + timedelta(days=(5 - first.weekday()) % 7)
+
+        def last_monday(month):
+            last = date(year, month + 1, 1) - timedelta(days=1)
+            return last - timedelta(days=last.weekday())
+
+        start = first_saturday(1)
+        excluded = first_saturday(2)
+        rule = "RRULE:FREQ=MONTHLY;COUNT=6;BYDAY=1SA,-1MO"
+        content = self.serialize_calendar([
+            (f"DTSTART;VALUE=DATE:{start:%Y%m%d}", rule, f"EXDATE;VALUE=DATE:{excluded:%Y%m%d}"),
+        ])
+        preview = self.preview_file(content)
+        self.assertContains(preview, "Закрыть периоды")
+        self.assertRedirects(self.apply(preview.context["preview"]), self.url)
+        expected = [start, last_monday(1), last_monday(2), first_saturday(3), last_monday(3)]
+        self.assertEqual(list(CottageBlock.objects.order_by("check_in").values_list("check_in", flat=True)), expected)
+
+        replacement = self.preview_file(self.serialize_calendar([(f"DTSTART;VALUE=DATE:{start:%Y%m%d}", rule)]))
+        self.assertContains(replacement, "Закрыть периоды")
+        excluded_offset = (excluded - self.today).days
+        booking = self.book(excluded_offset, excluded_offset + 1)
+        self.assertContains(self.apply(replacement.context["preview"]), "Занятость изменилась", status_code=409)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, Booking.Status.HOLD)
+        self.assertEqual(
+            list(CottageBlock.objects.filter(reopened_at__isnull=True).order_by("check_in")
+                 .values_list("check_in", flat=True)), expected,
+        )
+
     def test_invalid_monthly_series_cannot_replace_existing_import(self):
         initial = self.preview((2, 3))
         self.assertRedirects(self.apply(initial.context["preview"]), self.url)
@@ -225,7 +260,10 @@ class CalendarImportTests(TestCase):
             "FREQ=MONTHLY;COUNT=2;BYMONTHDAY=0",
             "FREQ=MONTHLY;COUNT=2;BYMONTHDAY=32",
             "FREQ=MONTHLY;COUNT=2;BYMONTHDAY=2",
-            "FREQ=MONTHLY;COUNT=2;BYDAY=1MO",
+            "FREQ=MONTHLY;COUNT=2;BYDAY=MO",
+            "FREQ=MONTHLY;COUNT=2;BYDAY=6MO",
+            "FREQ=MONTHLY;COUNT=2;BYDAY=2MO",
+            "FREQ=MONTHLY;COUNT=2;BYDAY=1MO;BYMONTHDAY=1",
             "FREQ=WEEKLY;COUNT=2;BYMONTHDAY=1",
             "FREQ=MONTHLY;COUNT=1001",
         ):
