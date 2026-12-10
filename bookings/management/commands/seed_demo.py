@@ -14,6 +14,18 @@ from bookings.services import active_blocks, blocking_bookings, stay_price
 from bookings.promises import cottage_resource, reserve_promises
 
 
+OLD_DEMO_NAME = "Домик в Чон-Кемине"
+DEMO_COTTAGE = {
+    "name": "Гостевой дом «Арча»",
+    "location": "Кеминский район, Чуйская область",
+    "description": (
+        "Весь дом для вашей компании: до 8 гостей, баня, мангал и двор с видом на горы. "
+        "Заезд с 14:00, выезд до 12:00."
+    ),
+}
+DEMO_GUEST_CAPACITY = 8
+
+
 class Command(BaseCommand):
     help = "Create the demonstration cottage and optional owner and checkout fixture."
 
@@ -26,15 +38,15 @@ class Command(BaseCommand):
             slug="chon-kemin",
             defaults={
                 "organization": organization,
-                "name": "Домик в Чон-Кемине",
-                "location": "Чон-Кемин, Чуйская область",
-                "description": "Выберите даты поездки и оставьте заявку на весь домик.",
+                **DEMO_COTTAGE,
                 "weekday_price": 6500,
                 "weekend_price": 8500,
                 "is_published": True,
                 "is_demo": True,
             },
         )
+        if cottage.is_demo and cottage.organization_id == organization.pk:
+            self.refresh_demo_cottage(cottage)
         self.stdout.write(f"{'Created' if created else 'Found'} demo cottage: {cottage.slug}")
         password = os.getenv("BOSOGO_DEMO_OWNER_PASSWORD")
         if not password:
@@ -90,3 +102,20 @@ class Command(BaseCommand):
             return Membership.objects.get(organization=organization, user=user, role=role), False
         except Membership.DoesNotExist as error:
             raise CommandError(f"The demo username {username} is already in use.") from error
+
+    def refresh_demo_cottage(self, cottage):
+        """Rename the demo cottage seeded under its old name; leave owner edits alone."""
+        if cottage.name == OLD_DEMO_NAME:
+            for field, value in DEMO_COTTAGE.items():
+                setattr(cottage, field, value)
+            cottage.save(update_fields=[*DEMO_COTTAGE])
+        resource = cottage_resource(cottage)
+        updates = []
+        if resource.name == OLD_DEMO_NAME:
+            resource.name = cottage.name
+            updates.append("name")
+        if resource.guest_capacity is None:
+            resource.guest_capacity = DEMO_GUEST_CAPACITY
+            updates.append("guest_capacity")
+        if updates:
+            resource.save(update_fields=updates)

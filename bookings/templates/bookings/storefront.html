@@ -36,7 +36,8 @@
             <img class="landscape" src="{% static 'bookings/valley.jpg' %}" width="1280" height="960"
                  alt="{% translate "Горный пейзаж Кеминского района" %}" fetchpriority="high">
           </div>
-        {% elif cottage.description %}
+        {% endif %}
+        {% if cottage.description %}
           <p class="description">{{ cottage.description }}</p>
         {% endif %}
         <dl class="rates">
