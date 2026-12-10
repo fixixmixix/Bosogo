@@ -9,7 +9,7 @@
   <meta property="og:title" content="{{ cottage.name }}">
   <meta property="og:description" content="{% translate "Выберите даты и отправьте заявку на бронирование." %}">
   <meta property="og:type" content="website">
-  {% if cottage.is_demo %}<meta property="og:image" content="{% static 'bookings/valley.jpg' %}">{% endif %}
+  {% if cottage.is_demo %}<meta property="og:image" content="{% static 'bookings/cabin/exterior-1600.jpg' %}">{% endif %}
   <meta name="twitter:card" content="summary_large_image">
 {% endblock %}
 {% block header_detail %}
@@ -32,11 +32,30 @@
           {% if not paused %}<a class="guest-jump nav-link" href="#booking">{% translate "Выбрать даты" %} <span aria-hidden="true">↓</span></a>{% endif %}
         </div>
         {% if cottage.is_demo %}
-          <div class="cottage-landscape">
-            <img class="landscape" src="{% static 'bookings/valley.jpg' %}" width="1280" height="960"
-                 alt="{% translate "Горный пейзаж Кеминского района" %}" fetchpriority="high">
-          </div>
-        {% elif cottage.description %}
+          <section class="gallery" aria-roledescription="carousel" aria-label="{% translate "Фото домика" %}" data-gallery>
+            <div class="gallery-track" tabindex="0" data-gallery-track>
+              {% for slide in gallery %}
+                <figure class="gallery-slide" aria-roledescription="slide" data-caption="{{ slide.caption }}"
+                        aria-label="{% blocktranslate with number=forloop.counter total=gallery|length %}{{ number }} из {{ total }}{% endblocktranslate %}">
+                  <img src="{% static slide.large %}" srcset="{% static slide.small %} 900w, {% static slide.large %} 1600w"
+                       sizes="(max-width: 780px) 100vw, 60vw" width="1600" height="1067" alt="{{ slide.alt }}"
+                       {% if forloop.first %}fetchpriority="high"{% else %}loading="lazy" decoding="async"{% endif %}>
+                </figure>
+              {% endfor %}
+            </div>
+            <div class="gallery-bar" data-gallery-bar hidden>
+              <p class="gallery-caption" aria-live="polite"><span data-gallery-caption>{{ gallery.0.caption }}</span> <span class="gallery-count" data-gallery-count>1 / {{ gallery|length }}</span></p>
+              <div class="gallery-buttons">
+                <button class="gallery-button" type="button" data-gallery-prev aria-label="{% translate "Предыдущее фото" %}"><span aria-hidden="true">‹</span></button>
+                <button class="gallery-button" type="button" data-gallery-next aria-label="{% translate "Следующее фото" %}"><span aria-hidden="true">›</span></button>
+              </div>
+            </div>
+            <div class="gallery-dots" data-gallery-dots hidden>
+              {% for slide in gallery %}<button type="button" class="gallery-dot" aria-label="{% blocktranslate with number=forloop.counter %}Фото {{ number }}{% endblocktranslate %}"></button>{% endfor %}
+            </div>
+          </section>
+        {% endif %}
+        {% if cottage.description %}
           <p class="description">{{ cottage.description }}</p>
         {% endif %}
         <dl class="rates">
@@ -88,7 +107,7 @@
 {% if cottage.is_demo %}
   <footer class="footer closing">
     <div class="wrap">
-      <a href="https://commons.wikimedia.org/wiki/File:Kichi-Kemin_valley.jpg">{% translate "Фото долины" %} · Thermokarst, Wikimedia Commons</a>
+      <a href="https://unsplash.com/@claybanks">{% translate "Фото" %} · Clay Banks, Unsplash</a>
     </div>
   </footer>
 {% endif %}

@@ -110,3 +110,65 @@ if (countdown) {
   document.addEventListener("visibilitychange", updateCountdown);
   updateCountdown();
 }
+
+// Photo gallery: the track scrolls natively (swipe, trackpad); buttons, dots, arrow keys
+// and the caption follow the slide closest to the centre.
+for (const gallery of document.querySelectorAll("[data-gallery]")) {
+  const track = gallery.querySelector("[data-gallery-track]");
+  const slides = [...track.children];
+  const prev = gallery.querySelector("[data-gallery-prev]");
+  const next = gallery.querySelector("[data-gallery-next]");
+  const caption = gallery.querySelector("[data-gallery-caption]");
+  const count = gallery.querySelector("[data-gallery-count]");
+  const dotBox = gallery.querySelector("[data-gallery-dots]");
+  const dots = [...dotBox.children];
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let current = -1;
+
+  function show(index) {
+    index = Math.max(0, Math.min(slides.length - 1, index));
+    track.scrollTo({ left: slides[index].offsetLeft - track.offsetLeft, behavior: still.matches ? "auto" : "smooth" });
+  }
+
+  function mark(index) {
+    if (index === current) return;
+    current = index;
+    slides.forEach((slide, i) => slide.classList.toggle("is-current", i === index));
+    dots.forEach((dot, i) => dot.setAttribute("aria-current", String(i === index)));
+    caption.textContent = slides[index].dataset.caption;
+    count.textContent = (index + 1) + " / " + slides.length;
+    prev.disabled = index === 0;
+    next.disabled = index === slides.length - 1;
+  }
+
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) mark(slides.indexOf(entry.target));
+    }
+  }, { root: track, threshold: 0.6 });
+  slides.forEach((slide) => observer.observe(slide));
+
+  prev.addEventListener("click", () => show(current - 1));
+  next.addEventListener("click", () => show(current + 1));
+  dots.forEach((dot, i) => {
+    dot.tabIndex = -1;
+    dot.addEventListener("click", () => show(i));
+  });
+  track.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowRight") show(current + 1);
+    else if (event.key === "ArrowLeft") show(current - 1);
+    else return;
+    event.preventDefault();
+  });
+
+  // Warm the next photo once the page has settled, so the first swipe never shows a blank frame.
+  window.addEventListener("load", () => {
+    const img = slides[1] && slides[1].querySelector("img");
+    if (img) img.loading = "eager";
+  }, { once: true });
+
+  mark(0);
+  gallery.querySelector("[data-gallery-bar]").hidden = false;
+  dotBox.hidden = false;
+  gallery.dataset.ready = "";
+}

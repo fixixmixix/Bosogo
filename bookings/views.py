@@ -11,6 +11,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_safe
 
 from .forms import StorefrontBookingForm
+from .gallery import demo_gallery
 from .models import Booking, Cottage, Resource, ResourceReservation
 from .services import BookingRejected, reserve
 from .storefront_limits import consume_storefront_attempt
@@ -86,7 +87,8 @@ def storefront(request, slug):
             status = 400
 
     return render(
-        request, "bookings/storefront.html", {"cottage": cottage, "form": form, "paused": paused}, status=status
+        request, "bookings/storefront.html", {"cottage": cottage, "form": form, "paused": paused,
+         "gallery": demo_gallery() if cottage.is_demo else ()}, status=status
     )
 
 
