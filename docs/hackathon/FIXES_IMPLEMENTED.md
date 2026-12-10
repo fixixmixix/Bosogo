@@ -20,5 +20,7 @@
 | 11.12 | ветка `feat/kyrgyz-guest-ui` (PR #5) | `manage.py test --parallel 4`; `makemigrations --check --dry-run` | 137 тестов OK; без изменений |
 | 11.12 | ветка `test/load-and-audit` | `manage.py test bookings.test_load` | 2 теста OK за 24 с: 100 одновременных заявок на одни даты → 1 резерв и 99 отказов; 100 заявок на один слот бани из 5 домиков → 1 резерв |
 | 11.12 | ветка `test/load-and-audit` | `pip-audit 2.10.1 -r requirements.txt` в `python:3.13-slim` | No known vulnerabilities found |
+| 11.12 | `main` `4d087b1` (PR #7) | `manage.py test --parallel 4`; CI GitHub Actions `tests` | 140 тестов OK; CI success |
+| 11.12 | `main` `4d087b1`, чистый стек `bosogo-offline-check` | сценарий `OFFLINE_DEMO.md`: `up --build --wait`, `seed_demo`, `seed_bosogo_demo` | `/healthz`, витрина и вход — 200; стек удалён |
 
 Ошибок в коде бронирования, Promise Engine, платежей и изоляции организаций аудит не нашёл. Основные исправления касались сдачи, демо и документации.
