@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from io import StringIO
 from unittest.mock import patch
 from uuid import uuid4
@@ -183,6 +183,58 @@ class CalendarImportTests(TestCase):
         self.assertEqual(list(CottageBlock.objects.order_by("check_in").values_list("check_in", "check_out")),
                          base + daily)
         self.assertEqual(self.book(monday + 2, monday + 3).status, Booking.Status.HOLD)
+
+    def test_monthly_series_skip_missing_dates_and_preserve_end_of_month(self):
+        year = self.today.year + 1
+        content = self.serialize_calendar([
+            (
+                f"DTSTART;VALUE=DATE:{year}0131", "RRULE:FREQ=MONTHLY;COUNT=4",
+                f"EXDATE;VALUE=DATE:{year}0531",
+            ),
+            (
+                f"DTSTART;VALUE=DATE:{year}0930",
+                f"RRULE:FREQ=MONTHLY;BYMONTHDAY=-1;INTERVAL=2;UNTIL={year + 1}0131",
+            ),
+        ])
+        preview = self.preview_file(content)
+        self.assertContains(preview, "Закрыть периоды")
+        self.assertRedirects(self.apply(preview.context["preview"]), self.url)
+        expected = [
+            date(year, 1, 31), date(year, 3, 31), date(year, 7, 31),
+            date(year, 9, 30), date(year, 11, 30), date(year + 1, 1, 31),
+        ]
+        self.assertEqual(
+            list(CottageBlock.objects.order_by("check_in").values_list("check_in", "check_out")),
+            [(start, start + timedelta(days=1)) for start in expected],
+        )
+        excluded = date(year, 5, 31)
+        booking = self.book((excluded - self.today).days, (excluded - self.today).days + 1)
+        self.assertEqual(booking.status, Booking.Status.HOLD)
+        conflict = self.preview_file(self.serialize_calendar([
+            (f"DTSTART;VALUE=DATE:{year}0531", "RRULE:FREQ=MONTHLY;BYMONTHDAY=31;COUNT=2"),
+        ]))
+        self.assertContains(conflict, "пересекаются с бронями или активными резервами")
+        self.assertFalse(conflict.context.get("preview"))
+        self.assertEqual(CottageBlock.objects.count(), len(expected))
+
+    def test_invalid_monthly_series_cannot_replace_existing_import(self):
+        initial = self.preview((2, 3))
+        self.assertRedirects(self.apply(initial.context["preview"]), self.url)
+        for rule in (
+            "FREQ=MONTHLY",
+            "FREQ=MONTHLY;COUNT=2;BYMONTHDAY=0",
+            "FREQ=MONTHLY;COUNT=2;BYMONTHDAY=32",
+            "FREQ=MONTHLY;COUNT=2;BYMONTHDAY=2",
+            "FREQ=MONTHLY;COUNT=2;BYDAY=1MO",
+            "FREQ=WEEKLY;COUNT=2;BYMONTHDAY=1",
+            "FREQ=MONTHLY;COUNT=1001",
+        ):
+            with self.subTest(rule=rule):
+                event = (f"DTSTART;VALUE=DATE:{self.today.year + 1}0101", f"RRULE:{rule}")
+                preview = self.preview_file(self.serialize_calendar([event]))
+                self.assertEqual(preview.status_code, 400)
+                self.assertFalse(preview.context.get("preview"))
+        self.assertIsNone(CottageBlock.objects.get().reopened_at)
 
     def test_oversized_and_overridden_series_are_rejected_as_a_whole(self):
         result = self.preview_file(self.serialize_calendar([

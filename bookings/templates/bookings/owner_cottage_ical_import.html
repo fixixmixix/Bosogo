@@ -25,7 +25,7 @@
         </form>
       </div>
     {% else %}
-      <p>Поддерживаются отдельные события и конечные ежедневные или еженедельные серии на весь день.</p>
+      <p>Поддерживаются отдельные события и конечные ежедневные, еженедельные и ежемесячные серии на весь день.</p>
       <form class="owner-form" method="post" enctype="multipart/form-data">
         {% csrf_token %}
         <div class="field">{{ form.calendar.label_tag }}{{ form.calendar }}{{ form.calendar.errors }}</div>
