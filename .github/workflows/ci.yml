@@ -27,3 +27,15 @@ jobs:
       - name: Show service logs if a check fails
         if: failure()
         run: docker compose logs --no-color
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check dependencies for known vulnerabilities
+        run: |
+          docker run --rm -v "$PWD/requirements.txt:/requirements.txt:ro" python:3.13-slim sh -c \
+            "pip install --quiet --disable-pip-version-check pip-audit==2.10.1 && pip-audit -r /requirements.txt --progress-spinner off"
