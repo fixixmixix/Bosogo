@@ -141,27 +141,50 @@ strong, dd, output, td, .tabular { font-variant-numeric: tabular-nums; }
 }
 .header-actions { display: flex; align-items: center; gap: .9rem; }
 .language-switch { margin: 0; }
-.language-switch .nav-link {
-  padding: 0 .75rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  font-family: inherit;
-  text-decoration: none;
-  cursor: pointer;
-  transition: border-color var(--fast) ease, background-color var(--fast) ease, transform var(--fast) var(--ease);
-}
-.language-switch .nav-link:hover { border-color: var(--line-strong); }
-.language-switch .nav-link:active { transform: scale(.97); }
-.nav-link {
+/* Action links and secondary buttons: a pill with a 1px ring instead of an underline.
+   44px tall so it is a full-size tap target. */
+.nav-link,
+.nav-link.owner-logout,
+.nav-link.copy-action {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  gap: .35rem;
   min-height: 44px;
+  padding: .45rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
   color: var(--green);
+  font: inherit;
   font-size: .9rem;
   font-weight: 650;
-  text-underline-offset: .22em;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--fast) ease, border-color var(--fast) ease, box-shadow var(--base) ease, transform var(--fast) var(--ease);
 }
+@media (hover: hover) {
+  .nav-link:hover {
+    border-color: var(--green);
+    background: var(--green-soft);
+    box-shadow: 0 0 0 3px rgb(30 74 56 / .08);
+    text-decoration: none;
+  }
+}
+.nav-link:active { transform: scale(.97); }
+.nav-link[aria-current="page"] { border-color: var(--green); background: var(--green-soft); }
+.nav-link.cancel-link, .nav-link[value="revoke"], .nav-link[value="disconnect"] { color: var(--red); }
+@media (hover: hover) {
+  .nav-link.cancel-link:hover, .nav-link[value="revoke"]:hover, .nav-link[value="disconnect"]:hover {
+    border-color: var(--red);
+    background: var(--red-soft);
+    box-shadow: 0 0 0 3px rgb(163 50 39 / .08);
+  }
+}
+.language-switch .nav-link { padding-inline: .8rem; }
 
 /* Type */
 h1, h2, h3 {
@@ -435,11 +458,21 @@ h3 { font-size: 1.15rem; line-height: 1.3; }
   .wordmark { gap: .45rem; font-size: 1.1rem; }
   .demo-tag { padding: .25rem .5rem; font-size: .75rem; white-space: nowrap; }
   .demo-tag::before { display: none; }
-  .language-switch .nav-link { padding: 0 .6rem; }
-  .nav-link { font-size: .85rem; }
+  .nav-link, .language-switch .nav-link { padding-inline: .7rem; font-size: .85rem; }
+  .site-header .nav-link { padding-inline: .6rem; }
+}
+@media (max-width: 400px) {
+  .header-inner, .header-actions { gap: .3rem; }
+  .wordmark { gap: .35rem; font-size: 1.05rem; }
+  .demo-tag { padding-inline: .4rem; }
+  .site-header .nav-link { padding-inline: .5rem; }
 }
 @media (max-width: 380px) {
   .form-fields { grid-template-columns: 1fr; }
+}
+@media (max-width: 360px) {
+  .header-inner { flex-wrap: wrap; padding-block: .3rem; }
+  .header-actions { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
