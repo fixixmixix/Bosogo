@@ -220,22 +220,22 @@ def evaluate_booking_request(
     end_of_stay = local_time(check_out, 12)
     hard, risk, alternatives = [], [], []
     if check_out <= check_in or (require_future and check_in < today):
-        hard.append(("INVALID_DATE_RANGE", "Выберите допустимые даты заезда и выезда."))
+        hard.append(("INVALID_DATE_RANGE", gettext("Выберите допустимые даты заезда и выезда.")))
     if guest_count is not None and guest_count < 1:
-        hard.append(("CAPACITY_TOO_LOW", "Укажите хотя бы одного гостя."))
+        hard.append(("CAPACITY_TOO_LOW", gettext("Укажите хотя бы одного гостя.")))
 
     occupied = blocking_bookings(
         Booking.objects.filter(cottage=cottage).exclude(pk=booking_id),
         check_in=check_in, check_out=check_out, now=now,
     ).exists()
     if occupied:
-        hard.append(("RESOURCE_BUSY", "Часть выбранных дат уже занята. Выберите другие даты."))
+        hard.append(("RESOURCE_BUSY", gettext("Часть выбранных дат уже занята. Выберите другие даты.")))
     if active_blocks(cottage.cottageblock_set.all(), check_in=check_in, check_out=check_out).exists():
-        hard.append(("RESOURCE_UNAVAILABLE", "Владелец закрыл часть выбранных дат. Выберите другой период."))
+        hard.append(("RESOURCE_UNAVAILABLE", gettext("Владелец закрыл часть выбранных дат. Выберите другой период.")))
 
     room_slot = Slot(room, local_time(check_in), local_time(check_out))
     if room.pk and not occupied and overlap(room_slot, now, booking_id):
-        hard.append(("RESOURCE_BUSY", "Домик занят в выбранный период."))
+        hard.append(("RESOURCE_BUSY", gettext("Домик занят в выбранный период.")))
     slots = (room_slot, *services)
     seen_kinds = set()
     for slot in slots:
@@ -249,7 +249,7 @@ def evaluate_booking_request(
             hard.append(("CAPACITY_TOO_LOW", gettext("Вместимость ресурса «%(name)s» — %(capacity)s.") % {
                 "name": resource.name, "capacity": resource.guest_capacity}))
         elif guest_count is not None and resource.pk == room.pk and room.guest_capacity is None:
-            risk.append(("CAPACITY_UNKNOWN", "Вместимость домика ещё не указана."))
+            risk.append(("CAPACITY_UNKNOWN", gettext("Вместимость домика ещё не указана.")))
         is_addon = slot is not room_slot
         if is_addon and (
             timezone.is_naive(slot.start_at) or timezone.is_naive(slot.end_at)
@@ -280,7 +280,7 @@ def evaluate_booking_request(
                 resource.pk if unavailable else None,
             ))
     if slack < 20:
-        risk.append(("PREPARATION_CONFLICT", "Запас времени на уборку и проверку меньше 20 минут."))
+        risk.append(("PREPARATION_CONFLICT", gettext("Запас времени на уборку и проверку меньше 20 минут.")))
     status = "INFEASIBLE" if hard else "AT_RISK" if risk else "FEASIBLE"
     return Feasibility(status, tuple(hard + risk), ready, slack, deadline, tuple(alternatives))
 
