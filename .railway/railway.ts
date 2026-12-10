@@ -2,7 +2,7 @@ import { defineRailway, github, postgres, project, service } from "railway/iac";
 
 export default defineRailway((ctx) => {
   const db = postgres("Postgres");
-  const source = github("hatakasichess/BosoGo", { branch: "main" });
+  const source = github("fixixmixix/Bosogo", { branch: "main" });
   const shared = {
     DATABASE_URL: db.env.DATABASE_URL,
     DJANGO_SECRET_KEY: ctx.shared.DJANGO_SECRET_KEY,
@@ -27,6 +27,7 @@ export default defineRailway((ctx) => {
     env: {
       ...shared,
       TELEGRAM_BOT_TOKEN: ctx.shared.TELEGRAM_BOT_TOKEN,
+      TELEGRAM_BOT_USERNAME: ctx.shared.TELEGRAM_BOT_USERNAME,
     },
   });
 

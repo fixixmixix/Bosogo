@@ -1,11 +1,14 @@
 {% extends "bookings/owner_base.html" %}
 
-{% block title %}Настройка объектов · BosoGo{% endblock %}
+{% block title %}Настройка объектов · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
   <div class="owner-page-heading">
     <h1>Настройка объектов</h1>
-    <a class="button" href="{% url 'owner_add_cottage' %}">Добавить объект</a>
+    <div class="header-actions">
+      {% if rows.1 %}<a class="nav-link" href="{% url 'owner_bulk_pricing' %}">Изменить тарифы</a>{% endif %}
+      <a class="button" href="{% url 'owner_add_cottage' %}">Добавить объект</a>
+    </div>
   </div>
   {% for message in messages %}
     <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
@@ -25,6 +28,7 @@
           </span>
           <span>
             <a class="nav-link" href="{% url 'owner_cottage_settings' cottage.pk %}">Тариф и публикация</a>
+            <a class="nav-link" href="{% url 'owner_cottage_cleaner_settings' cottage.pk %}">Назначить смотрителя</a>
             <a class="nav-link" href="{% url 'owner_cottage_weather' cottage.pk %}">Прогноз погоды</a>
             <a class="nav-link" href="{% url 'owner_add_booking' %}?cottage={{ cottage.pk }}">Внести бронь</a>
             <a class="nav-link" href="{% url 'owner_calendar_blocks' %}?cottage={{ cottage.pk }}">Закрыть даты</a>
@@ -68,7 +72,7 @@
     {% if support_email %}
       <a class="nav-link" href="mailto:{{ support_email }}">Написать в поддержку</a>
     {% else %}
-      <p>Напишите в чат, в котором команда BosoGo подключила ваш объект.</p>
+      <p>Напишите в чат, в котором команда Bosogo подключила ваш объект.</p>
     {% endif %}
     <p class="hint">Укажите название объекта и шаг, на котором возникла проблема.</p>
   </section>

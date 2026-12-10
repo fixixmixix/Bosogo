@@ -1,6 +1,6 @@
 {% extends "bookings/owner_base.html" %}
 
-{% block title %}Закрытие дат · BosoGo{% endblock %}
+{% block title %}Закрытие дат · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
   <a class="nav-link" href="{% url 'owner_calendar' %}">← К календарю</a>
@@ -31,14 +31,18 @@
       <h2>Закрытые периоды</h2>
       {% for block in blocks %}
         <dl class="receipt-details">
-          <div><dt>{{ block.cottage.name }}</dt><dd>{{ block.get_reason_display }}</dd></div>
+          <div><dt>{{ block.cottage.name }}</dt><dd>{% if block.imported_from_ical %}Импорт iCal{% else %}{{ block.get_reason_display }}{% endif %}</dd></div>
           <div><dt>Закрыто с</dt><dd>{{ block.check_in|date:"j E Y" }}</dd></div>
           <div><dt>Откроется</dt><dd>{{ block.check_out|date:"j E Y" }}</dd></div>
         </dl>
-        <form method="post" action="{% url 'owner_reopen_block' block.pk %}">
-          {% csrf_token %}
-          <button class="nav-link owner-logout" type="submit">Открыть этот период</button>
-        </form>
+        {% if block.imported_from_ical %}
+          <p class="hint">Период обновляется через импорт iCal.</p>
+        {% else %}
+          <form method="post" action="{% url 'owner_reopen_block' block.pk %}">
+            {% csrf_token %}
+            <button class="nav-link owner-logout" type="submit">Открыть этот период</button>
+          </form>
+        {% endif %}
       {% empty %}
         <p class="intro">Закрытых периодов пока нет.</p>
       {% endfor %}

@@ -3,7 +3,10 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 from django.views.generic import RedirectView
 
-from bookings import attention_views, dashboard, incident_views, passport, promise_views, views
+from bookings import (
+    attention_views, bulk_pricing, calendar_feeds, calendar_imports, calendar_sync, dashboard, incident_views, passport,
+    promise_views, views,
+)
 
 
 urlpatterns = [
@@ -12,6 +15,7 @@ urlpatterns = [
     path("healthz", views.health, name="health"),
     path("admin/", admin.site.urls),
     path("cottages/<slug:slug>/", views.storefront, name="storefront"),
+    path("calendars/<str:token>.ics", calendar_feeds.cottage_calendar_feed, name="cottage_calendar_feed"),
     path("reservation/<uuid:reference>/", views.reservation, name="reservation"),
     path("passport/<str:token>/", passport.guest_passport, name="guest_passport"),
     path("owner/", dashboard.home, name="owner_home"),
@@ -25,7 +29,18 @@ urlpatterns = [
     path("owner/exports/<int:organization_id>/<slug:report>/", dashboard.download_owner_export,
          name="owner_download_export"),
     path("owner/cottages/new/", dashboard.add_cottage, name="owner_add_cottage"),
+    path("owner/cottages/prices/", bulk_pricing.bulk_pricing, name="owner_bulk_pricing"),
     path("owner/cottages/<int:cottage_id>/settings/", dashboard.cottage_settings, name="owner_cottage_settings"),
+    path("owner/cottages/<int:cottage_id>/cleaner/", dashboard.cottage_cleaner_settings,
+         name="owner_cottage_cleaner_settings"),
+    path("owner/cottages/<int:cottage_id>/rates/history/", dashboard.cottage_rate_history,
+         name="owner_cottage_rate_history"),
+    path("owner/cottages/<int:cottage_id>/calendar-feed/", calendar_feeds.cottage_feed_settings,
+         name="owner_cottage_calendar_feed"),
+    path("owner/cottages/<int:cottage_id>/calendar-import/", calendar_imports.cottage_ical_import,
+         name="owner_cottage_ical_import"),
+    path("owner/cottages/<int:cottage_id>/calendar-import/refresh/", calendar_sync.refresh_calendar,
+         name="owner_cottage_calendar_refresh"),
     path("owner/cottages/<int:cottage_id>/weather/", dashboard.cottage_weather, name="owner_cottage_weather"),
     path("owner/calendar/", dashboard.calendar, name="owner_calendar"),
     path("owner/calendar/blocks/", dashboard.calendar_blocks, name="owner_calendar_blocks"),
@@ -60,6 +75,7 @@ urlpatterns = [
     path("owner/bookings/<uuid:reference>/evidence/<int:evidence_id>/photo/",
          promise_views.evidence_photo, name="owner_evidence_photo"),
     path("owner/bookings/<uuid:reference>/payments/new/", dashboard.add_payment, name="owner_add_payment"),
+    path("owner/bookings/<uuid:reference>/payments/refund/", dashboard.add_payment, {"refund": True}, name="owner_refund_payment"),
     path("owner/bookings/<uuid:reference>/deposit/new/", dashboard.add_deposit_movement,
          name="owner_add_deposit_movement"),
     path("owner/bookings/<uuid:reference>/late-transfer/", dashboard.late_transfer,

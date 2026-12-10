@@ -69,7 +69,8 @@ def create_on_locked_cottage(
             previous.source == source
             or (source == Booking.Source.STOREFRONT and previous.source == Booking.Source.UNKNOWN)
         )
-        previous_slots = set(previous.resource_reservations.exclude(
+        # Keep the original slots for replay even after a replacement cancels them.
+        previous_slots = set(previous.resource_reservations.filter(recovery_to__isnull=True).exclude(
             resource__kind=Resource.Kind.COTTAGE,
         ).values_list("resource_id", "start_at", "end_at"))
         same_slots = previous_slots == {(s.resource.pk, s.start_at, s.end_at) for s in services}
@@ -96,6 +97,11 @@ def create_on_locked_cottage(
     if prepayment_amount is not None and not 0 <= prepayment_amount <= total_price:
         raise BookingRejected("Предоплата должна быть в пределах стоимости брони.")
 
+    show_guest_payment = status == Booking.Status.HOLD and not cottage.is_demo
+    requested_prepayment = None
+    if show_guest_payment and cottage.requested_prepayment_amount:
+        requested_prepayment = min(cottage.requested_prepayment_amount, total_price) or None
+
     booking = Booking.objects.create(
         cottage=cottage,
         request_key=request_key,
@@ -109,6 +115,8 @@ def create_on_locked_cottage(
         source=source,
         status=status,
         prepayment_amount=prepayment_amount,
+        requested_prepayment_amount=requested_prepayment,
+        prepayment_instructions=cottage.prepayment_instructions if show_guest_payment else "",
         prepaid_at=now if prepayment_amount else None,
         hold_expires_at=now + HOLD_DURATION if status == Booking.Status.HOLD else now,
     )
@@ -213,28 +221,39 @@ def block_dates(user_id, cottage, *, check_in, check_out, reason):
         raise BookingRejected("На эти даты уже есть бронь или активный резерв.")
     if active_blocks(blocks, check_in=check_in, check_out=check_out).exists():
         raise BookingRejected("Часть выбранных дат уже закрыта.")
-    block = blocks.create(cottage=cottage, check_in=check_in, check_out=check_out, reason=reason)
-    resource = Resource.objects.select_for_update().get(pk=cottage_resource(cottage).pk)
-    ResourceReservation.objects.create(
-        resource=resource, cottage_block=block, actor_id=user_id,
-        start_at=local_time(check_in), end_at=local_time(check_out),
-        status=ResourceReservation.Status.CONFIRMED, source=ResourceReservation.Source.MANUAL_BLOCK,
-    )
+    block = CottageBlock(cottage=cottage, check_in=check_in, check_out=check_out, reason=reason)
+    save_cottage_blocks(cottage, [block], user_id)
     return block
+
+
+def save_cottage_blocks(cottage, blocks, actor_id):
+    resource = Resource.objects.select_for_update().get(pk=cottage_resource(cottage).pk)
+    CottageBlock.objects.bulk_create(blocks)
+    ResourceReservation.objects.bulk_create([
+        ResourceReservation(
+            resource=resource, cottage_block=block, actor_id=actor_id,
+            start_at=local_time(block.check_in), end_at=local_time(block.check_out),
+            status=ResourceReservation.Status.CONFIRMED, source=ResourceReservation.Source.MANUAL_BLOCK,
+        ) for block in blocks
+    ])
+
+
+def reopen_cottage_blocks(blocks, now):
+    block_ids = [block.pk for block in blocks]
+    CottageBlock.objects.filter(pk__in=block_ids).update(reopened_at=now)
+    ResourceReservation.objects.filter(cottage_block_id__in=block_ids).update(
+        status=ResourceReservation.Status.CANCELLED,
+    )
 
 
 @transaction.atomic
 def reopen_dates(user_id, block_id):
-    owner_blocks = CottageBlock.objects.filter(cottage__in=managed_cottages(user_id))
+    owner_blocks = CottageBlock.objects.filter(cottage__in=managed_cottages(user_id), imported_from_ical=False)
     cottage_id = owner_blocks.values_list("cottage_id", flat=True).get(pk=block_id)
     managed_cottages(user_id).select_for_update(of=("self",)).get(pk=cottage_id)
     block = owner_blocks.get(pk=block_id, cottage_id=cottage_id)
     if block.reopened_at is None:
-        block.reopened_at = timezone.now()
-        block.save(update_fields=["reopened_at"])
-        ResourceReservation.objects.filter(cottage_block=block).update(
-            status=ResourceReservation.Status.CANCELLED,
-        )
+        reopen_cottage_blocks([block], timezone.now())
 
 
 def lock_managed_booking(user_id, reference):
@@ -350,19 +369,28 @@ def confirm_prepayment(user_id, reference, amount):
 
 
 @transaction.atomic
-def record_booking_payment(user_id, reference, *, amount, method, request_key):
+def record_booking_payment(
+    user_id, reference, *, amount, method, request_key, kind=BookingPayment.Kind.SUPPLEMENT, note="",
+):
     _, booking = lock_managed_booking(user_id, reference)
+    note = note.strip()
     previous = booking.payments.filter(request_key=request_key).first()
     if previous:
-        if (previous.amount, previous.method) == (amount, method):
+        if (previous.kind, previous.amount, previous.method, previous.note) == (kind, amount, method, note):
             return previous
-        raise BookingRejected("Этот платёж уже сохранён. Откройте новую форму для ещё одной доплаты.")
-    if booking.status not in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED):
-        raise BookingRejected("Доплата доступна для подтверждённой или завершённой брони.")
-    if not 0 < amount <= booking.amount_due:
-        raise BookingRejected("Сумма доплаты должна быть больше нуля и укладываться в остаток.")
+        raise BookingRejected("Эта операция уже сохранена. Откройте новую форму.")
+    if kind == BookingPayment.Kind.REFUND:
+        if booking.status not in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED, Booking.Status.CANCELLED):
+            raise BookingRejected("Возврат доступен после подтверждения брони.")
+        if not 0 < amount <= booking.amount_paid or not 1 <= len(note) <= 250:
+            raise BookingRejected("Укажите причину и сумму в пределах полученной оплаты за проживание.")
+    else:
+        if kind != BookingPayment.Kind.SUPPLEMENT or booking.status not in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED):
+            raise BookingRejected("Доплата доступна для подтверждённой или завершённой брони.")
+        if not 0 < amount <= booking.amount_due:
+            raise BookingRejected("Сумма доплаты должна быть больше нуля и укладываться в остаток.")
     return booking.payments.create(
-        request_key=request_key, amount=amount, method=method, recorded_by_id=user_id,
+        request_key=request_key, kind=kind, amount=amount, method=method, note=note, recorded_by_id=user_id,
     )
 
 

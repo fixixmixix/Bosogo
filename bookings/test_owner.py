@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import json
 from datetime import datetime, time, timedelta
@@ -11,6 +12,8 @@ from uuid import uuid4
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core import signing
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -18,12 +21,14 @@ from PIL import Image
 
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
 from .models import (
-    Booking, BookingPayment, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer, Membership,
-    Organization, ProductEvent, Promise, Resource, TelegramInvite, TelegramNotice, WeatherSnapshot,
+    Booking, BookingPayment, CleaningIncident, CleaningTask, Cottage, CottageBlock, CottageRateChange, LateTransfer,
+    Membership, Organization, ProductEvent, Promise, Resource, TelegramDeliveryHeartbeat, TelegramInvite, TelegramNotice, WeatherSnapshot,
 )
+from .notifications import record_delivery_heartbeat
 from .notifications import MAX_ATTEMPTS, acknowledge_notice, claim_notice, issue_invite, link_chat, retry_notice
+from .reporting import pilot_report
 from .services import finish_cleaning_in_telegram, reserve
-from .telegram import begin_task, complete_task, list_tasks, report_incident, send_notice
+from .telegram import begin_task, complete_task, deliver_notices, list_tasks, report_incident, send_notice
 
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
@@ -270,6 +275,7 @@ class OwnerWorkflowTests(TestCase):
         booking.refresh_from_db()
         self.assertEqual(booking.guest_anonymized_at, timestamp)
 
+    @override_settings(TELEGRAM_BOT_USERNAME="pilot_test_bot")
     def test_new_owner_can_create_publish_and_share_first_cottage(self):
         organization = Organization.objects.create(name="First cottage", slug="first-cottage")
         user = get_user_model().objects.create_user(username="first-owner")
@@ -277,6 +283,11 @@ class OwnerWorkflowTests(TestCase):
         self.client.force_login(user)
         setup = reverse("owner_setup")
         add = reverse("owner_add_cottage")
+        add_booking_url = reverse("owner_add_booking")
+        home = self.client.get(reverse("owner_home"))
+        self.assertContains(home, add)
+        self.assertNotContains(home, add_booking_url)
+        self.assertRedirects(self.client.get(add_booking_url), add)
         self.assertContains(self.client.get(setup), add)
         initial = self.client.get(add).context["form"].initial
         self.assertEqual(initial["organization"], organization.pk)
@@ -298,7 +309,7 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(self.client.get(storefront).status_code, 404)
         setup_page = self.client.get(setup)
         self.assertNotContains(setup_page, storefront)
-        add_booking_url = reverse("owner_add_booking")
+        self.assertContains(self.client.get(reverse("owner_home")), add_booking_url)
         blocks_url = reverse("owner_calendar_blocks")
         for target in (add_booking_url, blocks_url):
             self.assertContains(setup_page, f"{target}?cottage={cottage.pk}")
@@ -348,12 +359,167 @@ class OwnerWorkflowTests(TestCase):
         self.assertContains(completed_setup, detail)
         self.assertNotContains(completed_setup, "Первая заявка ещё не подтверждена.")
 
+        assignment = reverse("owner_cottage_cleaner_settings", args=[cottage.pk])
+        self.assertContains(completed_setup, assignment)
+        self.assertEqual(self.client.post(assignment, {"cleaner": self.cleaner.pk}).status_code, 400)
+        pilot_cleaner = Membership.objects.create(
+            organization=organization, user=self.cleaner.user, role=Membership.Role.CLEANER,
+        )
+        self.assertRedirects(self.client.post(assignment, {"cleaner": pilot_cleaner.pk}), assignment)
+        invite = self.client.post(reverse("owner_telegram"), {"membership": pilot_cleaner.pk})
+        self.assertContains(invite, "https://t.me/pilot_test_bot?start=")
+        token = invite.context["token_link"].split("?start=", 1)[1]
+        self.assertEqual(link_chat(token, 500), organization.name)
+
+        departure = timezone.make_aware(datetime.combine(public_booking.check_out, time(13)))
+        with patch("django.utils.timezone.now", return_value=departure):
+            self.assertRedirects(self.client.post(self.action(public_booking, "checkout")), detail)
+            notice = claim_notice()
+        task = CleaningTask.objects.get(booking=public_booking)
+        self.assertEqual(task.cleaner, pilot_cleaner)
+        self.assertEqual(notice.kind, TelegramNotice.Kind.CLEANING_CREATED)
+        bot = Mock(send_message=AsyncMock())
+        with patch("django.utils.timezone.now", return_value=departure):
+            async_to_sync(send_notice)(bot, notice)
+            acknowledge_notice(notice)
+        args, kwargs = bot.send_message.await_args
+        self.assertEqual(args[0], 500)
+        callback = Mock(
+            data=kwargs["reply_markup"].inline_keyboard[0][0].callback_data,
+            answer=AsyncMock(), message=Mock(chat=Mock(id=500), edit_reply_markup=AsyncMock()),
+        )
+        self.assertRedirects(self.client.post(assignment, {"cleaner": ""}), assignment)
+        cottage.refresh_from_db()
+        self.assertIsNone(cottage.cleaner_id)
+        with patch("django.utils.timezone.now", return_value=departure):
+            async_to_sync(complete_task)(callback)
+        task.refresh_from_db()
+        self.assertEqual(task.cleaner, pilot_cleaner)
+        self.assertIsNotNone(task.done_at)
+        self.assertContains(self.client.get(detail), "Уборка завершена")
+
+    def test_owner_can_edit_or_clear_instructions_without_changing_rates(self):
+        url = reverse("owner_cottage_settings", args=[self.cottage.pk])
+        setup = reverse("owner_setup")
+        rates = {"weekday_price": 6500, "weekend_price": 8500, "is_published": "on"}
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url, {**rates, "prepayment_instructions": "Чужой текст"}).status_code, 404)
+        self.client.force_login(self.owner)
+        text = "  Переведите 1000 сом после согласования.  "
+        self.assertRedirects(self.client.post(url, {**rates, "prepayment_instructions": text}), setup)
+        self.assertRedirects(self.client.post(url, rates), setup)
+        self.cottage.refresh_from_db()
+        self.assertEqual(self.cottage.prepayment_instructions, text.strip())
+        self.assertFalse(self.cottage.rate_changes.exists())
+        self.assertEqual(self.client.post(url, {**rates, "prepayment_instructions": "x" * 501}).status_code, 400)
+        self.assertRedirects(self.client.post(url, {**rates, "prepayment_instructions": ""}), setup)
+        self.cottage.refresh_from_db()
+        self.assertEqual(self.cottage.prepayment_instructions, "")
+
+    def test_only_owner_can_configure_or_clear_the_requested_prepayment(self):
+        url = reverse("owner_cottage_settings", args=[self.cottage.pk])
+        setup = reverse("owner_setup")
+        rates = {"weekday_price": self.cottage.weekday_price, "weekend_price": self.cottage.weekend_price}
+        setting = {"requested_prepayment_amount": 1500}
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url, {**rates, **setting}).status_code, 404)
+        self.client.force_login(self.owner)
+        self.assertRedirects(self.client.post(url, {**rates, **setting}), setup)
+        self.assertRedirects(self.client.post(url, rates), setup)
+        self.assertEqual(Cottage.objects.get(pk=self.cottage.pk).requested_prepayment_amount, 1500)
+        self.assertEqual(self.client.post(url, {**rates, "requested_prepayment_amount": 0}).status_code, 400)
+        self.assertRedirects(self.client.post(url, {**rates, "requested_prepayment_amount": ""}), setup)
+        self.assertIsNone(Cottage.objects.get(pk=self.cottage.pk).requested_prepayment_amount)
+
+    def test_telegram_worker_heartbeat_is_checked_even_with_an_empty_queue(self):
+        output = StringIO()
+        with self.assertRaises(CommandError):
+            call_command("telegram_queue_status", "--max-worker-age", "120", stdout=output)
+        self.assertTrue(json.loads(output.getvalue())["worker_stale"])
+
+        with (
+            patch("bookings.telegram.claim_notice", return_value=None) as poll,
+            patch("bookings.telegram.record_delivery_heartbeat", wraps=record_delivery_heartbeat) as heartbeat,
+            patch("bookings.telegram.asyncio.sleep", new_callable=AsyncMock, side_effect=[None, asyncio.CancelledError]),
+            self.assertRaises(asyncio.CancelledError),
+        ):
+            async_to_sync(deliver_notices)(Mock())
+        self.assertEqual(poll.call_count, 2)
+        heartbeat.assert_called_once()
+        self.assertEqual(TelegramDeliveryHeartbeat.objects.count(), 1)
+        output = StringIO()
+        call_command("telegram_queue_status", "--max-worker-age", "120", stdout=output)
+        current = json.loads(output.getvalue())
+        self.assertEqual(current["ready"], 0)
+        self.assertFalse(current["worker_stale"])
+        self.assertIsNotNone(current["worker_last_poll_at"])
+
+        TelegramDeliveryHeartbeat.objects.update(last_polled_at=timezone.now() - timedelta(minutes=3))
+        output = StringIO()
+        with self.assertRaises(CommandError):
+            call_command("telegram_queue_status", "--max-worker-age", "120", stdout=output)
+        self.assertTrue(json.loads(output.getvalue())["worker_stale"])
+
+    def test_telegram_queue_status_counts_only_actionable_notices_and_respects_scope(self):
+        now = timezone.now()
+        Membership.objects.filter(pk=self.owner_member.pk).update(telegram_chat_id=100)
+        other = Membership.objects.get(user=self.other)
+        other.telegram_chat_id = 200
+        other.save(update_fields=["telegram_chat_id"])
+        other_cottage = Cottage.objects.create(
+            organization=other.organization, name="Other", slug="other-queue", location="Other",
+            weekday_price=1000, weekend_price=1000,
+        )
+
+        def notice(recipient, offset, *, expired=False, failed=False, cottage=None):
+            booking = self.booking(expires=now + timedelta(minutes=-1 if expired else 5))
+            if cottage:
+                booking.cottage = cottage
+                booking.save(update_fields=["cottage"])
+            return TelegramNotice.objects.create(
+                booking=booking, recipient=recipient, kind=TelegramNotice.Kind.HOLD_CREATED,
+                next_attempt_at=now + timedelta(seconds=offset), failed_at=now if failed else None,
+            )
+
+        notice(self.owner_member, -150)
+        notice(self.owner_member, 60)
+        notice(self.owner_member, -400, expired=True)
+        exhausted = notice(self.owner_member, -500, failed=True)
+        notice(self.owner_member, -500, expired=True, failed=True)
+        notice(other, -240, cottage=other_cottage)
+        self.client.force_login(self.owner)
+        summary = self.client.get(reverse("owner_telegram_delivery")).context["queue"]
+        self.assertEqual((summary["ready"], summary["deferred"], summary["failed"]), (1, 1, 1))
+        self.assertLess(summary["oldest_ready_seconds"], 200)
+        output = StringIO()
+        with self.assertRaises(CommandError):
+            call_command("telegram_queue_status", stdout=output)
+        self.assertTrue(json.loads(output.getvalue())["overdue"])
+        output = StringIO()
+        call_command("telegram_queue_status", "--max-ready-age", "300", stdout=output)
+        report = json.loads(output.getvalue())
+        self.assertFalse(report["overdue"])
+        self.assertEqual(report["ready"], 2)
+        self.assertEqual(report["failed"], 1)
+
+        output = StringIO()
+        with self.assertRaisesMessage(CommandError, "has exhausted its delivery attempts"):
+            call_command("telegram_queue_status", "--max-ready-age", "300", "--fail-on-exhausted", stdout=output)
+        self.assertEqual(json.loads(output.getvalue())["failed"], 1)
+
+        exhausted.delete()
+        output = StringIO()
+        call_command("telegram_queue_status", "--max-ready-age", "300", "--fail-on-exhausted", stdout=output)
+        self.assertEqual(json.loads(output.getvalue())["failed"], 0)
+
     def test_only_owners_can_change_rates_or_publish_their_organization(self):
         settings_url = reverse("owner_cottage_settings", args=[self.cottage.pk])
         rates = {"weekday_price": 1, "weekend_price": 1, "is_published": "on"}
         self.client.force_login(self.other)
         self.assertNotContains(self.client.get(reverse("owner_setup")), self.cottage.name)
         self.assertEqual(self.client.post(settings_url, rates).status_code, 404)
+        history_url = reverse("owner_cottage_rate_history", args=[self.cottage.pk])
+        self.assertEqual(self.client.get(history_url).status_code, 404)
 
         manager = get_user_model().objects.create_user(username="setup-manager")
         Membership.objects.create(
@@ -363,9 +529,117 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(self.client.get(reverse("owner_setup")).status_code, 404)
         self.assertEqual(self.client.get(reverse("owner_add_cottage")).status_code, 404)
         self.assertEqual(self.client.post(reverse("owner_add_cottage"), rates).status_code, 404)
+        self.assertEqual(self.client.get(reverse("owner_bulk_pricing")).status_code, 404)
         self.assertEqual(self.client.post(settings_url, rates).status_code, 404)
+        self.assertEqual(self.client.get(history_url).status_code, 404)
         self.cottage.refresh_from_db()
         self.assertEqual(self.cottage.weekday_price, 6500)
+
+    def test_rate_history_records_individual_price_changes_and_paginates(self):
+        self.client.force_login(self.owner)
+        setup = reverse("owner_setup")
+        settings_url = reverse("owner_cottage_settings", args=[self.cottage.pk])
+        history_url = reverse("owner_cottage_rate_history", args=[self.cottage.pk])
+        self.assertContains(self.client.get(settings_url), history_url)
+        self.assertContains(self.client.get(history_url), "Изменений тарифов пока нет.")
+        self.assertRedirects(self.client.post(settings_url, {"weekday_price": 6500, "weekend_price": 8500}), setup)
+        self.assertEqual(self.cottage.rate_changes.count(), 0)
+
+        rates = {"weekday_price": 7100, "weekend_price": 8500}
+        self.assertRedirects(self.client.post(settings_url, rates), setup)
+        self.assertRedirects(self.client.post(settings_url, rates), setup)
+        first_change = self.cottage.rate_changes.get()
+        self.assertEqual(first_change.actor, self.owner)
+        self.assertEqual((first_change.previous_weekday_price, first_change.weekday_price), (6500, 7100))
+        self.assertContains(self.client.get(history_url), "6500 → 7100")
+
+        self.cottage.refresh_from_db()
+        CottageRateChange.objects.bulk_create([
+            CottageRateChange.from_cottage(self.cottage, None, (6600, 8500)) for _ in range(20)
+        ])
+        first = self.client.get(history_url)
+        second = self.client.get(history_url, {"page": 2})
+        self.assertEqual(len(first.context["page"]), 20)
+        self.assertContains(first, "?page=2")
+        self.assertNotContains(first, "6500 → 7100")
+        self.assertContains(second, "6500 → 7100")
+        self.assertContains(second, self.owner.get_username())
+
+    def test_bulk_pricing_requires_preview_and_preserves_bookings_and_unselected_rates(self):
+        second = Cottage.objects.create(
+            organization=self.cottage.organization, name="Второй домик", slug="bulk-second",
+            weekday_price=5000, weekend_price=7200,
+        )
+        booking = self.booking(status=Booking.Status.CONFIRMED)
+        self.client.force_login(self.owner)
+        url = reverse("owner_bulk_pricing")
+        setup = reverse("owner_setup")
+        self.assertContains(self.client.get(setup), url)
+        self.assertEqual(list(self.client.get(url).context["form"].fields), ["cottages", "weekday_price", "weekend_price"])
+        data = {"action": "preview", "cottages": [self.cottage.pk, second.pk], "weekday_price": 4100}
+        self.assertEqual(self.client.post(url, {**data, "weekday_price": 2**31}).status_code, 400)
+        preview = self.client.post(url, data)
+        self.assertContains(preview, "5000 → 4100")
+        self.assertContains(preview, "7200 → 7200")
+        self.assertFalse(CottageRateChange.objects.exists())
+        second.refresh_from_db()
+        self.assertEqual(second.weekday_price, 5000)
+
+        apply = {"action": "apply", "preview": preview.context["preview"]}
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url, apply).status_code, 409)
+        self.client.force_login(self.owner)
+        self.assertRedirects(self.client.post(url, apply), setup)
+        self.assertRedirects(self.client.post(url, apply), setup)
+        booking.refresh_from_db()
+        self.cottage.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual(booking.total_price, 6500)
+        self.assertEqual((self.cottage.weekday_price, self.cottage.weekend_price), (4100, 8500))
+        self.assertTrue(self.cottage.is_published)
+        self.assertEqual((second.weekday_price, second.weekend_price), (4100, 7200))
+        self.assertEqual(list(CottageRateChange.objects.order_by("cottage_id").values_list(
+            "actor_id", "previous_weekday_price", "weekday_price",
+        )), [(self.owner.pk, 6500, 4100), (self.owner.pk, 5000, 4100)])
+        history_url = reverse("owner_cottage_rate_history", args=[second.pk])
+        self.assertContains(self.client.get(history_url), "5000 → 4100")
+        tomorrow = timezone.localdate() + timedelta(days=1)
+        sunday = tomorrow + timedelta(days=(6 - tomorrow.weekday()) % 7)
+        new_booking = reserve(
+            self.cottage.pk, check_in=sunday, check_out=sunday + timedelta(days=1),
+            guest_name="Демо гость", guest_phone="+0000000000", request_key=uuid4(),
+        )
+        self.assertEqual(new_booking.total_price, 4100)
+
+    def test_bulk_pricing_rolls_back_when_one_rate_changes_or_owner_loses_access(self):
+        other_org = Membership.objects.get(user=self.other).organization
+        second = Cottage.objects.create(
+            organization=other_org, name="Другой домик", slug="bulk-other",
+            weekday_price=5000, weekend_price=7200,
+        )
+        self.client.force_login(self.owner)
+        url = reverse("owner_bulk_pricing")
+        data = {"action": "preview", "cottages": [self.cottage.pk, second.pk], "weekend_price": 9000}
+        self.assertEqual(self.client.post(url, data).status_code, 400)
+        granted = Membership.objects.create(organization=other_org, user=self.owner, role=Membership.Role.OWNER)
+        preview = self.client.post(url, data).context["preview"]
+        Cottage.objects.filter(pk=second.pk).update(weekend_price=8000)
+        stale = self.client.post(url, {"action": "apply", "preview": preview})
+        self.assertContains(stale, "Тарифы изменились после предпросмотра", status_code=409)
+        self.assertFalse(stale.context["preview"])
+        preserved = stale.context["form"]
+        self.assertEqual(set(preserved["cottages"].value()), {str(self.cottage.pk), str(second.pk)})
+        self.assertEqual(preserved["weekend_price"].value(), 9000)
+        self.assertIsNone(preserved["weekday_price"].value())
+        fresh = self.client.post(url, data)
+        self.assertContains(fresh, "8000 → 9000")
+        preview = fresh.context["preview"]
+        granted.delete()
+        self.assertEqual(self.client.post(url, {"action": "apply", "preview": preview}).status_code, 404)
+        self.cottage.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((self.cottage.weekend_price, second.weekend_price), (8500, 8000))
+        self.assertFalse(CottageRateChange.objects.exists())
 
     def test_login_and_scope_exclude_other_organizations(self):
         booking = self.booking()
@@ -393,6 +667,33 @@ class OwnerWorkflowTests(TestCase):
         booking.refresh_from_db()
         self.assertEqual(booking.prepaid_at, paid_at)
         self.assertEqual(self.client.post(detail, {"amount": 3000}).status_code, 409)
+
+    def test_refund_updates_statement_and_does_not_reduce_gross_receipts(self):
+        booking = self.booking(status=Booking.Status.CANCELLED)
+        booking.prepayment_amount = 2000
+        booking.prepaid_at = timezone.now()
+        booking.save(update_fields=["prepayment_amount", "prepaid_at"])
+        url = reverse("owner_refund_payment", args=[booking.reference])
+        detail = reverse("owner_booking", args=[booking.reference])
+        data = {"amount": 700, "method": "transfer", "request_key": uuid4(), "note": "Отмена заезда"}
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url, data).status_code, 404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(url, {**data, "note": ""}).status_code, 400)
+        self.assertRedirects(self.client.post(url, data), detail)
+        self.assertRedirects(self.client.post(url, data), detail)
+        self.assertEqual(self.client.post(url, {**data, "request_key": uuid4(), "amount": 1301}).status_code, 409)
+        self.assertEqual(booking.payments.count(), 1)
+        self.assertEqual(booking.amount_paid, 1300)
+        self.assertContains(self.client.get(detail), "Отмена заезда")
+        report = self.client.get(reverse("owner_statistics")).context
+        self.assertEqual(report["receipts"], {"count": 1, "total": 2000})
+        self.assertEqual(dict(report["cash_totals"])["Записанные возвраты"], 700)
+        self.assertEqual(dict(report["cash_totals"])["Поступления за вычетом записанных возвратов"], 1300)
+        export = self.client.get(reverse("owner_download_export", args=[self.cottage.organization_id, "payments"]))
+        rows = list(csv.DictReader(StringIO(b"".join(export.streaming_content).decode("utf-8-sig"))))
+        self.assertEqual({row["Операция"]: row["Сумма, сом"] for row in rows},
+                         {"Предоплата": "2000", "Возврат за проживание": "-700"})
 
     def test_partial_payments_track_balance_and_reject_replays_or_overpayment(self):
         booking = self.booking(status=Booking.Status.CONFIRMED)
@@ -504,7 +805,7 @@ class OwnerWorkflowTests(TestCase):
         CleaningTask.objects.filter(pk=older_task.pk).update(created_at=now - timedelta(days=31))
 
         report = self.client.get(reverse("owner_statistics"))
-        self.assertEqual(report.context["sources"], [("Instagram", 1, 1, 1), ("Партнёр", 0, 1, 0)])
+        self.assertEqual(report.context["sources"], [("Instagram", 1, 1, 1, 1, 100.0), ("Партнёр", 0, 1, 0, 0, None)])
         self.assertEqual(report.context["receipts"], {"count": 3, "total": 2700})
         self.assertEqual(report.context["cleaning_delay"], {"overdue": 1, "completed_late": 1})
         self.assertEqual(ProductEvent.objects.filter(
@@ -532,12 +833,48 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual([count for _, count in self.client.get(url).context["metrics"]], [0] * 5)
         report = self.client.get(url, {"demo": "1"})
         self.assertEqual([count for _, count in report.context["metrics"]], [1, 1, 1, 1, 0])
-        self.assertEqual(report.context["sources"], [("Витрина", 1, 1, 0)])
+        self.assertEqual(report.context["sources"], [("Витрина", 1, 1, 0, 1, 100.0)])
         self.assertEqual(ProductEvent.objects.filter(booking=booking).count(), 4)
 
         self.client.force_login(self.other)
         report = self.client.get(url, {"demo": "1"})
         self.assertEqual([count for _, count in report.context["metrics"]], [0] * 5)
+        self.assertEqual(report.context["sources"], [])
+
+    def test_funnel_matches_each_hold_to_a_confirmation_by_period_end(self):
+        day = timezone.localdate() - timedelta(days=1)
+        noon = timezone.make_aware(datetime.combine(day, time(12)))
+        one_day = timedelta(days=1)
+        one_minute = timedelta(minutes=1)
+        for held_at, confirmed_at in (
+            (noon, noon + one_minute),
+            (noon, noon + one_day),
+            (noon, noon - one_minute),
+            (noon, None),
+            (noon - one_day, noon),
+            (None, noon),
+        ):
+            booking = self.booking()
+            Booking.objects.filter(pk=booking.pk).update(source=Booking.Source.INSTAGRAM)
+            for name, occurred_at in (
+                (ProductEvent.Name.HOLD_CREATED, held_at),
+                (ProductEvent.Name.BOOKING_CONFIRMED, confirmed_at),
+            ):
+                if occurred_at is not None:
+                    event = ProductEvent.objects.create(booking=booking, name=name)
+                    ProductEvent.objects.filter(pk=event.pk).update(occurred_at=occurred_at)
+
+        self.client.force_login(self.owner)
+        url = reverse("owner_statistics")
+        period = {"date_from": day.isoformat(), "date_to": day.isoformat()}
+        page = self.client.get(url, period)
+        self.assertEqual(page.context["sources"], [("Instagram", 4, 4, 0, 1, 25.0)])
+        self.assertContains(page, "Конверсия резервов")
+        response = self.client.get(url, {**period, "format": "csv"})
+        rows = csv.DictReader(StringIO(b"".join(response.streaming_content).decode("utf-8-sig")))
+        source = {row["Показатель"]: row["Значение"] for row in rows if row["Раздел"] == "Instagram"}
+        self.assertEqual(source["Подтверждённые резервы периода"], "1")
+        self.assertEqual(source["Конверсия резервов, %"], "25.0")
 
     def test_calendar_uses_the_same_dates_and_scope_as_reservation(self):
         today = timezone.localdate()
@@ -561,6 +898,33 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(self.client.get(url, {"start": "9999-12-31"}).status_code, 200)
         self.client.force_login(self.cleaner.user)
         self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_calendar_paginates_cottages_without_losing_the_selected_period(self):
+        start = timezone.localdate() + timedelta(days=9)
+        Cottage.objects.bulk_create([
+            Cottage(
+                organization=self.cottage.organization, name="A Cottage", slug=f"calendar-cottage-{number}",
+                weekday_price=1000, weekend_price=1000,
+            )
+            for number in range(20)
+        ])
+        booking = self.booking(status=Booking.Status.CONFIRMED, arrival=start)
+        self.client.force_login(self.owner)
+        url = reverse("owner_calendar")
+
+        first = self.client.get(url, {"start": start.isoformat()})
+        self.assertEqual(len(first.context["rows"]), 20)
+        self.assertNotContains(first, reverse("owner_booking", args=[booking.reference]))
+        self.assertContains(first, f"?start={start.isoformat()}&amp;page=2")
+
+        second = self.client.get(url, {"start": start.isoformat(), "page": 2})
+        (cottage, cells), = second.context["rows"]
+        self.assertEqual(cottage, self.cottage)
+        self.assertEqual(cells[:2], [booking, None])
+        self.assertEqual(second.context["days"][0], start)
+        self.assertContains(second, f"?start={(start + timedelta(days=14)).isoformat()}&amp;page=2")
+        self.assertContains(second, f"?start={start.isoformat()}&amp;page=1")
+        self.assertEqual(self.client.get(url, {"page": "invalid"}).context["cottage_page"].number, 1)
 
     def test_late_transfer_keeps_other_booking_and_creates_only_one_replacement(self):
         expired = self.booking(expires=timezone.now() - timedelta(minutes=1))
@@ -740,6 +1104,12 @@ class OwnerWorkflowTests(TestCase):
         self.assertEqual(page.context["occupancy"]["booked"], 1)
         cash_totals = dict(page.context["cash_totals"])
         self.assertEqual(list(cash_totals.values()), [400, 600, 5250])
+        with self.assertNumQueries(10):
+            report = pilot_report(
+                Cottage.objects.filter(pk=self.cottage.pk), date_from=selected_day, date_to=selected_day,
+            )
+        self.assertEqual(report["receipts"], page.context["receipts"])
+        self.assertEqual(report["cash_totals"], page.context["cash_totals"])
         response = self.client.get(statistics, {**period, "format": "csv"})
         csv_report = list(csv.DictReader(StringIO(b"".join(response.streaming_content).decode("utf-8-sig"))))
         for row in csv_report:
@@ -1063,6 +1433,19 @@ class OwnerWorkflowTests(TestCase):
             self.client.force_login(user)
             token = signing.dumps([incident.pk, user.pk], salt=PHOTO_LINK_SALT)
             self.assertEqual(self.client.get(reverse("owner_incident_photo", args=[token])).status_code, 404)
+
+    def test_manager_of_empty_organization_is_directed_to_its_owner(self):
+        organization = Organization.objects.create(name="Empty", slug="empty")
+        user = get_user_model().objects.create_user(username="empty-manager")
+        Membership.objects.create(organization=organization, user=user, role=Membership.Role.MANAGER)
+        self.client.force_login(user)
+        home_url = reverse("owner_home")
+        manual_booking_url = reverse("owner_add_booking")
+        home = self.client.get(home_url)
+        self.assertContains(home, "Попросите владельца добавить объект")
+        self.assertNotContains(home, reverse("owner_add_cottage"))
+        self.assertNotContains(home, manual_booking_url)
+        self.assertRedirects(self.client.get(manual_booking_url), home_url)
 
     def test_manager_can_operate_own_bookings_but_cannot_manage_telegram(self):
         membership = Membership.objects.create(

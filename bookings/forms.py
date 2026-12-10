@@ -174,14 +174,56 @@ class DateChangeForm(forms.Form):
 
 
 class CottageSettingsForm(forms.ModelForm):
+    requested_prepayment_amount = forms.IntegerField(
+        label="Сумма предоплаты, сом", required=False, min_value=1, max_value=2**63 - 1,
+        help_text="Для новых резервов. Если проживание стоит меньше, предоплата равна стоимости. Оставьте поле пустым, чтобы согласовывать сумму с гостем.",
+    )
     class Meta:
         model = Cottage
-        fields = ["weekday_price", "weekend_price", "is_published"]
+        fields = [
+            "weekday_price", "weekend_price", "is_published", "requested_prepayment_amount", "prepayment_instructions",
+        ]
         labels = {
             "weekday_price": "Воскресенье–четверг, сом за ночь",
             "weekend_price": "Пятница и суббота, сом за ночь",
             "is_published": "Открыть витрину для новых заявок",
+            "prepayment_instructions": "Инструкция по предоплате для гостя",
         }
+        widgets = {"prepayment_instructions": forms.Textarea(attrs={"rows": 4})}
+        help_texts = {
+            "prepayment_instructions": (
+                "Укажите способ перевода или контакты для связи. "
+                "Текст показывается гостю по ссылке активного резерва. Изменения действуют на новые заявки."
+            ),
+        }
+
+    def clean_requested_prepayment_amount(self):
+        if self.add_prefix("requested_prepayment_amount") not in self.data:
+            return self.instance.requested_prepayment_amount
+        return self.cleaned_data["requested_prepayment_amount"]
+
+    def clean_prepayment_instructions(self):
+        if self.add_prefix("prepayment_instructions") not in self.data:
+            return self.instance.prepayment_instructions
+        return self.cleaned_data["prepayment_instructions"]
+
+
+class CottageCleanerChoice(forms.ModelChoiceField):
+    def label_from_instance(self, member):
+        return member.user.get_username()
+
+
+class CottageCleanerForm(forms.Form):
+    cleaner = CottageCleanerChoice(
+        queryset=Membership.objects.none(), required=False, label="Смотритель", empty_label="Без смотрителя",
+    )
+
+    def __init__(self, *args, cottage, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial["cleaner"] = cottage.cleaner_id
+        self.fields["cleaner"].queryset = Membership.objects.filter(
+            organization_id=cottage.organization_id, role=Membership.Role.CLEANER, user__is_active=True,
+        ).select_related("user").order_by("user__username", "pk")
 
 
 class CottageWeatherForm(forms.ModelForm):
@@ -275,3 +317,7 @@ class BookingPaymentForm(forms.Form):
     amount = forms.IntegerField(label="Сумма, сом", min_value=1, max_value=2**63 - 1)
     method = forms.ChoiceField(label="Способ оплаты", choices=BookingPayment.Method.choices)
     request_key = forms.UUIDField(widget=forms.HiddenInput())
+
+
+class BookingRefundForm(BookingPaymentForm):
+    note = forms.CharField(label="Причина возврата", max_length=250)

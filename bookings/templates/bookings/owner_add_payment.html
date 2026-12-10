@@ -1,16 +1,17 @@
 {% extends "bookings/owner_base.html" %}
 
-{% block title %}Доплата по брони · BosoGo{% endblock %}
+{% block title %}{% if refund %}Возврат{% else %}Доплата{% endif %} по брони · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap receipt">
   <a class="nav-link" href="{% url 'owner_booking' booking.reference %}">← К карточке брони</a>
   <section class="booking-panel" aria-labelledby="payment-title">
-    <h1 id="payment-title">Доплата</h1>
-    <p class="intro">{{ booking.cottage.name }} · Остаток {{ amount_due }} сом</p>
+    <h1 id="payment-title">{% if refund %}Возврат за проживание{% else %}Доплата{% endif %}</h1>
+    <p class="intro">{{ booking.cottage.name }} · {% if refund %}Доступно к возврату{% else %}Остаток{% endif %} {{ limit }} сом</p>
+    {% if refund %}<p class="hint">Внесите сумму, которую уже вернули гостю.</p>{% endif %}
     {% if form.non_field_errors or form.request_key.errors %}
       <div class="form-notice" role="alert">
         {{ form.non_field_errors }}
-        {% if form.request_key.errors %}<p>Обновите страницу перед внесением доплаты.</p>{% endif %}
+        {% if form.request_key.errors %}<p>Обновите страницу перед сохранением операции.</p>{% endif %}
       </div>
     {% endif %}
     {% if eligible %}
@@ -24,9 +25,11 @@
             {{ field.errors }}
           </div>
         {% endfor %}
-        <button class="button" type="submit">Сохранить доплату</button>
+        <button class="button" type="submit">{% if refund %}Записать возврат{% else %}Сохранить доплату{% endif %}</button>
       </form>
-    {% elif amount_due == 0 %}
+    {% elif refund %}
+      <p class="intro">По этой брони нет доступной суммы для возврата.</p>
+    {% elif limit == 0 %}
       <p class="intro">Бронь оплачена полностью.</p>
     {% else %}
       <p class="intro">Доплата доступна для подтверждённой или завершённой брони.</p>

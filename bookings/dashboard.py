@@ -22,16 +22,16 @@ from .exports import (
     payment_rows, report_rows,
 )
 from .forms import (
-    BookingPaymentForm, CottageBlockForm, CottageCreateForm, CottageSettingsForm, CottageWeatherForm, DateChangeForm,
-    DepositMovementForm, LateTransferForm,
+    BookingPaymentForm, BookingRefundForm, CottageBlockForm, CottageCleanerForm, CottageCreateForm,
+    CottageSettingsForm, CottageWeatherForm, DateChangeForm, DepositMovementForm, LateTransferForm,
     ManualBookingForm, ReportPeriodForm, StorefrontBookingForm,
 )
 from .incidents import PHOTO_LINK_SALT, PHOTO_LINK_SECONDS
 from .models import (
-    Booking, CleaningIncident, CleaningTask, Cottage, CottageBlock, LateTransfer,
+    Booking, BookingPayment, CleaningIncident, CleaningTask, Cottage, CottageBlock, CottageRateChange, LateTransfer,
     Membership, Organization, ProductEvent, Resource, ResourceReservation, TelegramInvite, TelegramNotice,
 )
-from .notifications import issue_invite, owner_notices, requeue_notice, revoke_telegram_access
+from .notifications import issue_invite, owner_notices, queue_status, requeue_notice, revoke_telegram_access
 from .operations import cleaning_plans, upcoming_cleaning_tasks
 from .passport import passport_link
 from .promises import evaluate_booking_request
@@ -87,9 +87,11 @@ def home(request):
     if pending_cleaning:
         bookings = bookings.filter(cleaning_task__isnull=False, cleaning_task__done_at__isnull=True)
     page = Paginator(bookings, 20).get_page(request.GET.get("page"))
+    is_owner = owner_memberships(request.user).exists()
+    has_cottages = page.paginator.count > 0 or managed_cottages(request.user.pk).exists()
     return render(request, "bookings/owner_home.html", {
         "page": page, "pending_cleaning": pending_cleaning,
-        "promise_enabled": settings.BOSOGO_PROMISE_ENGINE_ENABLED and owner_memberships(request.user).exists(),
+        "has_cottages": has_cottages, "can_add_cottage": is_owner,
     })
 
 
@@ -269,9 +271,12 @@ def cottage_settings(request, cottage_id):
     if request.method == "POST":
         with transaction.atomic():
             cottage = get_object_or_404(cottages.select_for_update(), pk=cottage_id)
+            previous_prices = (cottage.weekday_price, cottage.weekend_price)
             form = CottageSettingsForm(request.POST, instance=cottage, label_suffix="")
             if form.is_valid():
                 form.save()
+                if previous_prices != (cottage.weekday_price, cottage.weekend_price):
+                    CottageRateChange.from_cottage(cottage, request.user, previous_prices).save()
                 messages.success(request, "Тариф и видимость витрины сохранены.")
                 return redirect("owner_setup")
         status = 400
@@ -282,6 +287,53 @@ def cottage_settings(request, cottage_id):
     return render(request, "bookings/owner_cottage_settings.html", {
         "cottage": cottage, "form": form,
     }, status=status)
+
+
+@never_cache
+@login_required
+@require_safe
+def cottage_rate_history(request, cottage_id):
+    if not 0 < cottage_id <= 2**63 - 1:
+        raise Http404
+    cottage = get_object_or_404(owned_cottages(request.user), pk=cottage_id)
+    changes = cottage.rate_changes.select_related("actor").order_by("-created_at", "-pk")
+    page = Paginator(changes, 20).get_page(request.GET.get("page"))
+    return render(request, "bookings/owner_cottage_rate_history.html", {"cottage": cottage, "page": page})
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def cottage_cleaner_settings(request, cottage_id):
+    if not 0 < cottage_id <= 2**63 - 1:
+        raise Http404
+    cottages = owned_cottages(request.user)
+    status = 200
+    if request.method == "POST":
+        with transaction.atomic():
+            cottage = get_object_or_404(cottages.select_for_update(of=("self",)), pk=cottage_id)
+            get_object_or_404(
+                owner_memberships(request.user).select_for_update(of=("self",)),
+                organization_id=cottage.organization_id,
+            )
+            form = CottageCleanerForm(request.POST, cottage=cottage, label_suffix="")
+            status = 400
+            if form.is_valid():
+                cleaner = form.cleaned_data["cleaner"]
+                candidates = form.fields["cleaner"].queryset
+                if cleaner and not candidates.select_for_update(of=("self",)).filter(pk=cleaner.pk).exists():
+                    form.add_error("cleaner", "Этот смотритель больше недоступен.")
+                    status = 409
+                else:
+                    if cottage.cleaner_id != (cleaner.pk if cleaner else None):
+                        cottage.cleaner = cleaner
+                        cottage.save(update_fields=["cleaner"])
+                    messages.success(request, "Смотритель для следующих выездов сохранён.")
+                    return redirect("owner_cottage_cleaner_settings", cottage_id=cottage.pk)
+    else:
+        cottage = get_object_or_404(cottages, pk=cottage_id)
+        form = CottageCleanerForm(cottage=cottage, label_suffix="")
+    return render(request, "bookings/owner_cottage_cleaner.html", {"cottage": cottage, "form": form}, status=status)
 
 
 @never_cache
@@ -342,12 +394,19 @@ def calendar(request):
     start = min(start, date.max - window)
     end = start + window
     days = [start + timedelta(days=offset) for offset in range(window.days)]
+    cottages = managed_cottages(request.user.pk)
+    cottage_page = Paginator(cottages.only("name").order_by("name", "pk"), 20).get_page(request.GET.get("page"))
+    visible_cottages = list(cottage_page)
+    cottage_ids = [cottage.pk for cottage in visible_cottages]
     occupied = {}
     bookings = blocking_bookings(
-        managed_bookings(request.user.pk), check_in=start, check_out=end, now=now,
-    ).order_by("status", "pk")
-    cottages = managed_cottages(request.user.pk)
-    blocks = active_blocks(CottageBlock.objects.filter(cottage__in=cottages), check_in=start, check_out=end)
+        Booking.objects.filter(cottage__in=cottages, cottage_id__in=cottage_ids),
+        check_in=start, check_out=end, now=now,
+    ).only("cottage", "check_in", "check_out", "reference", "guest_name", "status").order_by("status", "pk")
+    blocks = active_blocks(
+        CottageBlock.objects.filter(cottage__in=cottages, cottage_id__in=cottage_ids),
+        check_in=start, check_out=end,
+    ).only("cottage", "check_in", "check_out", "reason")
     for occupancy in chain(bookings, blocks):
         first = max(start, occupancy.check_in)
         nights = (min(end, occupancy.check_out) - first).days
@@ -355,12 +414,13 @@ def calendar(request):
             occupied.setdefault((occupancy.cottage_id, first + timedelta(days=offset)), occupancy)
     rows = [
         (cottage, [occupied.get((cottage.pk, day)) for day in days])
-        for cottage in cottages.order_by("name", "pk")
+        for cottage in visible_cottages
     ]
     return render(request, "bookings/owner_calendar.html", {
         "days": days,
         "today": today,
         "rows": rows,
+        "cottage_page": cottage_page,
         "previous_date": start - min(window, start - date.min),
         "next_date": min(end, date.max - window),
     })
@@ -470,6 +530,10 @@ def add_booking(request):
     cottages = managed_cottages(request.user.pk)
     initial = {"request_key": uuid.uuid4()}
     if request.method != "POST":
+        if not cottages.exists():
+            if owner_memberships(request.user).exists():
+                return redirect("owner_add_cottage")
+            return redirect("owner_home")
         initial["cottage"] = requested_cottage_id(request, cottages)
     form = ManualBookingForm(
         request.POST if request.method == "POST" else None,
@@ -638,12 +702,14 @@ def incident_photo(request, token):
 @never_cache
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
-def add_payment(request, reference):
+def add_payment(request, reference, refund=False):
     booking = get_object_or_404(
         managed_bookings(request.user.pk).select_related("cottage"), reference=reference,
     )
-    amount_due = booking.amount_due
-    form = BookingPaymentForm(
+    limit = booking.amount_paid if refund else booking.amount_due
+    kind = BookingPayment.Kind.REFUND if refund else BookingPayment.Kind.SUPPLEMENT
+    form_class = BookingRefundForm if refund else BookingPaymentForm
+    form = form_class(
         request.POST if request.method == "POST" else None,
         initial={"request_key": uuid.uuid4()}, label_suffix="",
     )
@@ -651,21 +717,25 @@ def add_payment(request, reference):
     if request.method == "POST":
         if form.is_valid():
             try:
-                record_booking_payment(request.user.pk, reference, **form.cleaned_data)
+                record_booking_payment(request.user.pk, reference, kind=kind, **form.cleaned_data)
             except Booking.DoesNotExist as error:
                 raise Http404 from error
             except BookingRejected as error:
                 form.add_error(None, str(error))
-                amount_due = booking.amount_due
+                booking.refresh_from_db()
+                limit = booking.amount_paid if refund else booking.amount_due
                 status = 409
             else:
-                messages.success(request, "Доплата сохранена.")
+                messages.success(request, "Возврат записан." if refund else "Доплата сохранена.")
                 return redirect("owner_booking", reference=reference)
         else:
             status = 400
-    eligible = booking.status in (Booking.Status.CONFIRMED, Booking.Status.COMPLETED) and amount_due > 0
+    statuses = (Booking.Status.CONFIRMED, Booking.Status.COMPLETED)
+    if refund:
+        statuses += (Booking.Status.CANCELLED,)
     return render(request, "bookings/owner_add_payment.html", {
-        "booking": booking, "form": form, "amount_due": amount_due, "eligible": eligible,
+        "booking": booking, "form": form, "limit": limit, "refund": refund,
+        "eligible": booking.status in statuses and limit > 0,
     }, status=status)
 
 
@@ -845,11 +915,14 @@ def booking_action(request, reference, action):
 def telegram_delivery(request):
     if not owner_memberships(request.user).exists():
         raise Http404
-    notices = owner_notices(request.user.pk).select_related(
+    notices = owner_notices(request.user.pk)
+    rows = notices.select_related(
         "recipient__user", "booking__cottage", "incident__resource",
     ).order_by("-pk")
-    page = Paginator(notices, 20).get_page(request.GET.get("page"))
-    return render(request, "bookings/owner_telegram_delivery.html", {"page": page})
+    page = Paginator(rows, 20).get_page(request.GET.get("page"))
+    return render(request, "bookings/owner_telegram_delivery.html", {
+        "page": page, "queue": queue_status(notices, timezone.now()),
+    })
 
 
 @never_cache

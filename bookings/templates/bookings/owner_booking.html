@@ -1,6 +1,6 @@
 {% extends "bookings/owner_base.html" %}
 
-{% block title %}{{ booking.guest_name }} · Брони BosoGo{% endblock %}
+{% block title %}{{ booking.guest_name }} · Брони Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
   <a class="nav-link" href="{% url 'owner_home' %}">← Все брони</a>
@@ -23,7 +23,7 @@
         {% if booking.guest_count %}<div><dt>Гости</dt><dd>{{ booking.guest_count }}</dd></div>{% endif %}
         <div><dt>Стоимость</dt><dd>{{ booking.total_price }} сом</dd></div>
         <div><dt>Предоплата</dt><dd>{% if booking.prepayment_amount is None %}—{% else %}{{ booking.prepayment_amount }} сом{% endif %}</dd></div>
-        <div><dt>Всего получено</dt><dd>{{ amount_paid }} сом</dd></div>
+        <div><dt>Получено за вычетом возвратов</dt><dd>{{ amount_paid }} сом</dd></div>
         <div><dt>Остаток</dt><dd>{{ amount_due }} сом</dd></div>
       </dl>
       {% if promise_enabled %}
@@ -38,6 +38,9 @@
       {% endif %}
       {% if amount_due > 0 and booking.status == "confirmed" or amount_due > 0 and booking.status == "completed" %}
         <a class="nav-link" href="{% url 'owner_add_payment' booking.reference %}">Внести доплату</a>
+      {% endif %}
+      {% if amount_paid > 0 and booking.status != "hold" %}
+        <a class="nav-link" href="{% url 'owner_refund_payment' booking.reference %}">Записать возврат за проживание</a>
       {% endif %}
       {% if booking.applied_late_transfer %}
         <a class="nav-link" href="{% url 'owner_late_transfer' booking.applied_late_transfer.booking.reference %}">Источник предоплаты</a>
@@ -76,6 +79,9 @@
         {% endif %}
       {% elif booking.status == "hold" %}
         <h2>Предоплата</h2>
+        {% if booking.requested_prepayment_amount %}
+          <p>Гостю показана предоплата {{ booking.requested_prepayment_amount }} сом.</p>
+        {% endif %}
         {% if booking.hold_expired %}
           <p class="intro">Окно резерва закончилось.</p>
           <a class="nav-link" href="{% url 'owner_late_transfer' booking.reference %}">
@@ -144,8 +150,8 @@
         {% for payment in payments %}
           <li class="member-row">
             <span><strong>{{ payment.recorded_at|date:"j E Y, H:i" }}</strong><small>{{ payment.recorded_by.get_username|default:"Пользователь удалён" }}</small></span>
-            <span>{{ payment.get_method_display }}</span>
-            <span>{{ payment.amount }} сом</span>
+            <span>{{ payment.get_kind_display }} · {{ payment.get_method_display }}{% if payment.note %}<small>{{ payment.note }}</small>{% endif %}</span>
+            <span>{% if payment.kind == "refund" %}−{% endif %}{{ payment.amount }} сом</span>
           </li>
         {% endfor %}
         {% if booking.prepayment_amount %}

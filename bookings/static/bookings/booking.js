@@ -50,11 +50,11 @@ for (const group of document.querySelectorAll("[data-copy-group]")) {
   button.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(field.value);
-      status.textContent = "Ссылка скопирована.";
+      status.textContent = group.dataset.copySuccess ?? "Ссылка скопирована.";
     } catch {
       field.focus();
       field.select();
-      status.textContent = "Ссылка выделена. Скопируйте её вручную.";
+      status.textContent = group.dataset.copyFallback ?? "Ссылка выделена. Скопируйте её вручную.";
     }
   });
 }

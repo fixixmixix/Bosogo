@@ -1,0 +1,57 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}Изменение тарифов · Bosogo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <a class="nav-link" href="{% url 'owner_setup' %}">← Настройка объектов</a>
+  <h1>Изменение тарифов</h1>
+  {% if issue %}<p class="owner-message error" role="alert">{{ issue }}</p>{% endif %}
+  {% if preview %}
+    <section class="booking-panel owner-form">
+      <h2>Предпросмотр</h2>
+      <div class="calendar-scroll" tabindex="0" role="region" aria-label="Новые тарифы">
+        <table class="calendar-table">
+          <thead><tr>
+            <th scope="col">Домик</th>
+            <th scope="col">Воскресенье–четверг</th>
+            <th scope="col">Пятница и суббота</th>
+          </tr></thead>
+          <tbody>
+            {% for cottage, prices in rows %}
+              <tr>
+                <th scope="row">{{ cottage.name }} · {{ cottage.organization.name }}</th>
+                <td>{{ cottage.weekday_price }} → {{ prices.0 }} сом</td>
+                <td>{{ cottage.weekend_price }} → {{ prices.1 }} сом</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="hint">Новые цены применяются к новым заявкам. Суммы существующих броней сохраняются.</p>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="preview" value="{{ preview }}">
+        <button class="button" type="submit" name="action" value="apply">Сохранить тарифы</button>
+      </form>
+    </section>
+  {% endif %}
+  <form class="booking-panel owner-form" method="post">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <fieldset>
+      <legend>{{ form.cottages.label }}</legend>
+      {{ form.cottages.errors }}{{ form.cottages }}
+      <p class="hint">{{ form.cottages.help_text }}</p>
+    </fieldset>
+    <div class="form-fields">
+      {% for field in form %}
+        {% if field.name != "cottages" %}
+          <div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
+        {% endif %}
+      {% endfor %}
+    </div>
+    <p class="hint">Оставьте поле пустым, чтобы сохранить текущий тариф для этих дней.</p>
+    <button class="button" type="submit" name="action" value="preview">Проверить тарифы</button>
+  </form>
+</main>
+{% endblock %}

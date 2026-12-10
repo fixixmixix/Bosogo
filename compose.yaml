@@ -20,6 +20,7 @@ services:
       BOSOGO_TRUSTED_PROXY_NETWORKS: "${BOSOGO_TRUSTED_PROXY_NETWORKS:-}"
       BOSOGO_DEMO_OWNER_PASSWORD: "${BOSOGO_DEMO_OWNER_PASSWORD:-}"
       BOSOGO_SUPPORT_EMAIL: "${BOSOGO_SUPPORT_EMAIL:-}"
+      BOSOGO_WEB_SENTRY_DSN: "${BOSOGO_WEB_SENTRY_DSN:-}"
       BOSOGO_WEATHER_CONTACT_EMAIL: "${BOSOGO_WEATHER_CONTACT_EMAIL:-}"
       TELEGRAM_BOT_USERNAME: "${TELEGRAM_BOT_USERNAME:-}"
     depends_on:
@@ -41,12 +42,24 @@ services:
     environment:
       <<: *django-environment
       TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_BOT_USERNAME: "${TELEGRAM_BOT_USERNAME:-}"
       SENTRY_DSN: "${SENTRY_DSN:-}"
       BOSOGO_PROMISE_ENGINE_ENABLED: "${BOSOGO_PROMISE_ENGINE_ENABLED:-1}"
     depends_on:
       web:
         condition: service_healthy
     command: ["python", "manage.py", "runbot"]
+    restart: on-failure
+
+  calendar-sync:
+    build: .
+    profiles: ["calendar-sync"]
+    environment:
+      <<: *django-environment
+    depends_on:
+      web:
+        condition: service_healthy
+    command: ["python", "manage.py", "sync_ical_calendars", "--watch"]
     restart: on-failure
 
   db:

@@ -199,7 +199,17 @@ class PromiseEngineTests(TransactionTestCase):
         self.assertContains(passport, "Текущие условия · версия 2")
 
     def test_outage_replacement_requires_consent_and_rechecks_availability(self):
-        booking = self.hold(self.a)
+        guest = Client()
+        storefront = reverse("storefront", args=[self.a.slug])
+        submission = {
+            "check_in": self.day, "check_out": self.out, "guest_count": 4,
+            "guest_name": "Демо", "guest_phone": "+0000000000", "request_key": uuid4(),
+            "service_resource": self.sauna.pk,
+            "service_start": self.slot.start_at.isoformat(), "service_end": self.slot.end_at.isoformat(),
+        }
+        created = guest.post(storefront, submission)
+        self.assertEqual(created.status_code, 303)
+        booking = Booking.objects.get(cottage=self.a)
         confirm_prepayment(self.owner.pk, booking.reference, 1000)
         booking.refresh_from_db()
         original = booking.resource_reservations.get(resource=self.sauna)
@@ -252,6 +262,14 @@ class PromiseEngineTests(TransactionTestCase):
         self.assertEqual(promise.version, promise_version + 1)
         self.assertEqual(set(promise.resources.values_list("pk", flat=True)), {self.backup.pk})
         self.assertIsNone(incident.resolved_at)
+
+        repeated = guest.post(storefront, submission)
+        self.assertEqual(repeated.status_code, 303)
+        self.assertEqual(repeated["Location"], created["Location"])
+        changed = guest.post(storefront, {**submission, "service_resource": self.backup.pk})
+        self.assertEqual(changed.status_code, 409)
+        self.assertEqual(Booking.objects.filter(cottage=self.a).count(), 1)
+        self.assertEqual(IncidentRecovery.objects.count(), 1)
 
     def test_staff_reports_assigned_resource_from_telegram_once(self):
         cleaner = Membership.objects.create(
@@ -973,7 +991,7 @@ class DemoJourneyTests(TestCase):
 class PromiseBackfillTests(TransactionTestCase):
     def test_existing_booking_and_block_survive_upgrade(self):
         before = [("bookings", "0014_booking_deposit_movements")]
-        after = [("bookings", "0016_cleaning_task_start")]
+        after = MigrationExecutor(connection).loader.graph.leaf_nodes()
         MigrationExecutor(connection).migrate([("bookings", "0007_bookingpayment")])
         self.addCleanup(self.restore_latest_migrations)
         executor = MigrationExecutor(connection)
@@ -1005,6 +1023,7 @@ class PromiseBackfillTests(TransactionTestCase):
         self.assertEqual((current.prepayment_amount, current.total_price, current.reference),
                          (25, 100, booking.reference))
         self.assertEqual(current.deposit_balance, 30)
+        self.assertEqual(current.prepayment_instructions, "")
         task = CleaningTask.objects.get(pk=old_task.pk)
         self.assertIsNone(task.started_at)
         self.assertEqual(task.done_at, done_at)

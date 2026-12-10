@@ -1,6 +1,6 @@
 {% extends "bookings/owner_base.html" %}
 
-{% block title %}Статистика · BosoGo{% endblock %}
+{% block title %}Статистика · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap owner-main">
   <a class="nav-link" href="{% url 'owner_home' %}">← Все брони</a>
@@ -35,14 +35,19 @@
           <thead><tr>
             <th scope="col">Источник</th><th scope="col">Резервы</th>
             <th scope="col">Подтверждения</th><th scope="col">Отмены</th>
+            <th scope="col">Подтверждённые резервы периода</th><th scope="col">Конверсия резервов</th>
           </tr></thead>
           <tbody>
-            {% for label, holds, confirmed, cancelled in sources %}
-              <tr><th scope="row">{{ label }}</th><td>{{ holds }}</td><td>{{ confirmed }}</td><td>{{ cancelled }}</td></tr>
+            {% for label, holds, confirmed, cancelled, converted, rate in sources %}
+              <tr>
+                <th scope="row">{{ label }}</th><td>{{ holds }}</td><td>{{ confirmed }}</td><td>{{ cancelled }}</td>
+                <td>{{ converted }}</td><td>{% if rate != None %}{{ rate }}%{% else %}—{% endif %}</td>
+              </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
+      <p class="hint">Конверсия учитывает резервы, созданные в выбранном периоде и подтверждённые к его концу. Колонка «Подтверждения» включает также ручные брони и подтверждения резервов из прошлых периодов.</p>
     {% else %}
       <p class="intro">За выбранный период событий по источникам пока нет.</p>
     {% endif %}

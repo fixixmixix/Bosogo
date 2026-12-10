@@ -118,8 +118,11 @@ class Cottage(models.Model):
     description = models.TextField()
     weekday_price = models.PositiveIntegerField()
     weekend_price = models.PositiveIntegerField()
+    requested_prepayment_amount = models.PositiveBigIntegerField(null=True, blank=True)
+    prepayment_instructions = models.TextField(max_length=500, blank=True, default="", db_default="")
     is_published = models.BooleanField(default=False)
     is_demo = models.BooleanField(default=False)
+    calendar_feed_key = models.UUIDField(null=True, unique=True, editable=False)
     weather_latitude = models.DecimalField(
         max_digits=7, decimal_places=4, null=True, blank=True,
         validators=[MinValueValidator(-90), MaxValueValidator(90)],
@@ -131,6 +134,24 @@ class Cottage(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class CottageRateChange(models.Model):
+    cottage = models.ForeignKey(Cottage, on_delete=models.CASCADE, related_name="rate_changes")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    previous_weekday_price = models.PositiveIntegerField()
+    previous_weekend_price = models.PositiveIntegerField()
+    weekday_price = models.PositiveIntegerField()
+    weekend_price = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @classmethod
+    def from_cottage(cls, cottage, actor, previous_prices):
+        return cls(
+            cottage=cottage, actor=actor,
+            previous_weekday_price=previous_prices[0], previous_weekend_price=previous_prices[1],
+            weekday_price=cottage.weekday_price, weekend_price=cottage.weekend_price,
+        )
 
 
 class WeatherSnapshot(models.Model):
@@ -180,6 +201,8 @@ class Booking(models.Model):
     check_out = models.DateField()
     total_price = models.PositiveBigIntegerField()
     prepayment_amount = models.PositiveBigIntegerField(null=True, blank=True)
+    requested_prepayment_amount = models.PositiveBigIntegerField(null=True, blank=True)
+    prepayment_instructions = models.TextField(max_length=500, blank=True, default="", db_default="")
     prepaid_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.HOLD)
     hold_expires_at = models.DateTimeField()
@@ -222,7 +245,7 @@ class Booking(models.Model):
 
     @property
     def amount_paid(self):
-        supplements = self.payments.aggregate(total=Sum("amount", default=0))["total"]
+        supplements = self.payments.aggregate(total=Sum(BookingPayment.net_amount(), default=0))["total"]
         return (self.prepayment_amount or 0) + supplements
 
     @property
@@ -231,11 +254,24 @@ class Booking(models.Model):
 
 
 class BookingPayment(models.Model):
+    class Kind(models.TextChoices):
+        SUPPLEMENT = "supplement", "Доплата"
+        REFUND = "refund", "Возврат за проживание"
+
+    @classmethod
+    def net_amount(cls, prefix=""):
+        return Case(
+            When(**{f"{prefix}kind": cls.Kind.REFUND}, then=-F(f"{prefix}amount")),
+            default=F(f"{prefix}amount"), output_field=BigIntegerField(),
+        )
+
     class Method(models.TextChoices):
         CASH = "cash", "Наличные"
         TRANSFER = "transfer", "Перевод"
         OTHER = "other", "Другой способ"
 
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.SUPPLEMENT, db_default=Kind.SUPPLEMENT)
+    note = models.CharField(max_length=250, blank=True, default="", db_default="")
     booking = models.ForeignKey(Booking, on_delete=models.PROTECT, related_name="payments")
     request_key = models.UUIDField(editable=False)
     amount = models.PositiveBigIntegerField()
@@ -246,6 +282,7 @@ class BookingPayment(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(condition=Q(amount__gt=0), name="booking_payment_positive"),
+            models.CheckConstraint(condition=Q(kind__in=["supplement", "refund"]), name="booking_payment_kind"),
             models.UniqueConstraint(fields=["booking", "request_key"], name="unique_booking_payment_request"),
         ]
 
@@ -312,6 +349,24 @@ class LateTransfer(models.Model):
         return self.resolved_at is not None and self.replacement_id is None
 
 
+class CottageCalendarSource(models.Model):
+    class State(models.TextChoices):
+        SYNCED = "synced", "Обновлено"
+        CONFLICT = "conflict", "Конфликт с бронями или резервами"
+        UNAVAILABLE = "unavailable", "Источник недоступен"
+        INVALID = "invalid", "Файл календаря не поддерживается"
+        REVOKED = "revoked", "Доступ подключившего владельца отозван"
+
+    cottage = models.OneToOneField(Cottage, on_delete=models.CASCADE, related_name="calendar_source")
+    url = models.URLField(max_length=2048)
+    configured_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    state = models.CharField(max_length=12, choices=State.choices)
+    next_sync_at = models.DateTimeField(null=True, db_index=True)
+    last_attempt_at = models.DateTimeField(null=True)
+    last_success_at = models.DateTimeField(null=True)
+    conflict_spans = models.JSONField(default=list, blank=True, db_default=models.Value([], output_field=models.JSONField()))
+
+
 class CottageBlock(models.Model):
     class Reason(models.TextChoices):
         MAINTENANCE = "maintenance", "Ремонт или обслуживание"
@@ -322,6 +377,7 @@ class CottageBlock(models.Model):
     check_in = models.DateField()
     check_out = models.DateField()
     reason = models.CharField(max_length=12, choices=Reason.choices)
+    imported_from_ical = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     reopened_at = models.DateTimeField(null=True, blank=True)
 
@@ -689,6 +745,14 @@ class TelegramInvite(models.Model):
     digest = models.CharField(max_length=64, unique=True)
     expires_at = models.DateTimeField()
     used_at = models.DateTimeField(null=True)
+
+
+class TelegramDeliveryHeartbeat(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    last_polled_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(id=1), name="telegram_delivery_heartbeat_singleton")]
 
 
 class TelegramNotice(models.Model):

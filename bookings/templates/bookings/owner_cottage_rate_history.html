@@ -1,0 +1,41 @@
+{% extends "bookings/owner_base.html" %}
+
+{% block title %}История тарифов · Bosogo{% endblock %}
+{% block content %}
+<main id="main" class="wrap owner-main">
+  <a class="nav-link" href="{% url 'owner_cottage_settings' cottage.pk %}">← Тариф и публикация</a>
+  <h1>История тарифов</h1>
+  <p>{{ cottage.name }}</p>
+  {% if page %}
+    <div class="calendar-scroll" tabindex="0" role="region" aria-label="Изменения тарифов">
+      <table class="calendar-table">
+        <thead><tr>
+          <th scope="col">Дата и время</th>
+          <th scope="col">Автор</th>
+          <th scope="col">Воскресенье–четверг</th>
+          <th scope="col">Пятница и суббота</th>
+        </tr></thead>
+        <tbody>
+          {% for change in page %}
+            <tr>
+              <th scope="row">{{ change.created_at|date:"d.m.Y, H:i" }}</th>
+              <td>{% if change.actor %}{{ change.actor.get_username }}{% else %}—{% endif %}</td>
+              <td>{{ change.previous_weekday_price }} → {{ change.weekday_price }} сом</td>
+              <td>{{ change.previous_weekend_price }} → {{ change.weekend_price }} сом</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if page.has_other_pages %}
+      <nav class="page-nav" aria-label="Страницы истории тарифов">
+        {% if page.has_previous %}<a class="nav-link" href="?page={{ page.previous_page_number }}">Назад</a>{% endif %}
+        <span>{{ page.number }} из {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a class="nav-link" href="?page={{ page.next_page_number }}">Дальше</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <p>Изменений тарифов пока нет.</p>
+  {% endif %}
+</main>
+{% endblock %}

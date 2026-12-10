@@ -49,7 +49,7 @@ def csv_response(filename, columns, rows):
 
 def booking_rows(bookings):
     bookings = bookings.select_related("cottage").order_by("created_at", "pk").annotate(
-        supplements=Sum("payments__amount", default=0),
+        supplements=Sum(BookingPayment.net_amount("payments__"), default=0),
     )
     for booking in bookings.iterator():
         paid = (booking.prepayment_amount or 0) + booking.supplements
@@ -80,7 +80,8 @@ def payment_rows(bookings):
         ),
         (
             (payment.recorded_at.isoformat(), str(payment.booking.reference), "", payment.booking.cottage.name,
-             "Доплата", payment.get_method_display(), payment.amount)
+             payment.get_kind_display(), payment.get_method_display(),
+             -payment.amount if payment.kind == BookingPayment.Kind.REFUND else payment.amount)
             for payment in supplements.iterator()
         ),
         (
@@ -117,10 +118,12 @@ def report_rows(report, include_demo):
     yield "Период", "Демоданные", "Да" if include_demo else "Нет"
     for label, total in report["metrics"]:
         yield "События", label, total
-    for label, holds, confirmed, cancelled in report["sources"]:
+    for label, holds, confirmed, cancelled, converted, rate in report["sources"]:
         yield label, "Резервы", holds
         yield label, "Подтверждения", confirmed
         yield label, "Отмены", cancelled
+        yield label, "Подтверждённые резервы периода", converted
+        yield label, "Конверсия резервов, %", rate
     occupancy = report["occupancy"]
     if occupancy["last_night"]:
         yield "Загрузка", "Первая ночь", occupancy["start"].isoformat()

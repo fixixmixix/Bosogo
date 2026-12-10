@@ -5,10 +5,10 @@ from datetime import timedelta
 
 import sentry_sdk
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import Count, F, Min, Q
 from django.utils import timezone
 
-from .models import Booking, Membership, TelegramInvite, TelegramNotice
+from .models import Booking, Membership, TelegramDeliveryHeartbeat, TelegramInvite, TelegramNotice
 
 
 INVITE_LIFETIME = timedelta(minutes=20)
@@ -95,6 +95,25 @@ def current_notices(notices, now):
         | Q(kind=TelegramNotice.Kind.CLEANING_CREATED, booking__cleaning_task__done_at__isnull=True)
         | Q(kind=TelegramNotice.Kind.INCIDENT_OPENED, incident__resolved_at__isnull=True),
     )
+
+
+def record_delivery_heartbeat():
+    TelegramDeliveryHeartbeat.objects.update_or_create(pk=1, defaults={"last_polled_at": timezone.now()})
+
+
+def queue_status(notices, now):
+    pending = Q(failed_at__isnull=True)
+    ready = pending & Q(next_attempt_at__lte=now)
+    counts = current_notices(notices, now).filter(
+        sent_at__isnull=True, skipped_at__isnull=True,
+    ).aggregate(
+        ready=Count("pk", filter=ready),
+        deferred=Count("pk", filter=pending & Q(next_attempt_at__gt=now)),
+        failed=Count("pk", filter=Q(failed_at__isnull=False)),
+        oldest_ready_at=Min("next_attempt_at", filter=ready),
+    )
+    oldest = counts.pop("oldest_ready_at")
+    return {**counts, "oldest_ready_seconds": int((now - oldest).total_seconds()) if oldest else None}
 
 
 def report_delivery_failure():
