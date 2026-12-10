@@ -129,6 +129,23 @@ class KyrgyzGuestPagesTests(TransactionTestCase):
         self.assertContains(Client().get(passport_url), "Паспорт брони")
 
 
+    def test_owner_login_and_cabinet_stay_russian_with_the_guest_cookie(self):
+        client = self.kyrgyz_client()
+        login = client.get(reverse("owner_login"))
+        self.assertContains(login, '<html lang="ru"')
+        self.assertNotContains(login, "Мазмунга өтүү")
+        self.assertNotContains(login, 'class="language-switch"')
+
+        client.force_login(self.owner)
+        cabinet = client.get(reverse("owner_home"))
+        self.assertContains(cabinet, '<html lang="ru"')
+        self.assertContains(cabinet, "К содержанию")
+        self.assertNotContains(cabinet, "Мазмунга өтүү")
+        form = client.get(reverse("owner_add_booking"))
+        self.assertContains(form, ">Заезд<")
+        self.assertNotContains(form, "Келүү")
+
+
 class KyrgyzCatalogTests(TransactionTestCase):
     def test_compiled_catalog_matches_the_po_file(self):
         source = Path(settings.LOCALE_PATHS[0]) / "ky" / "LC_MESSAGES" / "django.po"

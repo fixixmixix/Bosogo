@@ -17,5 +17,8 @@
 | 10.12, ~23:00 | ветка `docs/audit-reports` | `manage.py test bookings.test_audit_scenarios` | 2 теста OK |
 | 10.12, ~23:40 | ветка `docs/audit-reports` | `manage.py test --parallel 4` | 130 тестов OK |
 | 10.12 | ветка `docs/audit-reports` | `pip-audit -r requirements.txt` | NOT RUN: не завершился за 5 минут в контейнере, остановлен |
+| 11.12 | ветка `feat/kyrgyz-guest-ui` (PR #5) | `manage.py test --parallel 4`; `makemigrations --check --dry-run` | 137 тестов OK; без изменений |
+| 11.12 | ветка `test/load-and-audit` | `manage.py test bookings.test_load` | 2 теста OK за 24 с: 100 одновременных заявок на одни даты → 1 резерв и 99 отказов; 100 заявок на один слот бани из 5 домиков → 1 резерв |
+| 11.12 | ветка `test/load-and-audit` | `pip-audit 2.10.1 -r requirements.txt` в `python:3.13-slim` | No known vulnerabilities found |
 
 Ошибок в коде бронирования, Promise Engine, платежей и изоляции организаций аудит не нашёл. Основные исправления касались сдачи, демо и документации.
