@@ -1,0 +1,17 @@
+{% extends "bookings/base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Что-то пошло не так" %} · Bosogo{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block brand_url %}/{% endblock %}
+{% block language_switch %}{% endblock %}
+
+{% block content %}
+<main id="main" class="wrap receipt">
+  <section class="booking-panel error-page" aria-labelledby="error-title">
+    <p class="location">500</p>
+    <h1 id="error-title">{% translate "Что-то пошло не так" %}</h1>
+    <p class="intro">{% translate "Обновите страницу через минуту. Если ошибка повторится, напишите владельцу." %}</p>
+  </section>
+</main>
+{% endblock %}

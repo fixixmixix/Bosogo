@@ -86,6 +86,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "bookings.language.guest_languages",
             ],
         },
     },
@@ -124,7 +125,7 @@ AUTH_PASSWORD_VALIDATORS = [
 LANGUAGE_CODE = "ru"
 # The guest pages (storefront, reservation, passport) are translated into Kyrgyz.
 # The owner cabinet stays in Russian for now.
-LANGUAGES = [("ru", "Русский"), ("ky", "Кыргызча")]
+LANGUAGES = [("ru", "Русский"), ("ky", "Кыргызча"), ("en", "English")]
 LOCALE_PATHS = [BASE_DIR / "locale"]
 TIME_ZONE = "Asia/Bishkek"
 USE_TZ = True

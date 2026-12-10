@@ -104,18 +104,18 @@ class StorefrontBookingTests(TransactionTestCase):
         booking = Booking.objects.get()
         self.assertEqual(booking.requested_prepayment_amount, 1500)
         self.assertIsNone(booking.prepayment_amount)
-        self.assertContains(self.client.get(first["Location"]), "1500 сом")
+        self.assertContains(self.client.get(first["Location"]), "1\xa0500 сом")
 
         Cottage.objects.filter(pk=self.cottage.pk).update(requested_prepayment_amount=100_000)
         self.assertEqual(self.client.post(self.url, data)["Location"], first["Location"])
-        self.assertContains(self.client.get(first["Location"]), "1500 сом")
+        self.assertContains(self.client.get(first["Location"]), "1\xa0500 сом")
 
         later = self.request_data()
         later.update(check_in=self.check_out, check_out=self.check_out + timedelta(days=1))
         second = self.client.post(self.url, later, follow=True)
         second_booking = Booking.objects.exclude(pk=booking.pk).get()
         self.assertEqual(second_booking.requested_prepayment_amount, second_booking.total_price)
-        self.assertContains(second, f"Сумма предоплаты: <strong>{second_booking.total_price} сом</strong>", html=False)
+        self.assertContains(second, f"Сумма предоплаты: <strong>{second_booking.total_price:,} сом</strong>".replace(",", "\xa0"), html=False)
         Booking.objects.filter(pk=booking.pk).update(hold_expires_at=timezone.now() - timedelta(seconds=1))
         self.assertNotContains(self.client.get(first["Location"]), "Сумма предоплаты")
 

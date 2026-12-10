@@ -1,0 +1,16 @@
+{% extends "bookings/base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Страница не найдена" %} · Bosogo{% endblock %}
+{% block brand_url %}/{% endblock %}
+{% block metadata %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+
+{% block content %}
+<main id="main" class="wrap receipt">
+  <section class="booking-panel error-page" aria-labelledby="error-title">
+    <p class="location">404</p>
+    <h1 id="error-title">{% translate "Страница не найдена" %}</h1>
+    <p class="intro">{% translate "Возможно, ссылка устарела или в ней опечатка. Попросите владельца прислать её заново." %}</p>
+  </section>
+</main>
+{% endblock %}

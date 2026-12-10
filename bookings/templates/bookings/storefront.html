@@ -1,12 +1,12 @@
 {% extends "bookings/base.html" %}
-{% load i18n l10n static %}
+{% load i18n l10n static guest_text %}
 
-{% block title %}{{ cottage.name }} · Bosogo{% endblock %}
+{% block title %}{{ cottage.name|demo_text }} · Bosogo{% endblock %}
 {% block body_class %}cottage-storefront{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{% static 'bookings/storefront.css' %}">{% endblock %}
 {% block metadata %}
-  <meta name="description" content="{% translate "Тарифы и заявка на бронирование." %} {{ cottage.location }}.">
-  <meta property="og:title" content="{{ cottage.name }}">
+  <meta name="description" content="{% translate "Тарифы и заявка на бронирование." %} {{ cottage.location|demo_text }}.">
+  <meta property="og:title" content="{{ cottage.name|demo_text }}">
   <meta property="og:description" content="{% translate "Выберите даты и отправьте заявку на бронирование." %}">
   <meta property="og:type" content="website">
   {% if cottage.is_demo %}<meta property="og:image" content="{% static 'bookings/cabin/exterior-1600.jpg' %}">{% endif %}
@@ -27,8 +27,8 @@
     <div class="wrap cottage-layout">
       <div class="cottage-info">
         <div class="cottage-heading">
-          {% if cottage.location %}<p class="location">{{ cottage.location }}</p>{% endif %}
-          <h1 id="cottage-title">{{ cottage.name }}</h1>
+          {% if cottage.location %}<p class="location">{{ cottage.location|demo_text }}</p>{% endif %}
+          <h1 id="cottage-title">{{ cottage.name|demo_text }}</h1>
           {% if not paused %}<a class="guest-jump nav-link" href="#booking">{% translate "Выбрать даты" %} <span aria-hidden="true">↓</span></a>{% endif %}
         </div>
         {% if cottage.is_demo %}
@@ -56,11 +56,11 @@
           </section>
         {% endif %}
         {% if cottage.description %}
-          <p class="description">{{ cottage.description }}</p>
+          <p class="description">{{ cottage.description|demo_text }}</p>
         {% endif %}
         <dl class="rates">
-          <div><dt>{% translate "Воскресенье–четверг" %}</dt><dd><strong>{{ cottage.weekday_price }} {% translate "сом" %}</strong> <span>{% translate "за ночь" %}</span></dd></div>
-          <div><dt>{% translate "Пятница и суббота" %}</dt><dd><strong>{{ cottage.weekend_price }} {% translate "сом" %}</strong> <span>{% translate "за ночь" %}</span></dd></div>
+          <div><dt>{% translate "Воскресенье–четверг" %}</dt><dd><strong>{{ cottage.weekday_price|money }} {% translate "сом" %}</strong> <span>{% translate "за ночь" %}</span></dd></div>
+          <div><dt>{% translate "Пятница и суббота" %}</dt><dd><strong>{{ cottage.weekend_price|money }} {% translate "сом" %}</strong> <span>{% translate "за ночь" %}</span></dd></div>
         </dl>
       </div>
 

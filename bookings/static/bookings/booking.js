@@ -8,7 +8,7 @@ if (form) {
   const weekdayPrice = Number(form.dataset.weekdayPrice);
   const weekendPrice = Number(form.dataset.weekendPrice);
   const day = 24 * 60 * 60 * 1000;
-  const currency = new Intl.NumberFormat("ru");
+  const currency = new Intl.NumberFormat(document.documentElement.lang || "ru");
   const nightsLabel = form.querySelector("[data-estimate-nights]");
   const nightWords = (form.dataset.nights || "").split("|");
   const plural = new Intl.PluralRules(document.documentElement.lang || "ru");

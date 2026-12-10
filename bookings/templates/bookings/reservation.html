@@ -1,5 +1,5 @@
 {% extends "bookings/base.html" %}
-{% load i18n l10n static %}
+{% load i18n l10n static guest_text %}
 
 {% block title %}{% translate "Статус заявки" %} · Bosogo{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex, nofollow">{% endblock %}
@@ -13,7 +13,7 @@
     <div class="reservation-hero">
       <span class="reservation-mark" aria-hidden="true"></span>
       <div>
-        <p class="location">{{ booking.cottage.name }}</p>
+        <p class="location">{{ booking.cottage.name|demo_text }}</p>
         <h1 id="reservation-title">
           {% if active_hold %}{% translate "Даты зарезервированы" %}
           {% elif booking.status == "hold" %}{% translate "Резерв истёк" %}
@@ -22,7 +22,7 @@
       </div>
     </div>
     {% if active_hold %}
-      <p class="intro">{% blocktranslate with expires=booking.hold_expires_at|date:_("j E в H:i")|lower %}Резерв действует до {{ expires }} по Бишкеку.{% endblocktranslate %}</p>
+      <p class="intro">{% blocktranslate with expires=booking.hold_expires_at|date:_("j E в H:i")|datecase %}Резерв действует до {{ expires }} по Бишкеку.{% endblocktranslate %}</p>
       <p class="hold-countdown" data-hold-ms="{{ hold_remaining_ms|unlocalize }}" hidden>
         <span>{% translate "Осталось" %}</span> <strong data-hold-time role="timer"></strong>
       </p>
@@ -33,24 +33,24 @@
     <div class="stay-dates">
       <div class="stay-end">
         <span>{% translate "Заезд" %}</span>
-        <strong>{{ booking.check_in|date:_("D, j E")|lower|capfirst }}</strong>
+        <strong>{{ booking.check_in|date:"D"|capfirst }}, <span class="stay-day">{{ booking.check_in|date:_("j E")|datecase }}</span></strong>
         <small>{{ booking.check_in|date:"Y" }}</small>
       </div>
       <div class="stay-nights"><span>{{ nights }}</span></div>
       <div class="stay-end">
         <span>{% translate "Выезд" %}</span>
-        <strong>{{ booking.check_out|date:_("D, j E")|lower|capfirst }}</strong>
+        <strong>{{ booking.check_out|date:"D"|capfirst }}, <span class="stay-day">{{ booking.check_out|date:_("j E")|datecase }}</span></strong>
         <small>{{ booking.check_out|date:"Y" }}</small>
       </div>
     </div>
 
     <dl class="receipt-details">
-      <div class="visually-hidden"><dt>{% translate "Заезд" %}</dt><dd>{{ booking.check_in|date:_("j E Y")|lower }}</dd></div>
-      <div class="visually-hidden"><dt>{% translate "Выезд" %}</dt><dd>{{ booking.check_out|date:_("j E Y")|lower }}</dd></div>
+      <div class="visually-hidden"><dt>{% translate "Заезд" %}</dt><dd>{{ booking.check_in|date:_("j E Y")|datecase }}</dd></div>
+      <div class="visually-hidden"><dt>{% translate "Выезд" %}</dt><dd>{{ booking.check_out|date:_("j E Y")|datecase }}</dd></div>
       {% for slot in services %}
-        <div><dt>{{ slot.resource.name }}</dt><dd>{{ slot.start_at|date:_("j E H:i")|lower }}–{{ slot.end_at|date:"H:i" }}</dd></div>
+        <div><dt>{{ slot.resource.name|resource_name }}</dt><dd>{{ slot.start_at|date:_("j E H:i")|datecase }}–{{ slot.end_at|date:"H:i" }}</dd></div>
       {% endfor %}
-      <div class="receipt-total"><dt>{% translate "Стоимость проживания" %}</dt><dd>{{ booking.total_price }} {% translate "сом" %}</dd></div>
+      <div class="receipt-total"><dt>{% translate "Стоимость проживания" %}</dt><dd>{{ booking.total_price|money }} {% translate "сом" %}</dd></div>
     </dl>
 
     {% if active_hold %}
@@ -61,13 +61,24 @@
       </ol>
     {% endif %}
 
+    {% if state != "expired" and state != "cancelled" %}
+      <div class="field reservation-link" data-copy-group data-copy-success="{% translate "Ссылка скопирована." %}" data-copy-fallback="{% translate "Ссылка выделена. Скопируйте её вручную." %}">
+        <label for="reservation-link">{% translate "Ссылка на заявку" %}</label>
+        <div class="reservation-link-row">
+          <input id="reservation-link" data-copy-value type="url" value="{{ request.build_absolute_uri }}" readonly aria-describedby="reservation-link-hint">
+          <button class="nav-link copy-action" type="button" data-copy-button hidden>{% translate "Копировать ссылку" %}</button>
+        </div>
+        <small id="reservation-link-hint" class="hint">{% translate "Сохраните ссылку на эту страницу: по ней можно вернуться к заявке." %}</small>
+        <small role="status" data-copy-status></small>
+      </div>
+    {% endif %}
     {% if booking.cottage.is_demo %}
       <p class="hint reservation-note">{% translate "Это тестовая заявка. Переводить деньги не нужно." %}</p>
     {% elif active_hold %}
       <section class="prepayment" aria-labelledby="prepayment-heading">
         <h2 id="prepayment-heading">{% translate "Предоплата" %}</h2>
         {% if booking.requested_prepayment_amount %}
-          <p class="prepayment-amount">{% translate "Сумма предоплаты:" %} <strong>{{ booking.requested_prepayment_amount }} {% translate "сом" %}</strong></p>
+          <p class="prepayment-amount">{% translate "Сумма предоплаты:" %} <strong>{{ booking.requested_prepayment_amount|money }} {% translate "сом" %}</strong></p>
         {% endif %}
         {% if booking.prepayment_instructions %}
           <div class="field" data-copy-group data-copy-success="{% translate "Инструкция скопирована." %}" data-copy-fallback="{% translate "Инструкция выделена. Скопируйте её вручную." %}">
