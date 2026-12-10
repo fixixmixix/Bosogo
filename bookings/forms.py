@@ -77,6 +77,7 @@ class ResourceBookingForm(BookingForm):
                 continue
             self.fields[f"{prefix}_resource"] = ServiceResourceField(
                 queryset=resources.order_by("kind", "name", "pk"), label=labels[0], required=False,
+                empty_label=_("Без услуги"),
             )
             for suffix, label in zip(("start", "end"), labels[1:]):
                 self.fields[f"{prefix}_{suffix}"] = forms.DateTimeField(

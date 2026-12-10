@@ -73,7 +73,9 @@
         <form class="booking-form" method="post" action="{% url 'storefront' cottage.slug %}#booking"
               data-weekday-price="{{ cottage.weekday_price|unlocalize }}"
               data-weekend-price="{{ cottage.weekend_price|unlocalize }}"
-              data-currency="{% translate "сом" %}">
+              data-currency="{% translate "сом" %}"
+              data-nights="{% translate "ночь" %}|{% translate "ночи" %}|{% translate "ночей" %}"
+              data-less="{% translate "Меньше гостей" %}" data-more="{% translate "Больше гостей" %}">
           {% csrf_token %}
           {{ form.request_key }}
           {{ form.source }}
@@ -83,17 +85,48 @@
               {% if form.request_key.errors %}<p>{% translate "Откройте страницу заново и повторите заявку." %}</p>{% endif %}
             </div>
           {% endif %}
-          <div class="form-fields">
-            {% for field in form.visible_fields %}
-              <div class="field">
-                {{ field.label_tag }}
-                {{ field }}
-                {{ field.errors }}
+          <fieldset class="form-group">
+            <legend>{% translate "Даты и гости" %}</legend>
+            <div class="date-pair">
+              {% include "bookings/_field.html" with field=form.check_in extra_class="date-part" %}
+              {% include "bookings/_field.html" with field=form.check_out extra_class="date-part" %}
+            </div>
+            {% if form.guest_count %}
+              <div class="field guest-field" data-stepper>
+                {{ form.guest_count.label_tag }}
+                {{ form.guest_count }}
+                {{ form.guest_count.errors }}
               </div>
-            {% endfor %}
-          </div>
+            {% endif %}
+          </fieldset>
+          <fieldset class="form-group">
+            <legend>{% translate "Контакты" %}</legend>
+            <div class="form-fields">
+              {% include "bookings/_field.html" with field=form.guest_name %}
+              {% include "bookings/_field.html" with field=form.guest_phone %}
+            </div>
+          </fieldset>
+          {% if form.service_resource %}
+            <details class="form-extra"{% if form.service_resource.value or form.service_start.value or form.service_end.value or form.service_resource.errors or form.service_start.errors or form.service_end.errors or form.second_service_resource.value %} open{% endif %}>
+              <summary><span>{% translate "Добавить баню или другую услугу" %}</span> <small>{% translate "необязательно" %}</small></summary>
+              <div class="form-extra-body">
+                {% include "bookings/_field.html" with field=form.service_resource %}
+                <div class="form-fields">
+                  {% include "bookings/_field.html" with field=form.service_start %}
+                  {% include "bookings/_field.html" with field=form.service_end %}
+                </div>
+                {% if form.second_service_resource %}
+                  {% include "bookings/_field.html" with field=form.second_service_resource %}
+                  <div class="form-fields">
+                    {% include "bookings/_field.html" with field=form.second_service_start %}
+                    {% include "bookings/_field.html" with field=form.second_service_end %}
+                  </div>
+                {% endif %}
+              </div>
+            </details>
+          {% endif %}
           <div class="estimate" aria-live="polite" data-estimate hidden>
-            <span>{% translate "Стоимость проживания" %}</span>
+            <span>{% translate "Стоимость проживания" %} <small data-estimate-nights></small></span>
             <output data-estimate-value></output>
           </div>
           <button class="button" type="submit">{% translate "Зарезервировать даты" %}</button>

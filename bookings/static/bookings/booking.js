@@ -9,6 +9,14 @@ if (form) {
   const weekendPrice = Number(form.dataset.weekendPrice);
   const day = 24 * 60 * 60 * 1000;
   const currency = new Intl.NumberFormat("ru");
+  const nightsLabel = form.querySelector("[data-estimate-nights]");
+  const nightWords = (form.dataset.nights || "").split("|");
+  const plural = new Intl.PluralRules(document.documentElement.lang || "ru");
+
+  function nightsText(count) {
+    const index = { one: 0, few: 1, many: 2 }[plural.select(count)] ?? 2;
+    return count + " " + (nightWords[index] || nightWords[0] || "");
+  }
 
   function renderEstimate() {
     departure.min = Number.isFinite(arrival.valueAsNumber)
@@ -35,7 +43,44 @@ if (form) {
       estimateValue.classList.add("is-updating");
     }
     estimateValue.textContent = text;
+    if (nightsLabel) nightsLabel.textContent = nightsText(nights);
     estimate.hidden = false;
+  }
+
+  // Guests: wrap the number input in − and + buttons. Without JS it stays a plain number field.
+  const guests = form.querySelector("[data-stepper] input[type='number']");
+  if (guests) {
+    const box = document.createElement("span");
+    box.className = "stepper";
+    const less = document.createElement("button");
+    const more = document.createElement("button");
+    for (const [button, sign, label] of [[less, "−", form.dataset.less], [more, "+", form.dataset.more]]) {
+      button.type = "button";
+      button.className = "stepper-button";
+      button.textContent = sign;
+      button.setAttribute("aria-label", label || sign);
+    }
+    guests.replaceWith(box);
+    box.append(less, guests, more);
+    guests.inputMode = "numeric";
+    if (!guests.value) guests.placeholder = "1";
+    const min = Number(guests.min) || 1;
+    const max = Number(guests.max) || 99;
+    const sync = () => {
+      const value = Number(guests.value) || 0;
+      less.disabled = value <= min;
+      more.disabled = value >= max;
+    };
+    const step = (delta) => {
+      const value = Number(guests.value) || (delta > 0 ? min - 1 : min);
+      guests.value = String(Math.min(max, Math.max(min, value + delta)));
+      guests.dispatchEvent(new Event("change", { bubbles: true }));
+      sync();
+    };
+    less.addEventListener("click", () => step(-1));
+    more.addEventListener("click", () => step(1));
+    guests.addEventListener("input", sync);
+    sync();
   }
 
   departure.dataset.initialMin = departure.min;
