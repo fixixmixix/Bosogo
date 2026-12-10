@@ -14,7 +14,7 @@
       {% else %}{% translate booking.get_status_display %}{% endif %}
     </h1>
     {% if active_hold %}
-      <p class="intro">{% blocktranslate with expires=booking.hold_expires_at|date:_("j E в H:i") %}Резерв действует до {{ expires }} по Бишкеку.{% endblocktranslate %}</p>
+      <p class="intro">{% blocktranslate with expires=booking.hold_expires_at|date:_("j E в H:i")|lower %}Резерв действует до {{ expires }} по Бишкеку.{% endblocktranslate %}</p>
       <p class="hold-countdown" data-hold-ms="{{ hold_remaining_ms|unlocalize }}" hidden>
         <span>{% translate "Осталось" %}</span> <strong data-hold-time role="timer"></strong>
       </p>
@@ -22,11 +22,11 @@
       <p class="intro">{% translate "Вернитесь к форме, чтобы проверить доступность дат и создать новую заявку." %}</p>
     {% endif %}
     <dl class="receipt-details">
-      <div><dt>{% translate "Заезд" %}</dt><dd>{{ booking.check_in|date:"j E Y" }}</dd></div>
-      <div><dt>{% translate "Выезд" %}</dt><dd>{{ booking.check_out|date:"j E Y" }}</dd></div>
+      <div><dt>{% translate "Заезд" %}</dt><dd>{{ booking.check_in|date:_("j E Y")|lower }}</dd></div>
+      <div><dt>{% translate "Выезд" %}</dt><dd>{{ booking.check_out|date:_("j E Y")|lower }}</dd></div>
       <div><dt>{% translate "Стоимость проживания" %}</dt><dd>{{ booking.total_price }} {% translate "сом" %}</dd></div>
       {% for slot in services %}
-        <div><dt>{{ slot.resource.name }}</dt><dd>{{ slot.start_at|date:"j E H:i" }}–{{ slot.end_at|date:"H:i" }}</dd></div>
+        <div><dt>{{ slot.resource.name }}</dt><dd>{{ slot.start_at|date:_("j E H:i")|lower }}–{{ slot.end_at|date:"H:i" }}</dd></div>
       {% endfor %}
     </dl>
     {% if booking.cottage.is_demo %}

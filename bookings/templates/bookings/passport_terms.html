@@ -1,8 +1,8 @@
 {% load i18n %}<dl class="receipt-details">
-  <div><dt>{% translate "Заезд" %}</dt><dd>{% blocktranslate with day=terms.check_in|date:"j E Y" %}{{ day }}, с 14:00{% endblocktranslate %}</dd></div>
-  <div><dt>{% translate "Выезд" %}</dt><dd>{% blocktranslate with day=terms.check_out|date:"j E Y" %}{{ day }}, до 12:00{% endblocktranslate %}</dd></div>
+  <div><dt>{% translate "Заезд" %}</dt><dd>{% blocktranslate with day=terms.check_in|date:_("j E Y")|lower %}{{ day }}, с 14:00{% endblocktranslate %}</dd></div>
+  <div><dt>{% translate "Выезд" %}</dt><dd>{% blocktranslate with day=terms.check_out|date:_("j E Y")|lower %}{{ day }}, до 12:00{% endblocktranslate %}</dd></div>
   <div><dt>{% translate "Стоимость брони" %}</dt><dd>{{ terms.total_price }} {% translate "сом" %}</dd></div>
   {% for slot in services %}
-    <div><dt>{{ slot.name }}</dt><dd>{{ slot.start_at|date:"j E H:i" }} – {{ slot.end_at|date:"j E H:i" }}</dd></div>
+    <div><dt>{{ slot.name }}</dt><dd>{{ slot.start_at|date:_("j E H:i")|lower }} – {{ slot.end_at|date:_("j E H:i")|lower }}</dd></div>
   {% endfor %}
 </dl>
