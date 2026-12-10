@@ -28,7 +28,13 @@ if (form) {
     }
 
     const total = (nights - weekendNights) * weekdayPrice + weekendNights * weekendPrice;
-    estimateValue.textContent = currency.format(total) + " " + (form.dataset.currency || "сом");
+    const text = currency.format(total) + " " + (form.dataset.currency || "сом");
+    if (estimateValue.textContent !== text && !estimate.hidden) {
+      estimateValue.classList.remove("is-updating");
+      void estimateValue.offsetWidth;
+      estimateValue.classList.add("is-updating");
+    }
+    estimateValue.textContent = text;
     estimate.hidden = false;
   }
 
@@ -39,6 +45,24 @@ if (form) {
 
   const error = form.querySelector("[data-errors], [aria-invalid='true']");
   if (error) error.focus();
+}
+
+// Show that a submit is in progress and block double submits on every form.
+for (const busyForm of document.querySelectorAll("form[method='post']")) {
+  busyForm.addEventListener("submit", (event) => {
+    const button = event.submitter;
+    if (!button || !button.classList.contains("button")) return;
+    if (busyForm.dataset.submitting) {
+      event.preventDefault();
+      return;
+    }
+    busyForm.dataset.submitting = "1";
+    window.setTimeout(() => button.setAttribute("aria-busy", "true"), 0);
+    window.addEventListener("pageshow", () => {
+      delete busyForm.dataset.submitting;
+      button.removeAttribute("aria-busy");
+    }, { once: true });
+  });
 }
 
 for (const group of document.querySelectorAll("[data-copy-group]")) {
@@ -63,7 +87,9 @@ const countdown = document.querySelector("[data-hold-ms]");
 
 if (countdown) {
   const clock = countdown.querySelector("[data-hold-time]");
-  const end = performance.now() + Number(countdown.dataset.holdMs);
+  const total = Number(countdown.dataset.holdMs);
+  const end = performance.now() + total;
+  const full = Math.max(total, 30 * 60 * 1000);
   const interval = window.setInterval(updateCountdown, 250);
 
   function updateCountdown() {
@@ -74,6 +100,8 @@ if (countdown) {
       window.location.reload();
       return;
     }
+    countdown.style.setProperty("--hold-left", String(Math.min(1, (seconds * 1000) / full)));
+    if (seconds <= 300) countdown.dataset.low = "";
     const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
     clock.textContent = minutes + ":" + String(seconds % 60).padStart(2, "0");
     countdown.hidden = false;

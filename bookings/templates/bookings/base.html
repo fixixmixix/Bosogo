@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {% block page_kind %}
-    <meta name="theme-color" content="#f6f1e8">
+    <meta name="theme-color" content="#f3f2ed">
     <meta name="page-type" content="place">
     <meta name="site-kind" content="other">
     <meta name="page-kind" content="place">
@@ -20,7 +20,7 @@
   <header class="site-header nav">
     <a class="skip-link" href="#main">{% translate "К содержанию" %}</a>
     <div class="wrap header-inner">
-      <a class="wordmark" href="{% block brand_url %}{% url 'demo' %}{% endblock %}"><span class="mark" aria-hidden="true"></span>Bosogo</a>
+      <a class="wordmark" translate="no" href="{% block brand_url %}{% url 'demo' %}{% endblock %}"><span class="mark" aria-hidden="true"></span>Bosogo</a>
       {% block header_detail %}{% endblock %}
       {% block language_switch %}
         <form class="language-switch" action="{% url 'set_language' %}" method="post">

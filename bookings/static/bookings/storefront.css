@@ -1,43 +1,36 @@
-.cottage-storefront {
-  --paper: #f6f1e8;
-  --surface: #fffdf8;
-  --ink: #222a21;
-  --muted: #515e50;
-  --line: #ddd6c7;
-  --guest-action: #823b25;
-  --guest-action-hover: #642a1b;
-}
-.cottage-storefront .site-header { background: #fbf8f0; }
-.cottage-storefront .header-inner { min-height: 62px; }
-.cottage-storefront .hero { padding-block: clamp(1.35rem, 4vw, 3.5rem) 1.5rem; }
+/* Guest storefront. Uses the tokens from site.css; spruce is the only action colour. */
+.cottage-storefront .header-inner { min-height: 60px; }
+.cottage-storefront .hero { padding-block: clamp(1.25rem, 4vw, 3.25rem) 2rem; }
 .cottage-storefront .cottage-layout {
   grid-template-columns: minmax(0, 1.58fr) minmax(21rem, 1fr);
   gap: clamp(1.4rem, 3.4vw, 3rem);
 }
-.cottage-info { display: grid; gap: clamp(.8rem, 2vw, 1.4rem); min-width: 0; }
-.cottage-heading h1 { font-size: clamp(2.7rem, 5.8vw, 5.25rem); overflow-wrap: anywhere; }
+.cottage-info { display: grid; gap: clamp(.9rem, 2vw, 1.4rem); min-width: 0; }
+.cottage-heading h1 { font-size: clamp(2.5rem, 5.4vw, 4.75rem); overflow-wrap: anywhere; }
 .cottage-heading .location {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: .5rem;
-  margin-bottom: .5rem;
+  margin-bottom: .55rem;
   color: var(--muted);
   font-size: .92rem;
 }
 .cottage-heading .location::before {
   content: "";
-  width: .55rem;
-  height: .55rem;
+  width: .5rem;
+  height: .5rem;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: #a75138;
+  background: var(--green);
+  box-shadow: 0 0 0 4px var(--green-soft);
 }
 .guest-jump { display: none; }
 .cottage-info .description { margin: 0; max-width: 64ch; white-space: pre-line; }
 .cottage-landscape {
   overflow: hidden;
-  border-radius: 15px;
+  border-radius: var(--radius-l);
   background: #dce4d5;
+  box-shadow: var(--ring);
 }
 .cottage-landscape .landscape {
   aspect-ratio: 1.75;
@@ -45,47 +38,44 @@
   margin: 0;
   border-radius: 0;
   object-position: center 48%;
+  transition: transform 700ms var(--ease);
+}
+@media (hover: hover) {
+  .cottage-landscape:hover .landscape { transform: scale(1.02); }
 }
 .cottage-storefront .rates {
   gap: 0;
   margin: 0;
   padding: 0;
+  overflow: hidden;
   border: 0;
-  border-radius: 12px;
-  background: #264639;
-  color: #fffdf5;
+  border-radius: var(--radius-m);
+  background: var(--green);
+  color: #ffffff;
 }
-.cottage-storefront .rates div { min-width: 0; padding: .95rem clamp(.7rem, 2vw, 1.25rem); }
-.cottage-storefront .rates div + div { border-left: 1px solid #59756a; }
-.cottage-storefront .rates dt, .cottage-storefront .rates dd span { color: #dde8d9; }
+.cottage-storefront .rates div { min-width: 0; padding: 1rem clamp(.8rem, 2vw, 1.3rem); }
+.cottage-storefront .rates div + div { border-left: 1px solid rgb(255 255 255 / .18); }
+.cottage-storefront .rates dt, .cottage-storefront .rates dd span { color: #dce8de; }
 .cottage-storefront .rates dd { font-weight: 400; }
-.cottage-storefront .rates dd strong { font-size: clamp(1.1rem, 2.3vw, 1.65rem); }
-.guest-booking-panel {
-  scroll-margin-top: 1rem;
-  padding: clamp(1rem, 3vw, 2rem);
-  box-shadow: 0 12px 30px #513a2210;
-}
-.guest-booking-panel h2 { font-size: clamp(1.9rem, 3.1vw, 2.75rem); }
-.guest-booking-panel .field input { background-color: #fffefa; }
-.guest-booking-panel .field input:focus-visible { outline-offset: 2px; }
-.guest-booking-panel .button { background: var(--guest-action); }
-.guest-booking-panel .button:hover { background: var(--guest-action-hover); }
+.cottage-storefront .rates dd strong { font-size: clamp(1.15rem, 2.3vw, 1.6rem); font-weight: 650; letter-spacing: -.01em; }
+.guest-booking-panel { scroll-margin-top: 1rem; padding: clamp(1.1rem, 3vw, 2rem); }
+.guest-booking-panel h2 { font-size: clamp(1.75rem, 2.8vw, 2.3rem); }
 .guest-booking-panel .estimate {
   align-items: baseline;
-  padding: .75rem .85rem;
+  padding: .8rem .9rem;
   border: 0;
-  border-radius: 8px;
-  background: #f0eee3;
+  border-radius: var(--radius-s);
+  background: var(--green-soft);
 }
-.guest-booking-panel .estimate output { color: var(--green); font-size: 1.08rem; }
+.guest-booking-panel .estimate output { color: var(--green); font-size: 1.15rem; }
 
 @media (max-width: 780px) {
   .cottage-storefront .header-inner { min-height: 55px; }
   .cottage-storefront .cottage-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-  .cottage-heading h1 { font-size: clamp(2.35rem, 7vw, 4.3rem); }
-  .guest-jump { display: inline-flex; gap: .35rem; color: var(--guest-action); }
+  .cottage-heading h1 { font-size: clamp(2.25rem, 7vw, 4rem); }
+  .guest-jump { display: inline-flex; gap: .35rem; }
   .cottage-landscape .landscape { aspect-ratio: 2.15; max-height: 230px; }
 }
 @media (max-width: 380px) {
-  .cottage-storefront .rates dt, .cottage-storefront .rates dd span { font-size: .77rem; }
+  .cottage-storefront .rates dt, .cottage-storefront .rates dd span { font-size: .78rem; }
 }
