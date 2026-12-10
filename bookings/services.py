@@ -5,6 +5,7 @@ from uuid import uuid4
 from django.db import connection, transaction
 from django.db.models import F, Q
 from django.utils import timezone
+from django.utils.translation import gettext
 
 from .booking_terms import record_baseline, record_terms
 from .models import (
@@ -41,7 +42,7 @@ def ensure_dates_open(cottage_id, check_in, check_out):
     if active_blocks(
         CottageBlock.objects.filter(cottage_id=cottage_id), check_in=check_in, check_out=check_out,
     ).exists():
-        raise BookingRejected("Владелец закрыл часть выбранных дат. Выберите другой период.")
+        raise BookingRejected(gettext("Владелец закрыл часть выбранных дат. Выберите другой период."))
 
 
 def stay_price(cottage, check_in, check_out):
@@ -79,18 +80,18 @@ def create_on_locked_cottage(
             status == Booking.Status.HOLD or previous.prepayment_amount == prepayment_amount
         ):
             return previous, False
-        raise BookingRejected("Эта форма уже отправлена. Обновите страницу для новой заявки.")
+        raise BookingRejected(gettext("Эта форма уже отправлена. Обновите страницу для новой заявки."))
 
     now = timezone.now()
     if check_in < timezone.localdate(now) or check_out <= check_in:
-        raise BookingRejected("Укажите будущие даты или заезд сегодня и более поздний выезд.")
+        raise BookingRejected(gettext("Укажите будущие даты или заезд сегодня и более поздний выезд."))
 
     overlap = blocking_bookings(
         Booking.objects.filter(cottage=cottage),
         check_in=check_in, check_out=check_out, now=now,
     )
     if overlap.exists():
-        raise BookingRejected("Часть выбранных дат уже занята. Выберите другие даты.")
+        raise BookingRejected(gettext("Часть выбранных дат уже занята. Выберите другие даты."))
     ensure_dates_open(cottage.pk, check_in, check_out)
 
     total_price = stay_price(cottage, check_in, check_out)
@@ -147,11 +148,11 @@ def reserve(
         now = timezone.now()
         subscription = OrganizationSubscription.objects.filter(organization_id=cottage.organization_id).first()
         if subscription and subscription.public_reservations_paused(timezone.localdate(now)):
-            raise BookingRejected("Сейчас объект не принимает новые заявки через витрину.")
+            raise BookingRejected(gettext("Сейчас объект не принимает новые заявки через витрину."))
         if (limits.filter(status=Booking.Status.HOLD, hold_expires_at__gt=now).count() >= 3
                 or limits.filter(productevent__name=ProductEvent.Name.HOLD_CREATED,
                                  created_at__gt=now - timedelta(minutes=1)).count() >= 8):
-            raise BookingRejected("У вас несколько активных резервов. Дождитесь окончания одного из них.")
+            raise BookingRejected(gettext("У вас несколько активных резервов. Дождитесь окончания одного из них."))
     booking, created = create_on_locked_cottage(
         cottage, check_in=check_in, check_out=check_out, guest_name=guest_name,
         guest_phone=guest_phone, request_key=request_key,

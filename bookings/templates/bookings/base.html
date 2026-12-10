@@ -1,6 +1,6 @@
-{% load static %}
+{% load static i18n %}{% get_current_language as LANGUAGE_CODE %}
 <!doctype html>
-<html lang="ru" data-type="{% block page_type %}place{% endblock %}">
+<html lang="{{ LANGUAGE_CODE }}" data-type="{% block page_type %}place{% endblock %}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -18,10 +18,21 @@
 </head>
 <body class="{% block body_class %}{% endblock %}">
   <header class="site-header nav">
-    <a class="skip-link" href="#main">К содержанию</a>
+    <a class="skip-link" href="#main">{% translate "К содержанию" %}</a>
     <div class="wrap header-inner">
       <a class="wordmark" href="{% block brand_url %}{% url 'demo' %}{% endblock %}"><span class="mark" aria-hidden="true"></span>Bosogo</a>
       {% block header_detail %}{% endblock %}
+      {% block language_switch %}
+        <form class="language-switch" action="{% url 'set_language' %}" method="post">
+          {% csrf_token %}
+          <input name="next" type="hidden" value="{{ request.get_full_path }}">
+          {% if LANGUAGE_CODE == "ky" %}
+            <button class="nav-link" name="language" value="ru" type="submit" lang="ru">Русский</button>
+          {% else %}
+            <button class="nav-link" name="language" value="ky" type="submit" lang="ky">Кыргызча</button>
+          {% endif %}
+        </form>
+      {% endblock %}
     </div>
   </header>
   {% block content %}{% endblock %}
