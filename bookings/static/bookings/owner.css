@@ -195,7 +195,7 @@
 .owner-booking-list .booking-row:focus-visible { outline-offset: -4px; }
 .booking-row, .member-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(10rem, .8fr) minmax(9rem, .68fr);
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, .8fr) minmax(9rem, auto);
   gap: .65rem 1.2rem;
   align-items: center;
   min-height: 72px;
@@ -210,30 +210,66 @@
 .booking-row strong, .member-row strong { display: block; overflow-wrap: anywhere; font-weight: 650; transition: color var(--fast) ease; }
 .booking-row small, .member-row small { color: var(--muted); font-size: .86rem; }
 .booking-dates { color: var(--muted); font-size: .92rem; font-variant-numeric: tabular-nums; }
+/* Booking status chips: the same pill and 1px ring as the action buttons, one tone per
+   state and a small glyph, so the state reads without relying on colour alone. */
 .booking-status {
+  --tone: var(--green);
+  --fill: var(--green-soft);
   display: inline-flex;
   align-items: center;
   gap: .45rem;
   justify-self: start;
+  min-height: 30px;
+  padding: .25rem .75rem .25rem .55rem;
+  border: 1px solid color-mix(in srgb, var(--tone) 38%, transparent);
   border-radius: 999px;
-  background: var(--green-soft);
-  color: var(--green);
-  padding: .3rem .7rem .3rem .6rem;
+  background: var(--fill);
+  color: var(--tone);
   font-size: .84rem;
   font-weight: 650;
-  line-height: 1.3;
+  line-height: 1.25;
+  white-space: nowrap;
 }
 .booking-status::before {
   content: "";
-  width: .45rem;
-  height: .45rem;
   flex: 0 0 auto;
+  width: .55rem;
+  height: .55rem;
   border-radius: 50%;
   background: currentColor;
 }
-.booking-status[data-status="hold"] { background: var(--amber-soft); color: var(--amber); }
-.booking-status[data-status="expired"], .booking-status[data-status="cancelled"],
-.booking-status[data-status="closed"] { background: #ecebe6; color: #575c57; }
+/* Confirmed and completed: a check mark. */
+.booking-status:is([data-status="confirmed"], [data-status="completed"], [data-status="cleaned"])::before {
+  width: .32rem;
+  height: .6rem;
+  margin: -.12rem .1rem 0 .12rem;
+  border-radius: 0;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  background: none;
+  transform: rotate(45deg);
+}
+/* Waiting for prepayment: amber with a slow pulse, the timer is running. */
+.booking-status[data-status="hold"] { --tone: var(--amber); --fill: var(--amber-soft); }
+.booking-status[data-status="hold"]::before { animation: status-pulse 1.8s ease-in-out infinite; }
+@keyframes status-pulse {
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 22%, transparent); }
+}
+/* Cleaning: waiting (hollow), in progress (half), done (solid spruce chip). */
+.booking-status[data-status="to-clean"] { --fill: var(--surface); }
+.booking-status[data-status="to-clean"]::before { background: none; box-shadow: inset 0 0 0 2px currentColor; }
+.booking-status[data-status="cleaning"]::before { background: conic-gradient(currentColor 0 50%, transparent 0); box-shadow: inset 0 0 0 2px currentColor; }
+.booking-status[data-status="cleaned"] { --fill: var(--green); border-color: var(--green); color: #ffffff; }
+/* Ended states: neutral grey, nothing to do. */
+.booking-status:is([data-status="expired"], [data-status="cancelled"], [data-status="completed"]) { --tone: #5d635e; --fill: #efeeea; }
+.booking-status:is([data-status="expired"], [data-status="cancelled"])::before { background: none; box-shadow: inset 0 0 0 2px currentColor; opacity: .7; }
+.booking-status[data-status="closed"] { --tone: #575c57; --fill: #ecebe6; border-style: dashed; }
+.booking-status[data-status="closed"]::before { width: .55rem; height: 2px; border-radius: 1px; }
+.receipt-details .booking-status { font-size: .86rem; }
+.calendar-booking.booking-status { min-height: 40px; margin-block: 2px; white-space: nowrap; padding-inline: .5rem .65rem; border-radius: 999px; }
+@media (prefers-reduced-motion: reduce) {
+  .booking-status[data-status="hold"]::before { animation: none; }
+}
 .page-nav { display: flex; align-items: center; gap: 1rem; margin-top: 1rem; color: var(--muted); }
 .booking-summary {
   display: grid;
@@ -322,14 +358,11 @@
   min-width: 3.65rem;
   margin-block: 2px;
   padding-inline: .35rem;
-  border-radius: 6px;
-  background: var(--green-soft);
-  color: var(--green);
   font-weight: 650;
   text-decoration: none;
-  transition: background-color var(--fast) ease;
+  transition: background-color var(--fast) ease, border-color var(--fast) ease;
 }
-.calendar-booking:hover { background: #d3e4d8; }
+.calendar-booking:hover { border-color: currentColor; }
 .calendar-free { display: inline-grid; min-height: 44px; place-items: center; color: #9aa19b; }
 
 @media (max-width: 860px) {
@@ -360,7 +393,7 @@
   .booking-row .booking-status { margin-top: .25rem; }
   .owner-booking-list .booking-row { grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .55rem; }
   .owner-booking-list .booking-dates { grid-column: 1 / -1; grid-row: 2; }
-  .owner-booking-list .booking-status { grid-column: 2; grid-row: 1; max-width: 9rem; }
+  .owner-booking-list .booking-status { grid-column: 2; grid-row: 1; }
   .calendar-table th:first-child { min-width: 6.5rem; max-width: 7.5rem; padding-inline: .5rem; }
   .owner-tabs { display: flex; width: 100%; }
   .owner-tabs a { flex: 1 1 auto; justify-content: center; }

@@ -13,7 +13,7 @@
     <section class="booking-panel">
       <h2>Бронь</h2>
       <dl class="receipt-details">
-        <div><dt>Статус</dt><dd>{% if booking.hold_expired %}Резерв истёк{% else %}{{ booking.get_status_display }}{% endif %}</dd></div>
+        <div><dt>Статус</dt><dd><span class="booking-status" data-status="{% if booking.hold_expired %}expired{% else %}{{ booking.status }}{% endif %}">{% if booking.hold_expired %}Резерв истёк{% else %}{{ booking.get_status_display }}{% endif %}</span></dd></div>
         {% if booking.guest_phone %}
           <div><dt>Телефон</dt><dd><a href="tel:{{ booking.guest_phone }}">{{ booking.guest_phone }}</a></dd></div>
         {% elif booking.guest_anonymized_at %}
