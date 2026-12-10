@@ -27,7 +27,7 @@
           <a class="booking-row" href="{% url 'owner_booking' booking.reference %}">
             <span><strong>{{ booking.guest_name }}</strong><small>{{ booking.cottage.name }}</small></span>
             <span class="booking-dates">{{ booking.check_in|date:"j E" }} – {{ booking.check_out|date:"j E" }}</span>
-            <span class="booking-status" data-status="{% if booking.hold_expired %}expired{% else %}{{ booking.status }}{% endif %}">
+            <span class="booking-status" data-status="{% if booking.hold_expired %}expired{% elif booking.cleaning_task.done_at %}cleaned{% elif booking.cleaning_task.started_at %}cleaning{% elif booking.cleaning_task %}to-clean{% else %}{{ booking.status }}{% endif %}">
               {% if booking.hold_expired %}Резерв истёк
               {% elif booking.cleaning_task.done_at %}Уборка завершена
               {% elif booking.cleaning_task.started_at %}Уборка в работе
