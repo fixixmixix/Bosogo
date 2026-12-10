@@ -28,7 +28,7 @@ if (form) {
     }
 
     const total = (nights - weekendNights) * weekdayPrice + weekendNights * weekendPrice;
-    estimateValue.textContent = currency.format(total) + " сом";
+    estimateValue.textContent = currency.format(total) + " " + (form.dataset.currency || "сом");
     estimate.hidden = false;
   }
 

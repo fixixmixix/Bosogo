@@ -11,6 +11,7 @@
 {% block brand_url %}{% if request.user.is_authenticated %}{% url 'owner_home' %}{% else %}{% url 'demo' %}{% endif %}{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{% static 'bookings/owner.css' %}">{% endblock %}
+{% block language_switch %}{% endblock %}
 {% block header_detail %}
   {% if request.user.is_authenticated %}
     {% is_organization_owner request.user as is_owner %}

@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth import views as auth_views
-from django.urls import path
+from django.urls import include, path
 from django.views.generic import RedirectView
 
 from bookings import (
@@ -13,6 +13,7 @@ urlpatterns = [
     path("", RedirectView.as_view(pattern_name="demo", permanent=False)),
     path("demo/", views.demo, name="demo"),
     path("healthz", views.health, name="health"),
+    path("i18n/", include("django.conf.urls.i18n")),
     path("admin/", admin.site.urls),
     path("cottages/<slug:slug>/", views.storefront, name="storefront"),
     path("calendars/<str:token>.ics", calendar_feeds.cottage_calendar_feed, name="cottage_calendar_feed"),

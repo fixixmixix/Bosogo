@@ -1,12 +1,13 @@
 {% extends "bookings/base.html" %}
+{% load i18n %}
 
-{% block title %}Слишком много заявок · Bosogo{% endblock %}
+{% block title %}{% translate "Слишком много заявок" %} · Bosogo{% endblock %}
 {% block content %}
 <main id="main" class="wrap receipt">
   <section class="booking-panel">
-    <h1>Слишком много попыток бронирования</h1>
-    <p>Подождите {{ retry_after }} сек. и попробуйте отправить заявку снова.</p>
-    <a class="button" href="{% url 'storefront' cottage.slug %}#booking">К форме бронирования</a>
+    <h1>{% translate "Слишком много попыток бронирования" %}</h1>
+    <p>{% blocktranslate %}Подождите {{ retry_after }} сек. и попробуйте отправить заявку снова.{% endblocktranslate %}</p>
+    <a class="button" href="{% url 'storefront' cottage.slug %}#booking">{% translate "К форме бронирования" %}</a>
   </section>
 </main>
 {% endblock %}

@@ -7,6 +7,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
@@ -61,7 +62,7 @@ def guest_passport(request, token):
                 raise ValueError
             accept_offer(booking.pk, offer_id)
         except (TypeError, ValueError, RecoveryOffer.DoesNotExist, Booking.DoesNotExist, BookingRejected):
-            error_message = "Предложение больше недоступно. Свяжитесь с владельцем."
+            error_message = gettext("Предложение больше недоступно. Свяжитесь с владельцем.")
             status = 409
         else:
             response = redirect("guest_passport", token=token)

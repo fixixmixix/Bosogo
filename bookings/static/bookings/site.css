@@ -74,6 +74,8 @@ a { color: var(--green); }
   font-weight: 650;
 }
 .header-actions { display: flex; align-items: center; gap: .8rem; }
+.language-switch { margin: 0; }
+.language-switch .nav-link { padding: 0; border: 0; background: none; font-family: inherit; text-decoration: underline; cursor: pointer; }
 .nav-link {
   display: inline-flex;
   align-items: center;

@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY manage.py .
 COPY config/ config/
 COPY bookings/ bookings/
+COPY locale/ locale/
 
 RUN DJANGO_SECRET_KEY=django-insecure-build-only python manage.py collectstatic --noinput
 

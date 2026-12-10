@@ -1,34 +1,35 @@
 from django import forms
 from django.core.validators import RegexValidator
 from django.utils import timezone
+from django.utils.translation import gettext, gettext_lazy as _
 
 from .models import Booking, BookingDepositMovement, BookingPayment, Cottage, CottageBlock, Membership, Organization, Resource
 from .promises import Slot
 
 class BookingForm(forms.Form):
     check_in = forms.DateField(
-        label="Заезд",
+        label=_("Заезд"),
         input_formats=["%Y-%m-%d"],
         widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
     )
     check_out = forms.DateField(
-        label="Выезд",
+        label=_("Выезд"),
         input_formats=["%Y-%m-%d"],
         widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
     )
     guest_name = forms.CharField(
-        label="Имя",
+        label=_("Имя"),
         max_length=100,
         widget=forms.TextInput(attrs={"autocomplete": "name"}),
     )
     guest_phone = forms.CharField(
-        label="Телефон для связи",
+        label=_("Телефон для связи"),
         max_length=25,
         widget=forms.TextInput(attrs={"type": "tel", "autocomplete": "tel"}),
         validators=[
             RegexValidator(
                 r"^\+?[0-9() -]+\Z",
-                "Укажите номер телефона с цифрами и кодом страны при необходимости.",
+                _("Укажите номер телефона с цифрами и кодом страны при необходимости."),
             ),
         ],
     )
@@ -38,7 +39,7 @@ class BookingForm(forms.Form):
         value = self.cleaned_data["guest_phone"]
         digits = "".join(character for character in value if character.isdigit())
         if not 7 <= len(digits) <= 15:
-            raise forms.ValidationError("В номере телефона должно быть от 7 до 15 цифр.")
+            raise forms.ValidationError(_("В номере телефона должно быть от 7 до 15 цифр."))
         return f"+{digits}" if value.startswith("+") else digits
 
     def clean(self):
@@ -46,20 +47,20 @@ class BookingForm(forms.Form):
         check_in = data.get("check_in")
         check_out = data.get("check_out")
         if check_in and check_out and check_out <= check_in:
-            self.add_error("check_out", "Дата выезда должна быть позже даты заезда.")
+            self.add_error("check_out", _("Дата выезда должна быть позже даты заезда."))
         return data
 
 
 class ServiceResourceField(forms.ModelChoiceField):
     def label_from_instance(self, resource):
-        return f"{resource.get_kind_display()} · {resource.name}"
+        return f"{gettext(resource.get_kind_display())} · {resource.name}"
 
 
 class ResourceBookingForm(BookingForm):
-    guest_count = forms.IntegerField(label="Число гостей", min_value=1, max_value=32767, required=False)
+    guest_count = forms.IntegerField(label=_("Число гостей"), min_value=1, max_value=32767, required=False)
     SERVICE_FIELDS = (
-        ("service", ("Дополнительная услуга", "Начало услуги", "Конец услуги")),
-        ("second_service", ("Вторая услуга", "Начало второй услуги", "Конец второй услуги")),
+        ("service", (_("Дополнительная услуга"), _("Начало услуги"), _("Конец услуги"))),
+        ("second_service", (_("Вторая услуга"), _("Начало второй услуги"), _("Конец второй услуги"))),
     )
 
     def __init__(self, *args, resources=None, **kwargs):
@@ -86,15 +87,15 @@ class ResourceBookingForm(BookingForm):
     def clean(self):
         data = super().clean()
         services = []
-        for prefix, _ in self.SERVICE_FIELDS:
+        for prefix, _labels in self.SERVICE_FIELDS:
             names = tuple(f"{prefix}_{suffix}" for suffix in ("resource", "start", "end"))
             resource, start, end = (data.pop(name, None) for name in names)
             if any(name in self.errors for name in names) or not any((resource, start, end)):
                 continue
             if not all((resource, start, end)):
-                self.add_error(None, "Для каждой выбранной услуги укажите ресурс, начало и конец.")
+                self.add_error(None, _("Для каждой выбранной услуги укажите ресурс, начало и конец."))
             elif any(slot.resource.kind == resource.kind for slot in services):
-                self.add_error(names[0], "Выберите услугу другого типа. Можно добавить одну баню и один трансфер.")
+                self.add_error(names[0], _("Выберите услугу другого типа. Можно добавить одну баню и один трансфер."))
             else:
                 services.append(Slot(resource, start, end))
         data["services"] = tuple(services)

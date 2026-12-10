@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.translation import gettext
 
 from .models import Booking, CleaningTask, Incident, Promise, Resource, ResourceReservation
 
@@ -240,12 +241,13 @@ def evaluate_booking_request(
     for slot in slots:
         resource = slot.resource
         if resource.kind in seen_kinds or resource.organization_id != cottage.organization_id:
-            hard.append(("RESOURCE_UNAVAILABLE", "Ресурс не относится к выбранному заказу."))
+            hard.append(("RESOURCE_UNAVAILABLE", gettext("Ресурс не относится к выбранному заказу.")))
             continue
         seen_kinds.add(resource.kind)
         too_small = guest_count is not None and resource.guest_capacity is not None and guest_count > resource.guest_capacity
         if too_small:
-            hard.append(("CAPACITY_TOO_LOW", f"Вместимость ресурса «{resource.name}» — {resource.guest_capacity}."))
+            hard.append(("CAPACITY_TOO_LOW", gettext("Вместимость ресурса «%(name)s» — %(capacity)s.") % {
+                "name": resource.name, "capacity": resource.guest_capacity}))
         elif guest_count is not None and resource.pk == room.pk and room.guest_capacity is None:
             risk.append(("CAPACITY_UNKNOWN", "Вместимость домика ещё не указана."))
         is_addon = slot is not room_slot
@@ -254,20 +256,24 @@ def evaluate_booking_request(
             or slot.start_at < deadline or slot.end_at > end_of_stay or slot.start_at >= slot.end_at
             or (require_future and slot.start_at < now)
         ):
-            hard.append(("INVALID_DATE_RANGE", "Услуга должна занимать действительный интервал между заездом и выездом."))
+            hard.append(("INVALID_DATE_RANGE", gettext(
+                "Услуга должна занимать действительный интервал между заездом и выездом.")))
             continue
         unavailable = not resource.is_active
         outage = resource.pk is not None and resource_outages(resource.pk, slot.start_at, slot.end_at).exists()
         outside_hours = is_addon and not within_weekly_hours(resource.weekly_hours, slot.start_at, slot.end_at)
         busy = is_addon and overlap(slot, now, booking_id)
         if unavailable:
-            hard.append(("RESOURCE_UNAVAILABLE", f"Ресурс «{resource.name}» недоступен."))
+            hard.append(("RESOURCE_UNAVAILABLE", gettext("Ресурс «%(name)s» недоступен.") % {"name": resource.name}))
         elif outage:
-            hard.append(("RESOURCE_INCIDENT", f"Ресурс «{resource.name}» закрыт из-за инцидента."))
+            hard.append(("RESOURCE_INCIDENT", gettext(
+                "Ресурс «%(name)s» закрыт из-за инцидента.") % {"name": resource.name}))
         elif outside_hours:
-            hard.append(("OUTSIDE_RESOURCE_HOURS", f"Ресурс «{resource.name}» не работает в выбранное время."))
+            hard.append(("OUTSIDE_RESOURCE_HOURS", gettext(
+                "Ресурс «%(name)s» не работает в выбранное время.") % {"name": resource.name}))
         elif busy:
-            hard.append(("RESOURCE_BUSY", f"Ресурс «{resource.name}» занят в выбранное время."))
+            hard.append(("RESOURCE_BUSY", gettext(
+                "Ресурс «%(name)s» занят в выбранное время.") % {"name": resource.name}))
         if is_addon and include_alternatives and (too_small or unavailable or outage or outside_hours or busy):
             alternatives.extend(alternative_slots(
                 slot, deadline, end_of_stay, guest_count, now, booking_id,
@@ -291,7 +297,7 @@ def lock_resources(cottage, services):
     if ids != locked.keys():
         from .services import BookingRejected
 
-        raise BookingRejected("Ресурс недоступен для этого заказа.")
+        raise BookingRejected(gettext("Ресурс недоступен для этого заказа."))
     return locked[room.pk], tuple(Slot(locked[s.resource.pk], s.start_at, s.end_at) for s in services)
 
 
@@ -346,7 +352,7 @@ def recheck_slots(booking, check_in, check_out):
     if booking.status == Booking.Status.HOLD and any(slot.start_at < timezone.now() for slot in services):
         from .services import BookingRejected
 
-        raise BookingRejected("Время начала услуги уже прошло. Создайте новый резерв.")
+        raise BookingRejected(gettext("Время начала услуги уже прошло. Создайте новый резерв."))
     room, services = lock_resources(booking.cottage, services)
     result = evaluate_booking_request(
         cottage=booking.cottage, check_in=check_in, check_out=check_out,

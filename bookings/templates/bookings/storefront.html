@@ -1,13 +1,13 @@
 {% extends "bookings/base.html" %}
-{% load l10n static %}
+{% load i18n l10n static %}
 
 {% block title %}{{ cottage.name }} · Bosogo{% endblock %}
 {% block body_class %}cottage-storefront{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{% static 'bookings/storefront.css' %}">{% endblock %}
 {% block metadata %}
-  <meta name="description" content="Тарифы и заявка на бронирование. {{ cottage.location }}.">
+  <meta name="description" content="{% translate "Тарифы и заявка на бронирование." %} {{ cottage.location }}.">
   <meta property="og:title" content="{{ cottage.name }}">
-  <meta property="og:description" content="Выберите даты и отправьте заявку на бронирование.">
+  <meta property="og:description" content="{% translate "Выберите даты и отправьте заявку на бронирование." %}">
   <meta property="og:type" content="website">
   {% if cottage.is_demo %}<meta property="og:image" content="{% static 'bookings/valley.jpg' %}">{% endif %}
   <meta name="twitter:card" content="summary_large_image">
@@ -15,8 +15,8 @@
 {% block header_detail %}
   {% if cottage.is_demo %}
     <div class="header-actions">
-      <span class="demo-tag">Демо-объект</span>
-      <a class="nav-link" href="{% url 'owner_home' %}">Кабинет</a>
+      <span class="demo-tag">{% translate "Демо-объект" %}</span>
+      <a class="nav-link" href="{% url 'owner_home' %}">{% translate "Кабинет" %}</a>
     </div>
   {% endif %}
 {% endblock %}
@@ -29,38 +29,39 @@
         <div class="cottage-heading">
           {% if cottage.location %}<p class="location">{{ cottage.location }}</p>{% endif %}
           <h1 id="cottage-title">{{ cottage.name }}</h1>
-          {% if not paused %}<a class="guest-jump nav-link" href="#booking">Выбрать даты <span aria-hidden="true">↓</span></a>{% endif %}
+          {% if not paused %}<a class="guest-jump nav-link" href="#booking">{% translate "Выбрать даты" %} <span aria-hidden="true">↓</span></a>{% endif %}
         </div>
         {% if cottage.is_demo %}
           <div class="cottage-landscape">
             <img class="landscape" src="{% static 'bookings/valley.jpg' %}" width="1280" height="960"
-                 alt="Горный пейзаж Кеминского района" fetchpriority="high">
+                 alt="{% translate "Горный пейзаж Кеминского района" %}" fetchpriority="high">
           </div>
         {% elif cottage.description %}
           <p class="description">{{ cottage.description }}</p>
         {% endif %}
         <dl class="rates">
-          <div><dt>Воскресенье–четверг</dt><dd><strong>{{ cottage.weekday_price }} сом</strong> <span>за ночь</span></dd></div>
-          <div><dt>Пятница и суббота</dt><dd><strong>{{ cottage.weekend_price }} сом</strong> <span>за ночь</span></dd></div>
+          <div><dt>{% translate "Воскресенье–четверг" %}</dt><dd><strong>{{ cottage.weekday_price }} {% translate "сом" %}</strong> <span>{% translate "за ночь" %}</span></dd></div>
+          <div><dt>{% translate "Пятница и суббота" %}</dt><dd><strong>{{ cottage.weekend_price }} {% translate "сом" %}</strong> <span>{% translate "за ночь" %}</span></dd></div>
         </dl>
       </div>
 
       <div class="booking-panel guest-booking-panel" id="booking" tabindex="-1">
-        <h2>Бронирование</h2>
+        <h2>{% translate "Бронирование" %}</h2>
         {% if paused %}
-          <p class="intro">Сейчас объект не принимает новые заявки через витрину.</p>
+          <p class="intro">{% translate "Сейчас объект не принимает новые заявки через витрину." %}</p>
         {% else %}
-        <p class="intro">Укажите даты и контакты. Резерв действует 30 минут.</p>
+        <p class="intro">{% translate "Укажите даты и контакты. Резерв действует 30 минут." %}</p>
         <form class="booking-form" method="post" action="{% url 'storefront' cottage.slug %}#booking"
               data-weekday-price="{{ cottage.weekday_price|unlocalize }}"
-              data-weekend-price="{{ cottage.weekend_price|unlocalize }}">
+              data-weekend-price="{{ cottage.weekend_price|unlocalize }}"
+              data-currency="{% translate "сом" %}">
           {% csrf_token %}
           {{ form.request_key }}
           {{ form.source }}
           {% if form.non_field_errors or form.request_key.errors %}
             <div class="form-notice" role="alert" tabindex="-1" data-errors>
               {{ form.non_field_errors }}
-              {% if form.request_key.errors %}<p>Откройте страницу заново и повторите заявку.</p>{% endif %}
+              {% if form.request_key.errors %}<p>{% translate "Откройте страницу заново и повторите заявку." %}</p>{% endif %}
             </div>
           {% endif %}
           <div class="form-fields">
@@ -73,11 +74,11 @@
             {% endfor %}
           </div>
           <div class="estimate" aria-live="polite" data-estimate hidden>
-            <span>Стоимость проживания</span>
+            <span>{% translate "Стоимость проживания" %}</span>
             <output data-estimate-value></output>
           </div>
-          <button class="button" type="submit">Зарезервировать даты</button>
-          {% if cottage.is_demo %}<p class="hint">Для теста используйте вымышленные имя и телефон.</p>{% endif %}
+          <button class="button" type="submit">{% translate "Зарезервировать даты" %}</button>
+          {% if cottage.is_demo %}<p class="hint">{% translate "Для теста используйте вымышленные имя и телефон." %}</p>{% endif %}
         </form>
         {% endif %}
       </div>
@@ -87,7 +88,7 @@
 {% if cottage.is_demo %}
   <footer class="footer closing">
     <div class="wrap">
-      <a href="https://commons.wikimedia.org/wiki/File:Kichi-Kemin_valley.jpg">Фото долины · Thermokarst, Wikimedia Commons</a>
+      <a href="https://commons.wikimedia.org/wiki/File:Kichi-Kemin_valley.jpg">{% translate "Фото долины" %} · Thermokarst, Wikimedia Commons</a>
     </div>
   </footer>
 {% endif %}
