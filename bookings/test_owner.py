@@ -928,6 +928,7 @@ class OwnerWorkflowTests(TestCase):
 
     def test_late_transfer_keeps_other_booking_and_creates_only_one_replacement(self):
         expired = self.booking(expires=timezone.now() - timedelta(minutes=1))
+        Booking.objects.filter(pk=expired.pk).update(created_at=timezone.now() - timedelta(minutes=31))
         competing = self.booking(status=Booking.Status.CONFIRMED)
         self.client.force_login(self.other)
         url = reverse("owner_late_transfer", args=[expired.reference])
@@ -959,6 +960,7 @@ class OwnerWorkflowTests(TestCase):
 
     def test_late_transfer_refund_is_recorded_once(self):
         expired = self.booking(expires=timezone.now() - timedelta(minutes=1))
+        Booking.objects.filter(pk=expired.pk).update(created_at=timezone.now() - timedelta(minutes=31))
         self.client.force_login(self.owner)
         url = reverse("owner_late_transfer", args=[expired.reference])
         payment = {"action": "record", "amount": 2000, "reason": "Поздний перевод"}
@@ -1875,3 +1877,38 @@ class OwnerBookingListTests(OwnerWorkflowTests.__base__):
         self.assertContains(self.client.get(reverse("owner_statistics")), 'class="section-lead"')
         self.client.force_login(self.cleaner.user)
         self.assertEqual(self.client.get(reverse("owner_help")).status_code, 404)
+
+    def test_statistics_shows_bookings_ahead_by_month(self):
+        self.client.force_login(self.owner)
+        first = timezone.localdate().replace(day=1)
+        stay_month = (first + timedelta(days=70)).replace(day=1)
+        Booking.objects.create(
+            cottage=self.cottage, request_key=uuid4(), guest_name="Гость вперёд", guest_phone="+0000000000",
+            check_in=stay_month.replace(day=3), check_out=stay_month.replace(day=5), total_price=9000,
+            status=Booking.Status.CONFIRMED, hold_expires_at=timezone.now(),
+        )
+        page = self.client.get(reverse("owner_statistics"))
+        ahead = page.context["ahead"]
+        self.assertEqual(len(ahead["rows"]), 12)
+        row = next(item for item in ahead["rows"] if item["month"] == stay_month)
+        self.assertEqual(row["confirmed"], 2)
+        self.assertEqual((ahead["nights"], ahead["stays"], ahead["revenue"]), (2, 1, 9000))
+        self.assertContains(page, "Брони вперёд")
+        self.assertContains(page, f"view=month&amp;start={stay_month:%Y-%m-%d}")
+
+    def test_booking_card_lists_what_happened_in_order(self):
+        self.client.force_login(self.owner)
+        expired = self.booking(expires=timezone.now() - timedelta(minutes=1))
+        Booking.objects.filter(pk=expired.pk).update(created_at=timezone.now() - timedelta(minutes=31))
+        page = self.client.get(reverse("owner_booking", args=[expired.reference]))
+        kinds = [event["kind"] for event in page.context["timeline"]]
+        self.assertEqual(kinds, ["created", "expired"])
+        self.assertContains(page, "История брони")
+        self.assertContains(page, "Резерв истёк без предоплаты")
+        confirmed = self.booking(status=Booking.Status.CONFIRMED)
+        BookingPayment.objects.create(
+            booking=confirmed, request_key=uuid4(), amount=1500, method=BookingPayment.Method.CASH, recorded_by=self.owner,
+        )
+        page = self.client.get(reverse("owner_booking", args=[confirmed.reference]))
+        self.assertIn("supplement", [event["kind"] for event in page.context["timeline"]])
+        self.assertContains(page, "Внесено 1\xa0500 сом · Наличные")

@@ -79,6 +79,27 @@
     </dl>
     <p class="hint">{% translate "Подтверждённые и завершённые брони по текущим объектам. Закрытые ночи исключены из доступных." %}</p>
   </section>
+  <section class="booking-panel owner-form ahead" aria-labelledby="ahead-title">
+    <h2 id="ahead-title">{% translate "Брони вперёд" %}</h2><p class="section-lead">{% translate "Сколько ночей уже продано на ближайшие 12 месяцев. Видно, где пусто и стоит снизить цену или запустить рекламу." %}</p>
+    <dl class="receipt-details">
+      <div><dt>{% translate "Подтверждённых броней" %}</dt><dd>{{ ahead.stays }}</dd></div>
+      <div><dt>{% translate "Продано ночей" %}</dt><dd>{{ ahead.nights }}</dd></div>
+      <div><dt>{% translate "Сумма подтверждённых броней" %}</dt><dd>{% blocktranslate with amount=ahead.revenue|money %}{{ amount }} сом{% endblocktranslate %}</dd></div>
+    </dl>
+    <ol class="ahead-bars">
+      {% for row in ahead.rows %}
+        <li>
+          <a href="{% url 'owner_calendar' %}?view=month&amp;start={{ row.month|date:'Y-m-d' }}" class="ahead-row"
+             aria-label="{% blocktranslate with month=row.month|date:_("F Y") percent=row.percent confirmed=row.confirmed open=row.open hold=row.hold %}{{ month }}: продано {{ percent }}% — {{ confirmed }} из {{ open }} ночей, в резерве {{ hold }}{% endblocktranslate %}">
+            <span class="ahead-month">{{ row.month|date:_("M")|lower }}{% if row.month.month == 1 or forloop.first %} {{ row.month|date:"y" }}{% endif %}</span>
+            <span class="ahead-track" aria-hidden="true"><span class="ahead-fill" style="width: {{ row.percent }}%"></span><span class="ahead-hold" style="width: {{ row.hold_percent }}%"></span></span>
+            <span class="ahead-value">{{ row.percent }}%</span>
+          </a>
+        </li>
+      {% endfor %}
+    </ol>
+    <p class="hint">{% translate "Зелёная полоса — подтверждённые ночи, жёлтая — резервы, которые ждут предоплату. Закрытые вами ночи не считаются. Нажмите на месяц, чтобы открыть его в календаре." %}</p>
+  </section>
   <section class="booking-panel owner-form">
     <h2>{% translate "Касса" %}</h2><p class="section-lead">{% translate "Сколько денег пришло и ушло за период и сколько гости ещё должны." %}</p>
     <dl class="receipt-details">

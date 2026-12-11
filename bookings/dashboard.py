@@ -9,7 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Exists, F, Func, OuterRef, Q, Subquery, Value
+from django.db.models import Count, Exists, F, Func, OuterRef, Q, Subquery, Sum, Value
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -488,6 +488,67 @@ def year_overview(visible_cottages, occupied, first_month, today):
     return rows
 
 
+def forward_load(cottages, today, now, months=12):
+    """Bookings ahead: per month, how many nights are confirmed, held or closed, and what is already sold."""
+    cottage_ids = list(cottages.values_list("pk", flat=True))
+    first = month_start(today)
+    end = add_months(first, months)
+    occupied = calendar_occupancy(cottages, cottage_ids, today, end, now)
+    rows = []
+    for index in range(months):
+        month = add_months(first, index)
+        following = add_months(month, 1)
+        days = max(0, (following - max(month, today)).days)
+        counts = {"confirmed": 0, "hold": 0, "closed": 0}
+        for (cottage_id, night), occupancy in occupied.items():
+            if month <= night < following:
+                kind = "closed" if getattr(occupancy, "reason", None) else occupancy.status
+                if kind in counts:
+                    counts[kind] += 1
+        open_nights = days * len(cottage_ids) - counts["closed"]
+        rows.append({
+            "month": month, "open": open_nights, **counts,
+            "percent": round(counts["confirmed"] * 100 / open_nights) if open_nights > 0 else 0,
+            "hold_percent": round(counts["hold"] * 100 / open_nights) if open_nights > 0 else 0,
+        })
+    sold = Booking.objects.filter(
+        cottage_id__in=cottage_ids, status=Booking.Status.CONFIRMED, check_out__gt=today, check_in__lt=end,
+    ).aggregate(total=Sum("total_price"), count=Count("pk"))
+    return {
+        "rows": rows,
+        "nights": sum(row["confirmed"] for row in rows),
+        "revenue": sold["total"] or 0,
+        "stays": sold["count"],
+    }
+
+
+def booking_timeline(booking, cleaning, payments, date_changes, now):
+    """Everything that happened to one booking, oldest first, for the «История брони» list."""
+    events = [{"at": booking.created_at, "kind": "created"}]
+    names = dict(ProductEvent.objects.filter(booking=booking).values_list("name", "occurred_at"))
+    for name, kind in (
+        (ProductEvent.Name.BOOKING_CONFIRMED, "confirmed"),
+        (ProductEvent.Name.CHECKOUT_RECORDED, "checkout"),
+        (ProductEvent.Name.BOOKING_CANCELLED, "cancelled"),
+    ):
+        if name in names:
+            events.append({"at": names[name], "kind": kind})
+    if booking.status == Booking.Status.CONFIRMED and "confirmed" not in {e["kind"] for e in events} and booking.prepaid_at:
+        events.append({"at": booking.prepaid_at, "kind": "confirmed"})
+    if booking.status == Booking.Status.HOLD and booking.hold_expires_at <= now:
+        events.append({"at": booking.hold_expires_at, "kind": "expired"})
+    events += [{"at": payment.recorded_at, "kind": payment.kind, "item": payment} for payment in payments]
+    events += [{"at": change.changed_at, "kind": "moved", "item": change} for change in date_changes]
+    if cleaning:
+        if cleaning.started_at:
+            events.append({"at": cleaning.started_at, "kind": "cleaning_started", "item": cleaning})
+        if cleaning.done_at:
+            events.append({"at": cleaning.done_at, "kind": "cleaning_done", "item": cleaning})
+    if booking.guest_anonymized_at:
+        events.append({"at": booking.guest_anonymized_at, "kind": "anonymized"})
+    return sorted((event for event in events if event["at"]), key=lambda event: event["at"])
+
+
 @never_cache
 @login_required
 @require_safe
@@ -635,7 +696,9 @@ def statistics(request):
             (_("Раздел"), _("Показатель"), _("Значение")),
             report_rows(report, include_demo),
         )
-    return render(request, "bookings/owner_statistics.html", {**context, **report})
+    now = timezone.now()
+    ahead = forward_load(cottages, timezone.localdate(now), now)
+    return render(request, "bookings/owner_statistics.html", {**context, **report, "ahead": ahead})
 
 
 def report_presets(form):
@@ -768,6 +831,8 @@ def booking_detail(request, reference):
         ).first()
 
     amount_paid = booking.amount_paid
+    payments = list(booking.payments.select_related("recorded_by").order_by("-recorded_at", "-pk"))
+    date_changes = list(booking.date_changes.select_related("changed_by").order_by("-changed_at", "-pk"))
     return render(
         request,
         "bookings/owner_booking.html",
@@ -793,9 +858,10 @@ def booking_detail(request, reference):
             "amount_due": booking.total_price - amount_paid,
             "deposit_balance": booking.deposit_balance,
             "deposit_movements": booking.deposit_movements.select_related("recorded_by").order_by("-recorded_at", "-pk"),
-            "payments": booking.payments.select_related("recorded_by").order_by("-recorded_at", "-pk"),
+            "payments": payments,
             "promise_enabled": settings.BOSOGO_PROMISE_ENGINE_ENABLED,
-            "date_changes": booking.date_changes.select_related("changed_by").order_by("-changed_at", "-pk"),
+            "date_changes": date_changes,
+            "timeline": booking_timeline(booking, cleaning, payments, date_changes, timezone.now()),
         },
         status=status,
     )

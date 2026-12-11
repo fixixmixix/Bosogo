@@ -849,3 +849,23 @@
 .help-banner .button { min-height: 40px; }
 .help-banner-close { position: absolute; top: .35rem; right: .35rem; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.4rem; cursor: pointer; }
 .help-banner-close:hover { background: rgb(0 0 0 / .05); }
+
+/* Statistics: bookings ahead, one bar per month. */
+.ahead-bars { display: grid; gap: .3rem; margin: 1rem 0 .5rem; padding: 0; list-style: none; }
+.ahead-row { display: grid; grid-template-columns: 3.6rem 1fr 3rem; align-items: center; gap: .6rem; min-height: 32px; border-radius: var(--radius-s); color: var(--ink); text-decoration: none; }
+.ahead-row:hover { background: var(--green-soft); text-decoration: none; }
+.ahead-row:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.ahead-month { color: var(--muted); font-size: .85rem; font-weight: 650; text-transform: lowercase; }
+.ahead-track { display: flex; height: 12px; overflow: hidden; border-radius: 999px; background: #ecebe5; }
+.ahead-fill { background: var(--green); }
+.ahead-hold { background: #d9a441; }
+.ahead-value { font-size: .85rem; font-weight: 700; text-align: end; font-variant-numeric: tabular-nums; }
+
+/* Booking card: what happened and when. */
+.timeline { display: grid; gap: 0; margin: .75rem 0 0; padding: 0; list-style: none; }
+.timeline-item { position: relative; display: grid; gap: .1rem; padding: 0 0 .9rem 1.4rem; border-left: 2px solid var(--line); margin-left: .35rem; }
+.timeline-item:last-child { border-left-color: transparent; padding-bottom: 0; }
+.timeline-item::before { content: ""; position: absolute; top: .2rem; left: -.45rem; width: .8rem; height: .8rem; border: 2px solid var(--paper, #fff); border-radius: 50%; background: var(--muted); }
+.timeline-item[data-kind="confirmed"]::before, .timeline-item[data-kind="supplement"]::before, .timeline-item[data-kind="cleaning_done"]::before { background: var(--green); }
+.timeline-item[data-kind="expired"]::before, .timeline-item[data-kind="cancelled"]::before, .timeline-item[data-kind="refund"]::before { background: #b5533c; }
+.timeline-item time { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
