@@ -15,6 +15,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from .forms import StorefrontBookingForm
 from .availability import busy_nights, free_weekends, range_free
+from .demo_address import DEMO_SLUG, LEGACY_DEMO_SLUG
 from .gallery import demo_gallery
 from .models import Booking, Cottage, Resource, ResourceReservation
 from .services import BookingRejected, reserve, stay_price
@@ -57,13 +58,17 @@ def app_manifest(request):
 
 @require_GET
 def demo(request):
-    cottage = get_object_or_404(Cottage, slug="chon-kemin", is_published=True, is_demo=True)
+    cottage = get_object_or_404(Cottage, slug=DEMO_SLUG, is_published=True, is_demo=True)
     return redirect("storefront", slug=cottage.slug)
 
 
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 def storefront(request, slug):
+    if slug == LEGACY_DEMO_SLUG and request.method != "POST":
+        target = reverse("storefront", kwargs={"slug": DEMO_SLUG})
+        query = request.META.get("QUERY_STRING")
+        return redirect(f"{target}?{query}" if query else target)
     cottage = get_object_or_404(
         Cottage.objects.select_related("organization__subscription"), slug=slug, is_published=True,
     )

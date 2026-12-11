@@ -8,7 +8,7 @@
 
 | | |
 |---|---|
-| Демо | [Витрина](https://divisive-dairy-pointing.ngrok-free.dev/cottages/chon-kemin/) · [Ээсинин кабинети](https://divisive-dairy-pointing.ngrok-free.dev/owner/login/) (ngrok биринчи жолу ачылганда **Visit Site** баскычын басыңыз) |
+| Демо | [Витрина](https://divisive-dairy-pointing.ngrok-free.dev/cottages/issyk-kul/) · [Ээсинин кабинети](https://divisive-dairy-pointing.ngrok-free.dev/owner/login/) (ngrok биринчи жолу ачылганда **Visit Site** баскычын басыңыз) |
 | Telegram-бот | [@bosogobot](https://t.me/bosogobot) |
 | Презентация | [PDF](docs/hackathon/Bosogo_SmartNomad_2026.pdf) |
 | Тесттер | 210 автоматтык тест, PostgreSQLде GitHub Actions аркылуу |
@@ -62,7 +62,7 @@ Docker Compose керек.
 docker compose up -d --build --wait
 ```
 
-- [Демо-коттедж](http://127.0.0.1:8073/cottages/chon-kemin/)
+- [Демо-коттедж](http://127.0.0.1:8073/cottages/issyk-kul/)
 - [Ээсинин кабинети](http://127.0.0.1:8073/owner/)
 - [Текшерүү](http://127.0.0.1:8073/healthz)
 
