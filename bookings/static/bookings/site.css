@@ -1025,3 +1025,5 @@ label:has(> input[type="checkbox"]), .check-row { display: inline-flex; align-it
 .quick-date[aria-pressed="true"] { background: var(--green-soft); border-color: var(--green); color: var(--green); }
 .retry-note { margin-top: 1rem; }
 .retry-other { margin-top: .6rem; min-height: 44px; display: inline-flex; align-items: center; }
+.quick-date-price { color: var(--muted); font-weight: 500; }
+.quick-date[aria-pressed="true"] .quick-date-price { color: inherit; }

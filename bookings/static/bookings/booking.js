@@ -299,3 +299,27 @@ for (const box of document.querySelectorAll("[data-quick-dates]")) {
   box.hidden = false;
   mark();
 }
+
+// Storefront: guests send the cottage to friends; without a share sheet the link is copied.
+for (const button of document.querySelectorAll("[data-page-share]")) {
+  const status = button.parentElement.querySelector("[data-page-share-status]");
+  const url = document.querySelector("link[rel=canonical]")?.href || window.location.href.split("?")[0];
+  if (!navigator.share && !navigator.clipboard) continue;
+  button.hidden = false;
+  button.addEventListener("click", async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: button.dataset.shareTitle, url });
+      } catch {
+        // The guest closed the share sheet.
+      }
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      if (status) status.textContent = button.dataset.copied;
+    } catch {
+      window.prompt(button.textContent.trim(), url);
+    }
+  });
+}

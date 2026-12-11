@@ -17,7 +17,7 @@ from .forms import StorefrontBookingForm
 from .availability import busy_nights, free_weekends, range_free
 from .gallery import demo_gallery
 from .models import Booking, Cottage, Resource, ResourceReservation
-from .services import BookingRejected, reserve
+from .services import BookingRejected, reserve, stay_price
 from .storefront_limits import consume_storefront_attempt
 
 
@@ -123,7 +123,7 @@ def storefront(request, slug):
     return render(
         request, "bookings/storefront.html", {"cottage": cottage, "form": form, "paused": paused,
          "gallery": demo_gallery() if cottage.is_demo else (),
-         "availability": availability, "weekends": free_weekends(availability, today)}, status=status
+         "availability": availability, "weekends": [(a, b, stay_price(cottage, a, b)) for a, b in free_weekends(availability, today)]}, status=status
     )
 
 

@@ -3399,3 +3399,15 @@ msgstr "%(hours)s саат %(minutes)s мүн"
 
 msgid "%(minutes)s мин"
 msgstr "%(minutes)s мүн"
+
+msgid "Откроется чат с напоминанием: сумма, срок резерва и ссылка на оплату"
+msgstr "Эскертүү менен чат ачылат: сумма, резервдин мөөнөтү жана төлөм шилтемеси"
+
+msgid "Напомнить о предоплате"
+msgstr "Алдын ала төлөмдү эскертүү"
+
+msgid "Здравствуйте, %(name)s! Напоминаем о резерве в %(cottage)s на %(check_in)s – %(check_out)s. Предоплата %(amount)s сом, резерв действует до %(until_time)s, %(until_day)s. Как оплатить: %(link)s"
+msgstr "Саламатсызбы, %(name)s! %(cottage)s, %(check_in)s – %(check_out)s резерви тууралуу эскертебиз. Алдын ала төлөм %(amount)s сом, резерв %(until_day)s, саат %(until_time)s чейин күчүндө. Кантип төлөө керек: %(link)s"
+
+msgid "Здравствуйте, %(name)s! Напоминаем о резерве в %(cottage)s на %(check_in)s – %(check_out)s. Резерв действует до %(until_time)s, %(until_day)s. Давайте согласуем предоплату. Заявка: %(link)s"
+msgstr "Саламатсызбы, %(name)s! %(cottage)s, %(check_in)s – %(check_out)s резерви тууралуу эскертебиз. Резерв %(until_day)s, саат %(until_time)s чейин күчүндө. Алдын ала төлөмдү макулдашалы. Өтүнмө: %(link)s"
