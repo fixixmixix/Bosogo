@@ -100,6 +100,9 @@ class Membership(models.Model):
     telegram_language = models.CharField(
         _("Язык Telegram"), max_length=2, choices=[("ru", "Русский"), ("ky", "Кыргызча")], default="ru",
     )
+    # Morning summary of the day from the bot (owners and managers), at most once a day.
+    telegram_digest = models.BooleanField(_("Утренняя сводка в Telegram"), default=True)
+    telegram_digest_sent_on = models.DateField(null=True, blank=True, editable=False)
 
     class Meta:
         constraints = [
