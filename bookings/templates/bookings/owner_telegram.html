@@ -33,7 +33,7 @@
   {% endif %}
   <ul class="booking-list">
     {% for member in members %}
-      <li class="member-row">
+      <li class="member-row telegram-member">
         <span><strong>{{ member.get_role_display }} · {{ member.user.get_username }}</strong><small>{{ member.organization.name }}</small></span>
         <span>{% if member.telegram_chat_id %}<span class="booking-status" data-status="confirmed">{% translate "Подключён" %}</span> <small>{{ member.get_telegram_language_display }}</small>{% else %}<span class="booking-status" data-status="expired">{% translate "Ожидает подключения" %}</span>{% endif %}</span>
         {% if bot_ready or member.has_pending_invite or member.telegram_chat_id %}
