@@ -3862,3 +3862,10 @@ msgstr "Менюну жашыруу"
 
 msgid "Показать меню"
 msgstr "Менюну көрсөтүү"
+
+msgid "Объекты"
+msgstr "Объекттер"
+
+#, python-format
+msgid "%(percent)s%% занято"
+msgstr "%(percent)s%% бош эмес"

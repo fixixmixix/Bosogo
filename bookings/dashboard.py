@@ -592,7 +592,15 @@ def calendar(request):
         "this_month": month_start(today),
     }
     if view == "year":
-        context["year_rows"] = year_overview(visible_cottages, occupied, start, today)
+        rows = year_overview(visible_cottages, occupied, start, today)
+        # One cottage at a time; the others stay one click away in the list beside it.
+        chosen = requested_cottage_id(request, cottages)
+        context["year_rows"] = rows
+        context["year_objects"] = [
+            (cottage, round(sum(m["taken"] for m in months) * 100 / sum(m["nights"] for m in months)))
+            for cottage, months in rows
+        ]
+        context["year_selected"] = next((row for row in rows if row[0].pk == chosen), rows[0] if rows else None)
         context["year_months"] = [add_months(start, index) for index in range(12)]
     else:
         days = [start + timedelta(days=offset) for offset in range((end - start).days)]

@@ -27,6 +27,7 @@
     </nav>
     <form class="calendar-jump" method="get">
       {% if view != "weeks" %}<input type="hidden" name="view" value="{{ view }}">{% endif %}
+      {% if view == "year" and year_selected %}<input type="hidden" name="cottage" value="{{ year_selected.0.pk }}">{% endif %}
       <label for="calendar-jump">{% translate "Перейти к месяцу" %}</label>
       <select id="calendar-jump" name="start" data-autosubmit>
         {% for month in month_choices %}<option value="{{ month|date:'Y-m-d' }}"{% if month.year == start.year and month.month == start.month %} selected{% endif %}>{{ month|date:_("F Y") }}</option>{% endfor %}
@@ -41,7 +42,18 @@
       <li><span class="year-dot" data-kind="closed"></span> {% translate "Закрыто" %}</li>
       <li><span class="year-dot" data-kind="free"></span> {% translate "Свободно" %}</li>
     </ul>
-    {% for cottage, months in year_rows %}
+    <div class="year-layout" id="year-objects">
+    <nav class="year-objects" aria-label="{% translate "Объекты" %}">
+      <ul>
+        {% for cottage, percent in year_objects %}
+          <li><a href="{% querystring cottage=cottage.pk %}#year-objects"{% if cottage.pk == year_selected.0.pk %} aria-current="true"{% endif %}>
+            <span class="year-object-name">{{ cottage.name }}</span>
+            <span class="year-object-load">{% blocktranslate %}{{ percent }}% занято{% endblocktranslate %}</span>
+          </a></li>
+        {% endfor %}
+      </ul>
+    </nav>
+    {% with cottage=year_selected.0 months=year_selected.1 %}
       <section class="year-cottage" aria-labelledby="year-cottage-{{ cottage.pk }}">
         <h2 id="year-cottage-{{ cottage.pk }}">{{ cottage.name }}</h2>
         <ol class="year-grid">
@@ -57,7 +69,8 @@
           {% endfor %}
         </ol>
       </section>
-    {% endfor %}
+    {% endwith %}
+    </div>
     <p class="hint">{% translate "Каждый квадратик — одна ночь. Нажмите на месяц, чтобы увидеть брони по дням и добавить новую." %}</p>
     {% if cottage_page.has_other_pages %}
       <nav class="page-nav" aria-label="{% translate "Страницы домиков" %}">
