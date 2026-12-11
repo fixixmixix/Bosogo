@@ -259,3 +259,9 @@
 @media (max-width: 380px) {
   .cottage-storefront .rates dt, .cottage-storefront .rates dd span { font-size: .78rem; }
 }
+
+/* Heading actions: "choose dates" (phones) and "share" sit in one row under the title. */
+.heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .25rem; }
+.heading-actions:not(:has(> :not([hidden], :empty))) { display: none; }
+.page-share { min-height: 44px; display: inline-flex; align-items: center; gap: .35rem; }
+.page-share-status { color: var(--muted); font-size: .82rem; }

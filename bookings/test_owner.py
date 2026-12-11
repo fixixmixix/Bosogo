@@ -1764,7 +1764,8 @@ class OwnerBookingListTests(OwnerWorkflowTests.__base__):
         page = self.client.get(reverse("storefront", args=[self.cottage.slug]))
         weekends = page.context["weekends"]
         self.assertEqual(len(weekends), 3)
-        check_in, check_out = weekends[0]
+        check_in, check_out, price = weekends[0]
+        self.assertEqual(price, 2 * self.cottage.weekend_price)
         self.assertEqual(check_in.weekday(), 4)
         self.assertContains(page, f'data-check-in="{check_in:%Y-%m-%d}" data-check-out="{check_out:%Y-%m-%d}"')
 
@@ -1812,3 +1813,24 @@ class OwnerBookingListTests(OwnerWorkflowTests.__base__):
             self.assertEqual(time_left(now + timedelta(days=3, hours=4, seconds=30)), "3 дн 4 ч")
         with translation.override("ky"):
             self.assertEqual(time_left(now + timedelta(hours=11, minutes=57, seconds=30)), "11 саат 57 мүн")
+
+    def test_live_reserve_card_offers_a_prepayment_reminder(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        booking = self.booking(arrival=timezone.localdate() + timedelta(days=6), expires=timezone.now() + timedelta(hours=3))
+        Booking.objects.filter(pk=booking.pk).update(guest_phone="0555 12 34 56", requested_prepayment_amount=3000)
+        self.client.force_login(self.owner)
+        page = self.client.get(reverse("owner_booking", args=[booking.reference])).content.decode()
+        href = page.split('class="whatsapp-link whatsapp-remind" href="', 1)[1].split('"', 1)[0].replace("&amp;", "&")
+        text = parse_qs(urlsplit(href).query)["text"][0]
+        self.assertIn("Предоплата 3 000 сом", text.replace("\xa0", " "))
+        self.assertIn(f"/reservation/{booking.reference}/", text)
+
+        Booking.objects.filter(pk=booking.pk).update(status=Booking.Status.CONFIRMED)
+        page = self.client.get(reverse("owner_booking", args=[booking.reference]))
+        self.assertNotContains(page, "Напомнить о предоплате")
+
+    def test_storefront_has_a_share_button(self):
+        Cottage.objects.filter(pk=self.cottage.pk).update(is_published=True)
+        page = self.client.get(reverse("storefront", args=[self.cottage.slug]))
+        self.assertContains(page, "data-page-share")

@@ -533,3 +533,6 @@ msgstr "These dates are still free — you can send the request again."
 
 msgid "Забронировать эти даты снова"
 msgstr "Book these dates again"
+
+msgid "Поделиться"
+msgstr "Share"

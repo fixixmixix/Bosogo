@@ -42,7 +42,11 @@
         <div class="cottage-heading">
           {% if cottage.location %}<p class="location">{{ cottage.location|demo_text }}</p>{% endif %}
           <h1 id="cottage-title">{{ cottage.name|demo_text }}</h1>
-          {% if not paused %}<a class="guest-jump nav-link" href="#booking">{% translate "Выбрать даты" %} <span aria-hidden="true">↓</span></a>{% endif %}
+          <div class="heading-actions">
+            {% if not paused %}<a class="guest-jump nav-link" href="#booking">{% translate "Выбрать даты" %} <span aria-hidden="true">↓</span></a>{% endif %}
+            <button class="nav-link page-share" type="button" data-page-share data-share-title="{{ cottage.name|demo_text }}" data-copied="{% translate "Ссылка скопирована." %}" hidden>{% translate "Поделиться" %}</button>
+            <small class="page-share-status" role="status" data-page-share-status></small>
+          </div>
         </div>
         {% if cottage.is_demo %}
           <section class="gallery" aria-roledescription="carousel" aria-label="{% translate "Фото домика" %}" data-gallery>
@@ -108,8 +112,8 @@
             {% if weekends %}
               <div class="quick-dates" data-quick-dates hidden>
                 <span class="quick-dates-label">{% translate "Свободные выходные:" %}</span>
-                {% for check_in, check_out in weekends %}
-                  <button type="button" class="quick-date" data-check-in="{{ check_in|date:"Y-m-d" }}" data-check-out="{{ check_out|date:"Y-m-d" }}">{{ check_in|date:"j" }}–{{ check_out|date:_("j E") }}</button>
+                {% for check_in, check_out, price in weekends %}
+                  <button type="button" class="quick-date" data-check-in="{{ check_in|date:"Y-m-d" }}" data-check-out="{{ check_out|date:"Y-m-d" }}">{{ check_in|date:"j" }}–{{ check_out|date:_("j E") }} <span class="quick-date-price">· {{ price|money }} {% translate "сом" %}</span></button>
                 {% endfor %}
               </div>
             {% endif %}
