@@ -9,7 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Subquery
+from django.db.models import Exists, F, Func, OuterRef, Q, Subquery, Value
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -86,13 +86,32 @@ def home(request):
         .order_by("-created_at", "-pk")
     )
     pending_cleaning = request.GET.get("cleaning") == "pending"
+    upcoming = not pending_cleaning and request.GET.get("show") == "upcoming"
     if pending_cleaning:
         bookings = bookings.filter(cleaning_task__isnull=False, cleaning_task__done_at__isnull=True)
+    elif upcoming:
+        # Stays that have not ended yet and still count: confirmed ones and live reserves, soonest first.
+        now = timezone.now()
+        bookings = bookings.filter(check_out__gte=timezone.localdate()).filter(
+            Q(status=Booking.Status.CONFIRMED) | Q(status=Booking.Status.HOLD, hold_expires_at__gt=now),
+        ).order_by("check_in", "pk")
+    query = request.GET.get("q", "").strip()[:100]
+    if query:
+        digits = "".join(ch for ch in query if ch.isdigit())
+        match = Q(guest_name__icontains=query) | Q(cottage__name__icontains=query)
+        if len(digits) >= 3:
+            # Phones are stored as typed ("0700 123 456"), so compare digits only.
+            bookings = bookings.annotate(phone_digits=Func(
+                F("guest_phone"), Value(r"\D"), Value(""), Value("g"), function="regexp_replace",
+            ))
+            match |= Q(phone_digits__contains=digits)
+        bookings = bookings.filter(match)
     page = Paginator(bookings, 20).get_page(request.GET.get("page"))
     is_owner = owner_memberships(request.user).exists()
     has_cottages = page.paginator.count > 0 or managed_cottages(request.user.pk).exists()
     return render(request, "bookings/owner_home.html", {
-        "page": page, "pending_cleaning": pending_cleaning,
+        "page": page, "pending_cleaning": pending_cleaning, "upcoming": upcoming, "query": query,
+        "today": timezone.localdate(),
         "has_cottages": has_cottages, "can_add_cottage": is_owner,
     })
 

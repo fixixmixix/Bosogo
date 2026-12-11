@@ -15,11 +15,19 @@
   {% if has_cottages %}
     <div class="booking-toolbar">
       <nav class="owner-tabs" aria-label="{% translate "Фильтр броней" %}">
-        <a href="{% url 'owner_home' %}"{% if not pending_cleaning %} aria-current="page"{% endif %}>{% translate "Все брони" %}</a>
-        <a href="?cleaning=pending"{% if pending_cleaning %} aria-current="page"{% endif %}>{% translate "Ожидают уборки" %}</a>
+        <a href="{% querystring show=None cleaning=None page=None %}"{% if not pending_cleaning and not upcoming %} aria-current="page"{% endif %}>{% translate "Все брони" %}</a>
+        <a href="{% querystring show="upcoming" cleaning=None page=None %}"{% if upcoming %} aria-current="page"{% endif %}>{% translate "Ближайшие" %}</a>
+        <a href="{% querystring cleaning="pending" show=None page=None %}"{% if pending_cleaning %} aria-current="page"{% endif %}>{% translate "Ожидают уборки" %}</a>
       </nav>
-      <p class="booking-count">{% blocktranslate with count=page.paginator.count %}Записей: {{ count }}{% endblocktranslate %}</p>
+      <form class="booking-search" method="get" role="search">
+        {% if upcoming %}<input type="hidden" name="show" value="upcoming">{% endif %}
+        {% if pending_cleaning %}<input type="hidden" name="cleaning" value="pending">{% endif %}
+        <label class="visually-hidden" for="booking-search">{% translate "Поиск по имени, телефону или домику" %}</label>
+        <input id="booking-search" type="search" name="q" value="{{ query }}" placeholder="{% translate "Имя, телефон или домик" %}" autocomplete="off" enterkeyhint="search">
+        <button class="nav-link" type="submit">{% translate "Найти" %}</button>
+      </form>
     </div>
+    <p class="booking-count">{% blocktranslate with count=page.paginator.count %}Записей: {{ count }}{% endblocktranslate %}{% if query %} · <a href="{% querystring q=None page=None %}">{% translate "Сбросить поиск" %}</a>{% endif %}</p>
   {% endif %}
   {% if page.object_list %}
     <ul class="booking-list owner-booking-list">
@@ -27,7 +35,7 @@
         <li>
           <a class="booking-row" href="{% url 'owner_booking' booking.reference %}">
             <span><strong>{{ booking.guest_name }}</strong><small>{{ booking.cottage.name }}</small></span>
-            <span class="booking-dates">{{ booking.check_in|date:_("j E") }} – {{ booking.check_out|date:_("j E") }}</span>
+            <span class="booking-dates">{{ booking.check_in|date:_("j E") }} – {{ booking.check_out|date:_("j E") }}{% if booking.status == "confirmed" %}{% if booking.check_in == today %}<small class="booking-today">{% translate "Заезд сегодня" %}</small>{% elif booking.check_out == today %}<small class="booking-today">{% translate "Выезд сегодня" %}</small>{% elif booking.check_in < today and today < booking.check_out %}<small class="booking-today">{% translate "Сейчас гостит" %}</small>{% endif %}{% endif %}</span>
             <span class="booking-status" data-status="{% if booking.hold_expired %}expired{% elif booking.cleaning_task.done_at %}cleaned{% elif booking.cleaning_task.started_at %}cleaning{% elif booking.cleaning_task %}to-clean{% else %}{{ booking.status }}{% endif %}">
               {% if booking.hold_expired %}{% translate "Резерв истёк" %}
               {% elif booking.cleaning_task.done_at %}{% translate "Уборка завершена" %}
@@ -41,9 +49,9 @@
     </ul>
     {% if page.paginator.num_pages > 1 %}
       <nav class="page-nav" aria-label="{% translate "Страницы броней" %}">
-        {% if page.has_previous %}<a class="nav-link" href="?{% if pending_cleaning %}cleaning=pending&amp;{% endif %}page={{ page.previous_page_number }}">{% translate "Назад" %}</a>{% endif %}
+        {% if page.has_previous %}<a class="nav-link" href="{% querystring page=page.previous_page_number %}">{% translate "Назад" %}</a>{% endif %}
         <span>{% blocktranslate with number=page.number num_pages=page.paginator.num_pages %}{{ number }} из {{ num_pages }}{% endblocktranslate %}</span>
-        {% if page.has_next %}<a class="nav-link" href="?{% if pending_cleaning %}cleaning=pending&amp;{% endif %}page={{ page.next_page_number }}">{% translate "Дальше" %}</a>{% endif %}
+        {% if page.has_next %}<a class="nav-link" href="{% querystring page=page.next_page_number %}">{% translate "Дальше" %}</a>{% endif %}
       </nav>
     {% endif %}
   {% elif not has_cottages %}
@@ -52,6 +60,10 @@
     {% else %}
       <p class="owner-empty">{% translate "Попросите владельца добавить объект, чтобы вы могли внести бронь." %}</p>
     {% endif %}
+  {% elif query %}
+    <p class="owner-empty">{% blocktranslate %}По запросу «{{ query }}» ничего не нашлось. Проверьте написание или ищите по последним цифрам телефона.{% endblocktranslate %}</p>
+  {% elif upcoming %}
+    <p class="owner-empty">{% translate "Ближайших заездов нет. Подтверждённые брони и живые резервы появятся здесь." %}</p>
   {% elif pending_cleaning %}
     <p class="owner-empty">{% translate "Нет задач, ожидающих уборки." %}</p>
   {% else %}

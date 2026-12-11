@@ -13,6 +13,7 @@ urlpatterns = [
     path("", RedirectView.as_view(pattern_name="demo", permanent=False)),
     path("demo/", views.demo, name="demo"),
     path("healthz", views.health, name="health"),
+    path("manifest.webmanifest", views.app_manifest, name="app_manifest"),
     path("i18n/", include("django.conf.urls.i18n")),
     path("admin/", admin.site.urls),
     path("cottages/<slug:slug>/", views.storefront, name="storefront"),

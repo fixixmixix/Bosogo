@@ -1607,3 +1607,56 @@ class OwnerWorkflowTests(TestCase):
         self.assertIsNone(notice.sent_at)
         self.assertGreater(notice.next_attempt_at, timezone.now())
         self.assertIsNone(claim_notice())
+
+
+class OwnerConvenienceTests(TestCase):
+    def test_whatsapp_number_adds_the_kyrgyz_code_to_local_numbers(self):
+        from .templatetags.guest_text import whatsapp_number
+
+        self.assertEqual(whatsapp_number("0700 123 456"), "996700123456")
+        self.assertEqual(whatsapp_number("700-123-456"), "996700123456")
+        self.assertEqual(whatsapp_number("+996 555 12 34 56"), "996555123456")
+        self.assertEqual(whatsapp_number("+7 701 123 45 67"), "77011234567")
+        self.assertEqual(whatsapp_number("12345"), "")
+
+    def test_manifest_lets_the_cabinet_open_like_an_app(self):
+        response = self.client.get(reverse("app_manifest"))
+
+        self.assertEqual(response["Content-Type"], "application/manifest+json")
+        self.assertEqual(response.json()["start_url"], "/owner/")
+        self.assertEqual(response.json()["display"], "standalone")
+
+
+class OwnerBookingListTests(OwnerWorkflowTests.__base__):
+    setUpTestData = classmethod(OwnerWorkflowTests.setUpTestData.__func__)
+    booking = OwnerWorkflowTests.booking
+
+    def test_search_and_upcoming_filter(self):
+        today = timezone.localdate()
+        past = self.booking(status=Booking.Status.CONFIRMED, arrival=today - timedelta(days=5))
+        soon = self.booking(status=Booking.Status.CONFIRMED, arrival=today + timedelta(days=3))
+        tonight = self.booking(status=Booking.Status.CONFIRMED, arrival=today)
+        expired = self.booking(arrival=today + timedelta(days=1), expires=timezone.now() - timedelta(minutes=1))
+        Booking.objects.filter(pk=soon.pk).update(guest_name="Айгуль", guest_phone="0700 123 456")
+        self.client.force_login(self.owner)
+
+        upcoming = self.client.get(reverse("owner_home"), {"show": "upcoming"})
+        names = [booking.pk for booking in upcoming.context["page"]]
+        self.assertEqual(names, [tonight.pk, soon.pk])
+        self.assertNotIn(past.pk, names)
+        self.assertNotIn(expired.pk, names)
+        self.assertContains(upcoming, "Заезд сегодня")
+
+        by_name = self.client.get(reverse("owner_home"), {"q": "айгуль"})
+        self.assertEqual([booking.pk for booking in by_name.context["page"]], [soon.pk])
+        by_phone = self.client.get(reverse("owner_home"), {"q": "123 456"})
+        self.assertEqual([booking.pk for booking in by_phone.context["page"]], [soon.pk])
+        nothing = self.client.get(reverse("owner_home"), {"q": "Нурбек"})
+        self.assertContains(nothing, "ничего не нашлось")
+
+    def test_booking_page_offers_whatsapp(self):
+        booking = self.booking(status=Booking.Status.CONFIRMED)
+        Booking.objects.filter(pk=booking.pk).update(guest_phone="0555 12 34 56")
+        self.client.force_login(self.owner)
+
+        self.assertContains(self.client.get(reverse("owner_booking", args=[booking.reference])), "https://wa.me/996555123456")

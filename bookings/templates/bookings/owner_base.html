@@ -10,6 +10,7 @@
 {% block body_class %}owner-surface{% if request.user.is_authenticated %} owner-shell{% endif %}{% endblock %}
 {% block brand_url %}{% if request.user.is_authenticated %}{% url 'owner_home' %}{% else %}{% url 'demo' %}{% endif %}{% endblock %}
 {% block metadata %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block app_manifest %}<link rel="manifest" href="{% url 'app_manifest' %}"><meta name="apple-mobile-web-app-title" content="Bosogo">{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{% static 'bookings/owner.css' %}">{% endblock %}
 {% block language_switch %}{% include "bookings/language_switch.html" with languages=owner_languages %}{% endblock %}
 {% block header_detail %}

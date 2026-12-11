@@ -16,7 +16,7 @@
       <dl class="receipt-details">
         <div><dt>{% translate "Статус" %}</dt><dd><span class="booking-status" data-status="{% if booking.hold_expired %}expired{% else %}{{ booking.status }}{% endif %}">{% if booking.hold_expired %}{% translate "Резерв истёк" %}{% else %}{{ booking.get_status_display }}{% endif %}</span></dd></div>
         {% if booking.guest_phone %}
-          <div><dt>{% translate "Телефон" %}</dt><dd><a href="tel:{{ booking.guest_phone }}">{{ booking.guest_phone }}</a></dd></div>
+          <div><dt>{% translate "Телефон" %}</dt><dd class="contact-links"><a href="tel:{{ booking.guest_phone }}">{{ booking.guest_phone }}</a>{% with wa=booking.guest_phone|whatsapp_number %}{% if wa %}<a class="whatsapp-link" href="https://wa.me/{{ wa }}" target="_blank" rel="noopener noreferrer">WhatsApp</a>{% endif %}{% endwith %}</dd></div>
         {% elif booking.guest_anonymized_at %}
           <div><dt>{% translate "Контакты удалены" %}</dt><dd>{{ booking.guest_anonymized_at|date:_("j E Y, H:i") }}</dd></div>
         {% endif %}

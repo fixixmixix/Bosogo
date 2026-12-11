@@ -43,3 +43,17 @@ def money(value):
     except (TypeError, ValueError):
         return value
     return grouped if (get_language() or "").startswith("en") else grouped.replace(",", "\xa0")
+
+
+@register.filter
+def whatsapp_number(phone):
+    """Digits for a wa.me link; a local Kyrgyz number (0700 123 456 or 700 123 456) gets the 996 code."""
+    text = str(phone or "").strip()
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if text.startswith("+"):
+        return digits if len(digits) >= 10 else ""
+    if len(digits) == 10 and digits.startswith("0"):
+        return "996" + digits[1:]
+    if len(digits) == 9:
+        return "996" + digits
+    return digits if len(digits) >= 10 else ""

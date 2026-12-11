@@ -6,6 +6,7 @@ from django.conf import settings
 from django.db import OperationalError, connection
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.templatetags.static import static
 from django.utils import timezone
 from django.utils.translation import get_language, gettext
 from django.views.decorators.cache import never_cache
@@ -27,6 +28,30 @@ def health(request):
     except OperationalError:
         return JsonResponse({"status": "database_unavailable"}, status=503)
     return JsonResponse({"status": "ok"})
+
+
+@require_safe
+def app_manifest(request):
+    """Lets an owner add the cabinet to the phone's home screen; it then opens full screen."""
+    icons = [
+        {"src": static(f"bookings/icon-{size}.png"), "sizes": f"{size}x{size}", "type": "image/png"}
+        for size in (192, 512)
+    ]
+    icons.append({"src": static("bookings/icon.svg"), "sizes": "any", "type": "image/svg+xml"})
+    response = JsonResponse({
+        "name": gettext("Bosogo — кабинет владельца"),
+        "short_name": "Bosogo",
+        "lang": get_language(),
+        "start_url": "/owner/",
+        "scope": "/owner/",
+        "display": "standalone",
+        "background_color": "#f3f2ed",
+        "theme_color": "#14291f",
+        "icons": icons,
+    }, json_dumps_params={"ensure_ascii": False})
+    response["Content-Type"] = "application/manifest+json"
+    response["Cache-Control"] = "public, max-age=86400"
+    return response
 
 
 @require_GET
