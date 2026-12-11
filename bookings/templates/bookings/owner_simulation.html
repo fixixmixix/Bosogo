@@ -22,7 +22,7 @@
           <article class="owner-form">
             <h3><a href="{% url 'owner_booking_promises' booking.reference %}">{{ booking.cottage.name }}</a></h3>
             <p>{% for promise in promises %}{% translate promise.title %}{% if not forloop.last %}, {% endif %}{% empty %}{{ slot.resource.name }}{% endfor %}
-              · {{ slot.start_at|date:_("j E H:i") }}–{{ slot.end_at|date:"H:i" }} · RESOURCE_UNAVAILABLE</p>
+              · {{ slot.start_at|date:_("j E H:i") }}–{{ slot.end_at|date:"H:i" }} · <span class="feasibility" data-status="RESOURCE_UNAVAILABLE">{% translate "станет недоступно" %}</span></p>
             {% if options %}
               <p>{% translate "Свободные варианты для согласования" %}</p>
               <ul>{% for option in options %}<li>{{ option.resource.name }} · {{ option.start_at|date:_("j E H:i") }}–{{ option.end_at|date:"H:i" }}</li>{% endfor %}</ul>

@@ -869,3 +869,8 @@
 .timeline-item[data-kind="confirmed"]::before, .timeline-item[data-kind="supplement"]::before, .timeline-item[data-kind="cleaning_done"]::before { background: var(--green); }
 .timeline-item[data-kind="expired"]::before, .timeline-item[data-kind="cancelled"]::before, .timeline-item[data-kind="refund"]::before { background: #b5533c; }
 .timeline-item time { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
+
+/* Feasibility verdicts in plain words, colored by outcome. */
+.feasibility { display: inline-block; padding: .1rem .55rem; border-radius: 999px; font-weight: 650; background: var(--green-soft); color: var(--green); }
+.feasibility[data-status="AT_RISK"] { background: #fbf0dc; color: #7a5410; }
+.feasibility[data-status="INFEASIBLE"], .feasibility[data-status="RESOURCE_UNAVAILABLE"] { background: #f8e3dd; color: #8f3a26; }
