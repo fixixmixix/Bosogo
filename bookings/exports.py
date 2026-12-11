@@ -3,21 +3,21 @@ from heapq import merge
 
 from django.db.models import Sum
 from django.http import StreamingHttpResponse
+from django.utils.translation import gettext_lazy as _
 
 from .models import BookingDepositMovement, BookingPayment, LateTransfer
 
 
 BOOKING_COLUMNS = (
-    "Бронь", "Объект", "Статус", "Источник", "Дата создания UTC", "Заезд", "Выезд",
-    "Гость", "Телефон", "Стоимость, сом", "Получено, сом", "Остаток, сом",
+    _("Бронь"), _("Объект"), _("Статус"), _("Источник"), _("Дата создания UTC"), _("Заезд"), _("Выезд"),
+    _("Гость"), _("Телефон"), _("Стоимость, сом"), _("Получено, сом"), _("Остаток, сом"),
 )
 PAYMENT_COLUMNS = (
-    "Дата UTC", "Бронь", "Зачтено в бронь", "Объект", "Операция", "Способ", "Сумма, сом",
+    _("Дата UTC"), _("Бронь"), _("Зачтено в бронь"), _("Объект"), _("Операция"), _("Способ"), _("Сумма, сом"),
 )
 
-
 DEPOSIT_COLUMNS = (
-    "Дата UTC", "Бронь", "Объект", "Операция", "Сумма, сом", "Комментарий", "Записал",
+    _("Дата UTC"), _("Бронь"), _("Объект"), _("Операция"), _("Сумма, сом"), _("Комментарий"), _("Записал"),
 )
 
 
@@ -34,10 +34,12 @@ def spreadsheet_cell(value):
 
 def csv_response(filename, columns, rows):
     writer = csv.writer(CsvBuffer())
+    # Resolve lazy translations while the request's language is active.
+    header = writer.writerow(columns)
 
     def content():
         yield "\ufeff"
-        yield writer.writerow(columns)
+        yield header
         for row in rows:
             yield writer.writerow(spreadsheet_cell(value) for value in row)
 
