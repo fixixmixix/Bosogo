@@ -1,5 +1,7 @@
+import csv
 import gettext
 from datetime import timedelta
+from io import StringIO
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -275,6 +277,29 @@ class KyrgyzCabinetTests(TransactionTestCase):
         for name in ("owner_cottage_settings", "owner_cottage_calendar_feed", "owner_cottage_rate_history", "owner_cottage_weather"):
             with self.subTest(name):
                 self.assertContains(self.client.get(reverse(name, args=[self.cottage.pk])), '<html lang="ky"')
+
+    def test_csv_headers_keep_the_cabinet_language_and_utf8_bom(self):
+        reports = {
+            "bookings": ("Дата создания UTC", "Түзүлгөн күнү (UTC)"),
+            "payments": ("Зачтено в бронь", "Бронго эсептелди"),
+            "deposits": ("Записал", "Жазган"),
+        }
+        for language, label_index in (("ru", 0), ("ky", 1)):
+            self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+            for report, labels in reports.items():
+                with self.subTest(language=language, report=report):
+                    response = self.client.get(reverse("owner_download_export", args=[self.org.pk, report]))
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(
+                        response["Content-Disposition"],
+                        f'attachment; filename="bosogo-{self.org.pk}-{report}.csv"',
+                    )
+                    with translation.override("ru"):
+                        payload = b"".join(response.streaming_content)
+                    self.assertTrue(payload.startswith(b"\xef\xbb\xbf"))
+                    header = next(csv.reader(StringIO(payload.decode("utf-8-sig"))))
+                    self.assertIn(labels[label_index], header)
+                    self.assertNotIn(labels[1 - label_index], header)
 
     def test_phone_menu_has_four_tabs_and_a_more_sheet(self):
         response = self.client.get(reverse("owner_home"))
