@@ -187,18 +187,26 @@ class CottageSettingsForm(forms.ModelForm):
         model = Cottage
         fields = [
             "weekday_price", "weekend_price", "is_published", "requested_prepayment_amount", "prepayment_instructions",
+            "contact_phone",
         ]
         labels = {
             "weekday_price": _("Воскресенье–четверг, сом за ночь"),
             "weekend_price": _("Пятница и суббота, сом за ночь"),
             "is_published": _("Открыть витрину для новых заявок"),
             "prepayment_instructions": _("Инструкция по предоплате для гостя"),
+            "contact_phone": _("Телефон для гостей"),
         }
-        widgets = {"prepayment_instructions": forms.Textarea(attrs={"rows": 4})}
+        widgets = {
+            "prepayment_instructions": forms.Textarea(attrs={"rows": 4}),
+            "contact_phone": forms.TextInput(attrs={"type": "tel", "autocomplete": "tel", "inputmode": "tel", "placeholder": "+996 555 123 456"}),
+        }
         help_texts = {
             "prepayment_instructions": _(
                 "Укажите способ перевода или контакты для связи. "
                 "Текст показывается гостю по ссылке активного резерва. Изменения действуют на новые заявки."
+            ),
+            "contact_phone": _(
+                "Гость увидит кнопки «Позвонить» и «WhatsApp» на странице своей заявки, пока резерв действует или бронь подтверждена."
             ),
         }
 
@@ -206,6 +214,15 @@ class CottageSettingsForm(forms.ModelForm):
         if self.add_prefix("requested_prepayment_amount") not in self.data:
             return self.instance.requested_prepayment_amount
         return self.cleaned_data["requested_prepayment_amount"]
+
+    def clean_contact_phone(self):
+        if self.add_prefix("contact_phone") not in self.data:
+            return self.instance.contact_phone
+        phone = " ".join(self.cleaned_data["contact_phone"].split())
+        digits = "".join(ch for ch in phone if ch.isdigit())
+        if phone and (not 9 <= len(digits) <= 15 or any(ch not in "+0123456789 ()-" for ch in phone)):
+            raise forms.ValidationError(_("Укажите номер телефона, например +996 555 123 456."))
+        return phone
 
     def clean_prepayment_instructions(self):
         if self.add_prefix("prepayment_instructions") not in self.data:

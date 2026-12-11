@@ -5,12 +5,25 @@
 {% block body_class %}cottage-storefront{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{% static 'bookings/storefront.css' %}">{% endblock %}
 {% block metadata %}
-  <meta name="description" content="{% translate "Тарифы и заявка на бронирование." %} {{ cottage.location|demo_text }}.">
-  <meta property="og:title" content="{{ cottage.name|demo_text }}">
-  <meta property="og:description" content="{% translate "Выберите даты и отправьте заявку на бронирование." %}">
+  {% with origin=request.scheme|add:"://"|add:request.get_host %}
+  {% blocktranslate asvar share_text with location=cottage.location|demo_text price=cottage.weekday_price|money %}{{ location }} · от {{ price }} сом за ночь. Выберите даты и отправьте заявку на бронирование.{% endblocktranslate %}
+  <meta name="description" content="{{ share_text }}">
+  <link rel="canonical" href="{{ origin }}{{ request.path }}">
+  <meta property="og:site_name" content="Bosogo">
   <meta property="og:type" content="website">
-  {% if cottage.is_demo %}<meta property="og:image" content="{% static 'bookings/cabin/exterior-1600.jpg' %}">{% endif %}
-  <meta name="twitter:card" content="summary_large_image">
+  <meta property="og:url" content="{{ origin }}{{ request.path }}">
+  <meta property="og:title" content="{{ cottage.name|demo_text }}">
+  <meta property="og:description" content="{{ share_text }}">
+  <meta property="og:locale" content="{% if LANGUAGE_CODE == "ky" %}ky_KG{% elif LANGUAGE_CODE == "en" %}en_US{% else %}ru_RU{% endif %}">
+  {% if cottage.is_demo %}
+    <meta property="og:image" content="{{ origin }}{% static 'bookings/cabin/exterior-1600.jpg' %}">
+    <meta property="og:image:alt" content="{{ cottage.name|demo_text }}">
+    <meta name="twitter:card" content="summary_large_image">
+  {% else %}
+    <meta property="og:image" content="{{ origin }}{% static 'bookings/icon-512.png' %}">
+    <meta name="twitter:card" content="summary">
+  {% endif %}
+  {% endwith %}
 {% endblock %}
 {% block header_detail %}
   {% if cottage.is_demo %}

@@ -1707,3 +1707,39 @@ class OwnerBookingListTests(OwnerWorkflowTests.__base__):
         self.assertTrue(href.startswith("https://wa.me/996555123456?text="))
         self.assertIn("Здравствуйте, Айгуль!", text)
         self.assertIn(f"/reservation/{booking.reference}/", text)
+
+    def test_guest_sees_the_owner_contact_only_on_a_live_booking(self):
+        Cottage.objects.filter(pk=self.cottage.pk).update(contact_phone="0555 12 34 56")
+        booking = self.booking(status=Booking.Status.CONFIRMED)
+        page = self.client.get(reverse("reservation", args=[booking.reference]))
+        self.assertContains(page, 'href="tel:+996555123456"')
+        self.assertContains(page, "https://wa.me/996555123456?text=")
+        self.assertContains(page, "Связаться с владельцем")
+
+        Booking.objects.filter(pk=booking.pk).update(status=Booking.Status.CANCELLED)
+        page = self.client.get(reverse("reservation", args=[booking.reference]))
+        self.assertNotContains(page, "Связаться с владельцем")
+
+    def test_owner_sets_a_guest_phone_and_bad_numbers_are_refused(self):
+        from .forms import CottageSettingsForm
+
+        base = {
+            "weekday_price": 5000, "weekend_price": 6000, "is_published": "on",
+            "requested_prepayment_amount": "", "prepayment_instructions": "",
+        }
+        good = CottageSettingsForm({**base, "contact_phone": " +996  555 123 456 "}, instance=self.cottage)
+        self.assertTrue(good.is_valid(), good.errors)
+        self.assertEqual(good.cleaned_data["contact_phone"], "+996 555 123 456")
+        for bad in ("12345", "звоните мне", "+996 555 123 456 789 000"):
+            self.assertFalse(CottageSettingsForm({**base, "contact_phone": bad}, instance=self.cottage).is_valid(), bad)
+        self.assertTrue(CottageSettingsForm({**base, "contact_phone": ""}, instance=self.cottage).is_valid())
+
+    def test_storefront_link_preview_names_the_place_and_price(self):
+        Cottage.objects.filter(pk=self.cottage.pk).update(is_published=True)
+        self.cottage.refresh_from_db()
+        page = self.client.get(reverse("storefront", args=[self.cottage.slug]), HTTP_HOST="localhost")
+        url = f"http://localhost{reverse('storefront', args=[self.cottage.slug])}"
+        self.assertContains(page, f'<meta property="og:url" content="{url}">', html=False)
+        self.assertContains(page, f'<link rel="canonical" href="{url}">', html=False)
+        self.assertContains(page, 'content="http://localhost/static/', html=False)
+        self.assertContains(page, "сом за ночь")
