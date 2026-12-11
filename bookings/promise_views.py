@@ -337,6 +337,7 @@ def simulate(request):
     form = SaunaFailureForm(request.POST if request.method == "POST" else None, label_suffix="")
     form.fields["sauna"].queryset = scope.filter(kind=Resource.Kind.SAUNA).order_by("name", "pk")
     hits = None
+    sauna = None
     if request.method == "POST" and form.is_valid():
         sauna = form.cleaned_data["sauna"]
         now = timezone.now()
@@ -358,6 +359,10 @@ def simulate(request):
                 booking.guest_count, now, booking.pk, sauna.pk,
             )
             hits.append((booking, row, promises.get(booking.pk, ()), options))
+    summary = None
+    if hits is not None:
+        covered = sum(1 for hit in hits if hit[3])
+        summary = {"affected": len(hits), "covered": covered, "uncovered": len(hits) - covered}
     return render(request, "bookings/owner_simulation.html", {
-        "form": form, "hits": hits,
+        "form": form, "hits": hits, "sauna": sauna, "summary": summary,
     }, status=400 if request.method == "POST" and form.errors else 200)

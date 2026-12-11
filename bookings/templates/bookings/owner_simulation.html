@@ -5,34 +5,54 @@
 <main id="main" class="wrap owner-main">
   <a class="nav-link" href="{% url 'owner_resources' %}">{% translate "← Ресурсы" %}</a>
   <h1>{% translate "Симулятор поломки бани" %}</h1>
-  <p class="intro">{% translate "Просмотр последствий для ближайших 50 броней в течение семи дней. Изменения в брони не применяются." %}</p>
-  <div class="booking-summary">
-    <section class="booking-panel">
-      <form class="manual-form" method="post">
+  <p class="intro">{% translate "Что будет, если баня сломается? Выберите баню — Bosogo покажет брони на ближайшие семь дней, которых это коснётся, и свободное время для замены. Это только проверка: брони не меняются, гостям ничего не отправляется." %}</p>
+  <div class="sim-layout">
+    <section class="booking-panel sim-controls" aria-labelledby="sim-pick">
+      <h2 id="sim-pick">{% translate "Какая баня сломалась?" %}</h2>
+      <form class="manual-form" method="post" action="{% url 'owner_simulation' %}#sim-result">
         {% csrf_token %}
         <div class="field">{{ form.sauna.label_tag }}{{ form.sauna }}{{ form.sauna.errors }}</div>
         <button class="button" type="submit">{% translate "Смоделировать" %}</button>
       </form>
       {% if hits is not None %}<a class="nav-link" href="{% url 'owner_simulation' %}">{% translate "Сбросить" %}</a>{% endif %}
+      <p class="sim-note">{% translate "Учитываются ближайшие 50 броней в течение семи дней." %}</p>
     </section>
     {% if hits is not None %}
-      <section class="booking-panel">
-        <h2>{% translate "Затронутые брони" %}</h2>
-        {% for booking, slot, promises, options in hits %}
-          <article class="owner-form">
-            <h3><a href="{% url 'owner_booking_promises' booking.reference %}">{{ booking.cottage.name }}</a></h3>
-            <p>{% for promise in promises %}{% translate promise.title %}{% if not forloop.last %}, {% endif %}{% empty %}{{ slot.resource.name }}{% endfor %}
-              · {{ slot.start_at|date:_("j E H:i") }}–{{ slot.end_at|date:"H:i" }} · <span class="feasibility" data-status="RESOURCE_UNAVAILABLE">{% translate "станет недоступно" %}</span></p>
-            {% if options %}
-              <p>{% translate "Свободные варианты для согласования" %}</p>
-              <ul>{% for option in options %}<li>{{ option.resource.name }} · {{ option.start_at|date:_("j E H:i") }}–{{ option.end_at|date:"H:i" }}</li>{% endfor %}</ul>
-            {% else %}
-              <p>{% translate "Свободной замены не найдено. Свяжитесь с гостем." %}</p>
-            {% endif %}
-          </article>
-        {% empty %}
-          <p class="intro">{% translate "В ближайшие семь дней активных броней на эту баню нет." %}</p>
-        {% endfor %}
+      <section class="booking-panel sim-result" id="sim-result" aria-labelledby="sim-result-title">
+        <h2 id="sim-result-title">{% blocktranslate with name=sauna.name %}Если сломается «{{ name }}»{% endblocktranslate %}</h2>
+        <div class="sim-summary">
+          <div class="sim-stat{% if summary.affected %} is-hit{% endif %}"><span class="sim-count">{{ summary.affected }}</span>{% translate "затронуто броней" %}</div>
+          <div class="sim-stat is-ok"><span class="sim-count">{{ summary.covered }}</span>{% translate "есть замена" %}</div>
+          <div class="sim-stat{% if summary.uncovered %} is-hit{% endif %}"><span class="sim-count">{{ summary.uncovered }}</span>{% translate "без замены" %}</div>
+        </div>
+        {% if hits %}
+          <h3 class="sim-subtitle">{% translate "Затронутые брони" %}</h3>
+          <ol class="sim-hits">
+            {% for booking, slot, promises, options in hits %}
+              <li class="sim-hit">
+                <div class="sim-hit-head">
+                  <a class="sim-hit-name" href="{% url 'owner_booking_promises' booking.reference %}">{{ booking.cottage.name }}</a>
+                  <span class="feasibility" data-status="RESOURCE_UNAVAILABLE">{% translate "станет недоступно" %}</span>
+                </div>
+                <p class="sim-hit-meta">{% if booking.guest_name %}{{ booking.guest_name }} · {% endif %}{% blocktranslate with day=booking.check_in|date:_("j E") %}заезд {{ day }}{% endblocktranslate %}</p>
+                <p class="sim-hit-slot"><span class="sim-label">{% for promise in promises %}{% translate promise.title %}{% if not forloop.last %}, {% endif %}{% empty %}{{ slot.resource.name }}{% endfor %}</span>
+                  <time datetime="{{ slot.start_at|date:'c' }}">{{ slot.start_at|date:_("j E H:i") }}–{{ slot.end_at|date:"H:i" }}</time></p>
+                {% if options %}
+                  <p class="sim-label">{% translate "Свободные варианты для согласования" %}</p>
+                  <ul class="sim-options">{% for option in options %}<li class="sim-option{% if forloop.first %} is-best{% endif %}">{{ option.resource.name }} · {{ option.start_at|date:_("j E H:i") }}–{{ option.end_at|date:"H:i" }}{% if forloop.first %} <span class="sim-best">{% translate "ближе всего" %}</span>{% endif %}</li>{% endfor %}</ul>
+                {% else %}
+                  <p class="sim-warning">{% translate "Свободной замены не найдено. Свяжитесь с гостем." %}</p>
+                {% endif %}
+              </li>
+            {% endfor %}
+          </ol>
+          <div class="sim-next">
+            <p>{% translate "Баня действительно сломалась? Зарегистрируйте сбой — затем выберите замену для каждой брони и отправьте её гостю на согласие." %}</p>
+            <a class="button" href="{% url 'owner_incidents' %}?resource={{ sauna.pk }}">{% translate "Зарегистрировать сбой" %}</a>
+          </div>
+        {% else %}
+          <p class="sim-clear">{% translate "В ближайшие семь дней активных броней на эту баню нет. Её можно спокойно чинить." %}</p>
+        {% endif %}
       </section>
     {% endif %}
   </div>

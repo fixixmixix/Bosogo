@@ -878,6 +878,8 @@ class PromiseEngineTests(TransactionTestCase):
         response = self.client.post(reverse("owner_simulation"), {"sauna": self.sauna.pk})
         self.assertContains(response, "RESOURCE_UNAVAILABLE")
         self.assertContains(response, self.backup.name)
+        self.assertEqual(response.context["summary"], {"affected": 1, "covered": 1, "uncovered": 0})
+        self.assertContains(response, f'{reverse("owner_incidents")}?resource={self.sauna.pk}')
         self.sauna.refresh_from_db()
         booking.refresh_from_db()
         self.assertTrue(self.sauna.is_active)
