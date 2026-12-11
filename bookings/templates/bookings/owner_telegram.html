@@ -9,6 +9,7 @@
   {% if bot_ready %}
     <p class="intro">{% translate "Выдайте одноразовую ссылку владельцу или смотрителю. Ссылка действует 20 минут." %}
       {% blocktranslate with bot=bot_username %}Бот: <a href="https://t.me/{{ bot }}" rel="noreferrer">@{{ bot }}</a>. Он будет писать на языке кабинета, в котором создана ссылка; сменить язык можно командой /language.{% endblocktranslate %}</p>
+    <p class="hint">{% translate "Владельцу и менеджеру бот каждое утро в 8:00 присылает сводку дня, если есть заезды, выезды или резервы. Её можно выключить у каждого участника ниже." %}</p>
   {% else %}
     <p class="intro">{% translate "Добавьте имя бота в настройку" %} <code>TELEGRAM_BOT_USERNAME</code>{% translate ", чтобы выдавать ссылки." %}</p>
   {% endif %}
@@ -44,6 +45,13 @@
             {% endif %}
             {% if member.has_pending_invite %}
               <button class="nav-link owner-logout" type="submit" name="action" value="revoke">{% translate "Отозвать ссылку" %}</button>
+            {% endif %}
+            {% if member.telegram_chat_id and member.role != "cleaner" %}
+              {% if member.telegram_digest %}
+                <button class="nav-link owner-logout" type="submit" name="action" value="digest-off" title="{% translate "Каждое утро в 8:00 бот присылает заезды, выезды и резервы на день." %}">{% translate "Выключить сводку в 8:00" %}</button>
+              {% else %}
+                <button class="nav-link owner-logout" type="submit" name="action" value="digest-on" title="{% translate "Каждое утро в 8:00 бот присылает заезды, выезды и резервы на день." %}">{% translate "Включить сводку в 8:00" %}</button>
+              {% endif %}
             {% endif %}
             {% if member.telegram_chat_id %}
               <button class="nav-link owner-logout" type="submit" name="action" value="disconnect">{% translate "Отключить Telegram" %}</button>

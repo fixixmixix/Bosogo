@@ -1694,3 +1694,16 @@ class OwnerBookingListTests(OwnerWorkflowTests.__base__):
 
         Booking.objects.filter(pk=booking.pk).update(status=Booking.Status.CANCELLED)
         self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_whatsapp_button_carries_a_ready_message(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        booking = self.booking(status=Booking.Status.CONFIRMED)
+        Booking.objects.filter(pk=booking.pk).update(guest_phone="0555 12 34 56", guest_name="Айгуль")
+        self.client.force_login(self.owner)
+        page = self.client.get(reverse("owner_booking", args=[booking.reference])).content.decode()
+        href = page.split('class="whatsapp-link" href="', 1)[1].split('"', 1)[0].replace("&amp;", "&")
+        text = parse_qs(urlsplit(href).query)["text"][0]
+        self.assertTrue(href.startswith("https://wa.me/996555123456?text="))
+        self.assertIn("Здравствуйте, Айгуль!", text)
+        self.assertIn(f"/reservation/{booking.reference}/", text)

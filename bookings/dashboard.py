@@ -1055,6 +1055,11 @@ def telegram_settings(request):
                 else:
                     messages.success(request, _("Ссылка отозвана."))
                 return redirect("owner_telegram")
+            if action in ("digest-on", "digest-off") and member.role != Membership.Role.CLEANER:
+                member.telegram_digest = action == "digest-on"
+                member.save(update_fields=["telegram_digest"])
+                messages.success(request, _("Утренняя сводка включена.") if member.telegram_digest else _("Утренняя сводка выключена."))
+                return redirect("owner_telegram")
             if action != "issue":
                 raise Http404
             if settings.TELEGRAM_BOT_USERNAME:

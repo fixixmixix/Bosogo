@@ -446,11 +446,14 @@ def chat_bookings(chat_id):
     )
 
 
-def today_text(chat_id):
+def today_text(chat_id, *, morning=False):
     if not Membership.objects.filter(telegram_chat_id=chat_id, user__is_active=True).exists():
         return None
     summary = today_summary(chat_bookings(chat_id))
-    lines = ["📅 <b>" + _("Сегодня, {day}").format(day=date_format(summary.day, _("j E"))) + "</b>"]
+    if morning and summary.empty:
+        return None
+    heading = _("Доброе утро! Сегодня {day}") if morning else _("Сегодня, {day}")
+    lines = [("☀️ " if morning else "📅 ") + "<b>" + heading.format(day=date_format(summary.day, _("j E"))) + "</b>"]
     if summary.empty:
         lines.append(_("Заездов, выездов и открытых резервов нет."))
         return "\n".join(lines)
@@ -482,6 +485,45 @@ async def show_today(message: Message):
         return
     rows = link_row(_("Открыть брони"), "/owner/")
     await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None, **HTML)
+
+
+DIGEST_HOUR = 8
+
+
+def claim_digests(now=None):
+    """Chats whose morning summary is due; each membership is claimed for today exactly once."""
+    now = now or timezone.now()
+    local = timezone.localtime(now)
+    if local.hour < DIGEST_HOUR:
+        return []
+    today = local.date()
+    due = Membership.objects.filter(
+        telegram_chat_id__isnull=False, telegram_digest=True, user__is_active=True,
+        role__in=(Membership.Role.OWNER, Membership.Role.MANAGER),
+    ).filter(Q(telegram_digest_sent_on__isnull=True) | Q(telegram_digest_sent_on__lt=today))
+    chats = []
+    for member_id, chat_id, language in due.values_list("pk", "telegram_chat_id", "telegram_language"):
+        claimed = Membership.objects.filter(pk=member_id).filter(
+            Q(telegram_digest_sent_on__isnull=True) | Q(telegram_digest_sent_on__lt=today),
+        ).update(telegram_digest_sent_on=today)
+        if claimed and all(chat_id != chat for chat, _language in chats):
+            chats.append((chat_id, language))
+    return chats
+
+
+async def send_digests(bot):
+    for chat_id, language in await sync_to_async(claim_digests)():
+        with translation.override(language if language in OWNER_LANGUAGE_CODES else settings.LANGUAGE_CODE):
+            text = await sync_to_async(today_text)(chat_id, morning=True)
+            if text is None:
+                continue
+            rows = link_row(_("Открыть брони"), "/owner/")
+            try:
+                await bot.send_message(
+                    chat_id, text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None, **HTML,
+                )
+            except TelegramAPIError as error:
+                logger.warning("Morning summary failed for a chat (%s)", type(error).__name__)
 
 
 def link_row(text, path):
@@ -549,6 +591,7 @@ async def deliver_notices(bot):
         if loop.time() >= next_heartbeat:
             await sync_to_async(record_delivery_heartbeat)()
             next_heartbeat = loop.time() + 30
+            await send_digests(bot)
         if not notice:
             await asyncio.sleep(2)
             continue

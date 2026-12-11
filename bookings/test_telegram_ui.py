@@ -153,3 +153,51 @@ class TelegramLanguageAndLookTests(TestCase):
         stranger = Mock(chat=Mock(id=999), answer=AsyncMock())
         async_to_sync(show_today)(stranger)
         self.assertIn("Сначала подключите", stranger.answer.await_args.args[0])
+
+    def test_morning_summary_is_sent_once_after_eight(self):
+        from datetime import datetime
+        from unittest.mock import patch
+
+        from .promises import LOCAL
+        from .telegram import claim_digests, send_digests
+
+        self.link("ky")
+        self.hold_notice()
+        today = timezone.localdate()
+        early = datetime.combine(today, datetime.min.time().replace(hour=7, minute=59), tzinfo=LOCAL)
+        late = early.replace(hour=8, minute=1)
+        self.assertEqual(claim_digests(early), [])
+
+        bot = Mock(send_message=AsyncMock())
+        with patch("bookings.telegram.claim_digests", side_effect=lambda: claim_digests(late)):
+            async_to_sync(send_digests)(bot)
+            async_to_sync(send_digests)(bot)
+        self.assertEqual(bot.send_message.await_count, 1)
+        args, kwargs = bot.send_message.await_args
+        self.assertEqual(args[0], 500)
+        self.assertIn("Кутман таң", args[1])
+        self.assertIn("Алдын ала төлөм күтүүдө", args[1])
+
+    def test_morning_summary_skips_quiet_days_cleaners_and_opt_outs(self):
+        from datetime import datetime
+
+        from .promises import LOCAL
+        from .telegram import claim_digests, today_text
+
+        self.link("ru")
+        late = datetime.combine(timezone.localdate(), datetime.min.time().replace(hour=9), tzinfo=LOCAL)
+        self.assertIsNone(today_text(500, morning=True))
+        Membership.objects.filter(pk=self.member.pk).update(telegram_digest=False)
+        self.assertEqual(claim_digests(late), [])
+        Membership.objects.filter(pk=self.member.pk).update(telegram_digest=True, role=Membership.Role.CLEANER)
+        self.assertEqual(claim_digests(late), [])
+
+    def test_owner_can_switch_the_morning_summary_off(self):
+        self.link("ru")
+        self.client.force_login(self.owner)
+        page = self.client.get(reverse("owner_telegram"))
+        self.assertContains(page, "Выключить сводку в 8:00")
+        self.client.post(reverse("owner_telegram"), {"membership": self.member.pk, "action": "digest-off"})
+        self.member.refresh_from_db()
+        self.assertFalse(self.member.telegram_digest)
+        self.assertContains(self.client.get(reverse("owner_telegram")), "Включить сводку в 8:00")
