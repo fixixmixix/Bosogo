@@ -3856,3 +3856,9 @@ msgstr "«%(name)s» бузулса"
 #, python-format
 msgid "заезд %(day)s"
 msgstr "келүү %(day)s"
+
+msgid "Скрыть меню"
+msgstr "Менюну жашыруу"
+
+msgid "Показать меню"
+msgstr "Менюну көрсөтүү"

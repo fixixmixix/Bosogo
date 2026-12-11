@@ -65,6 +65,15 @@ class OwnerWorkflowTests(TestCase):
     def action(self, booking, name):
         return reverse("owner_booking_action", args=[booking.reference, name])
 
+    def test_menu_button_toggles_sidebar_only_for_signed_in_owner(self):
+        self.client.force_login(self.owner)
+        page = self.client.get(reverse("owner_home"))
+        self.assertContains(page, 'aria-controls="site-header" aria-expanded="true"')
+        self.assertContains(page, 'data-label-show="Показать меню"')
+        self.assertContains(page, '<header class="site-header nav" id="site-header">', html=False)
+        self.client.logout()
+        self.assertNotContains(self.client.get(reverse("owner_login")), "data-nav-toggle")
+
     @override_settings(BOSOGO_WEATHER_CONTACT_EMAIL="support@example.org")
     def test_cottage_weather_caches_provider_data_without_changing_booking(self):
         booking = self.booking(status=Booking.Status.CONFIRMED)
