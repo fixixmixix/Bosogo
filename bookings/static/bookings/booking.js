@@ -336,7 +336,8 @@ const todayColumn = document.querySelector(".calendar-scroll .calendar-head[aria
 if (todayColumn) {
   const box = todayColumn.closest(".calendar-scroll");
   const name = box.querySelector(".calendar-corner");
-  box.scrollLeft = Math.max(0, todayColumn.offsetLeft - (name?.offsetWidth || 0) - 8);
+  // The column to the left of today stays visible, so a stay that started yesterday reads correctly.
+  box.scrollLeft = Math.max(0, todayColumn.offsetLeft - (name?.offsetWidth || 0) - todayColumn.offsetWidth);
 }
 
 // Year calendar: keep the chosen object visible in its list (a sideways row on a phone, a column on a computer).

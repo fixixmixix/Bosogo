@@ -500,6 +500,9 @@
   box-shadow: var(--ring);
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
+  /* Days snap to the edge of the sticky name column, not under it. */
+  --calendar-name-width: 10.5rem;
+  scroll-padding-inline-start: var(--calendar-name-width);
 }
 .calendar-scroll:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .calendar-table {
@@ -511,7 +514,7 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.calendar-col-name { width: 10.5rem; }
+.calendar-col-name { width: var(--calendar-name-width, 10.5rem); }
 .calendar-col.is-weekend { background: #f6f5f0; }
 .calendar-col.is-today { background: color-mix(in srgb, var(--green-soft) 70%, transparent); }
 .calendar-table th, .calendar-table td { padding: 0; border-top: 1px solid var(--line); }
@@ -747,7 +750,7 @@
   .owner-booking-list .booking-row { grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .55rem; }
   .owner-booking-list .booking-dates { grid-column: 1 / -1; grid-row: 2; }
   .owner-booking-list .booking-status { grid-column: 2; grid-row: 1; }
-  .calendar-col-name { width: 7.5rem; }
+  .calendar-scroll { --calendar-name-width: 7.5rem; }
   .calendar-table { min-width: 44rem; }
   .calendar-table th:first-child { padding-inline: .6rem; font-size: .84rem; }
   .calendar-range { flex-basis: 100%; margin: .25rem 0 0; }
