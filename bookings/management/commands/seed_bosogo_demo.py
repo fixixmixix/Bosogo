@@ -31,9 +31,11 @@ class Command(BaseCommand):
             cottage, created = Cottage.objects.get_or_create(
                 slug=f"bosogo-40-{name.lower()}",
                 defaults={"organization": org, "name": f"Коттедж «{title}»", "location": "Чолпон-Ата, Ысык-Көл",
-                          "weekday_price": 6500, "weekend_price": 8500, "is_demo": True},
+                          "weekday_price": 6500, "weekend_price": 8500},
             )
-            if cottage.organization_id != org.pk or not cottage.is_demo:
+            # The scenario cottages look like ordinary ones (they count in statistics, no demo hints);
+            # what keeps the command off real data is that the slug must belong to the demo organization.
+            if cottage.organization_id != org.pk:
                 raise CommandError("A demo cottage slug is already used outside the demo.")
             room = cottage_resource(cottage)
             if created:

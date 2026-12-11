@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.db import IntegrityError, connection, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, TestCase, TransactionTestCase, override_settings
@@ -914,6 +914,15 @@ class PromiseEngineTests(TransactionTestCase):
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
 class DemoJourneyTests(TestCase):
+    def test_reseed_refuses_a_scenario_slug_taken_outside_the_demo(self):
+        with patch.dict(environ, {"BOSOGO_DEMO_OWNER_PASSWORD": "test-fixture-owner-2026"}):
+            call_command("seed_demo", stdout=StringIO())
+        other = Organization.objects.create(name="Чужая", slug="someone-else")
+        Cottage.objects.create(organization=other, name="Чужой", slug="bosogo-40-b", weekday_price=1, weekend_price=1)
+        with self.assertRaisesMessage(CommandError, "outside the demo"):
+            call_command("seed_bosogo_demo", stdout=StringIO())
+        self.assertFalse(Booking.objects.filter(guest_name__in=DEMO_GUESTS).exists())
+
     def test_demo_outage_from_simulation_to_guest_passport(self):
         password = "test-fixture-owner-2026"
         output = StringIO()
@@ -922,6 +931,9 @@ class DemoJourneyTests(TestCase):
         for _ in range(2):
             call_command("seed_bosogo_demo", stdout=output)
         sauna = Resource.objects.get(name="Баня S1", organization__slug="bosogo-demo")
+        scenario = Cottage.objects.filter(slug__in=["bosogo-40-a", "bosogo-40-b", "bosogo-40-c"])
+        self.assertEqual(scenario.count(), 3)
+        self.assertFalse(scenario.filter(is_demo=True).exists())
         backup = Resource.objects.get(name="Баня S2", organization__slug="bosogo-demo")
         booking, neighbor = list(Booking.objects.filter(guest_name__in=DEMO_GUESTS).order_by("guest_name"))
         initial_money = (booking.total_price, booking.amount_paid)
