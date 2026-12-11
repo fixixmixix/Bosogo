@@ -7,7 +7,8 @@
   <h1>Telegram</h1>
   <a class="nav-link" href="{% url 'owner_telegram_delivery' %}">{% translate "Журнал доставки" %}</a>
   {% if bot_ready %}
-    <p class="intro">{% translate "Выдайте одноразовую ссылку владельцу или смотрителю. Ссылка действует 20 минут." %}</p>
+    <p class="intro">{% translate "Выдайте одноразовую ссылку владельцу или смотрителю. Ссылка действует 20 минут." %}
+      {% blocktranslate with bot=bot_username %}Бот: <a href="https://t.me/{{ bot }}" rel="noreferrer">@{{ bot }}</a>. Он будет писать на языке кабинета, в котором создана ссылка; сменить язык можно командой /language.{% endblocktranslate %}</p>
   {% else %}
     <p class="intro">{% translate "Добавьте имя бота в настройку" %} <code>TELEGRAM_BOT_USERNAME</code>{% translate ", чтобы выдавать ссылки." %}</p>
   {% endif %}
@@ -18,14 +19,22 @@
     <section class="booking-panel invite-link">
       <h2>{% translate "Ссылка для подключения" %}</h2>
       <p class="intro">{% translate "Передайте ссылку нужному человеку или откройте её в своём Telegram." %}</p>
-      <a class="nav-link" href="{{ token_link }}" rel="noreferrer">{{ token_link }}</a>
+      <div class="field reservation-link" data-copy-group data-copy-success="{% translate "Ссылка скопирована." %}" data-copy-fallback="{% translate "Ссылка выделена. Скопируйте её вручную." %}">
+        <label for="invite-link">{% translate "Одноразовая ссылка" %}</label>
+        <div class="reservation-link-row">
+          <input id="invite-link" data-copy-value type="url" value="{{ token_link }}" readonly>
+          <button class="nav-link copy-action" type="button" data-copy-button hidden>{% translate "Копировать ссылку" %}</button>
+        </div>
+        <small role="status" data-copy-status></small>
+      </div>
+      <a class="button telegram-open" href="{{ token_link }}" rel="noreferrer">{% translate "Открыть в Telegram" %}</a>
     </section>
   {% endif %}
   <ul class="booking-list">
     {% for member in members %}
       <li class="member-row">
         <span><strong>{{ member.get_role_display }} · {{ member.user.get_username }}</strong><small>{{ member.organization.name }}</small></span>
-        <span>{% if member.telegram_chat_id %}{% translate "Подключён" %}{% else %}{% translate "Ожидает подключения" %}{% endif %}</span>
+        <span>{% if member.telegram_chat_id %}<span class="booking-status" data-status="confirmed">{% translate "Подключён" %}</span> <small>{{ member.get_telegram_language_display }}</small>{% else %}<span class="booking-status" data-status="expired">{% translate "Ожидает подключения" %}</span>{% endif %}</span>
         {% if bot_ready or member.has_pending_invite or member.telegram_chat_id %}
           <form method="post" action="{% url 'owner_telegram' %}">
             {% csrf_token %}

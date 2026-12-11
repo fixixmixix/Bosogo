@@ -8,6 +8,7 @@ from django.db import transaction
 from django.db.models import Count, F, Min, Q
 from django.utils import timezone
 
+from .language import OWNER_LANGUAGE_CODES
 from .models import Booking, Membership, TelegramDeliveryHeartbeat, TelegramInvite, TelegramNotice
 
 
@@ -33,8 +34,11 @@ def revoke_telegram_access(membership_id, *, disconnect):
 
 
 @transaction.atomic
-def issue_invite(membership_id):
+def issue_invite(membership_id, language=None):
     membership = Membership.objects.select_for_update().get(pk=membership_id)
+    if language in OWNER_LANGUAGE_CODES and membership.telegram_language != language:
+        membership.telegram_language = language
+        membership.save(update_fields=["telegram_language"])
     now = timezone.now()
     invalidate_pending_invites(membership, now)
     token = secrets.token_urlsafe(24)

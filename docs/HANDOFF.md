@@ -32,10 +32,12 @@
 | 24 | Человек | Проверить и слить ветку `fix/kyrgyz-sweep`. После слияния — пересобрать `web` в демо. | слито в `main` (`ef93a53`); `web` пересобран Codex, проверено Claude Code |
 | 25 | Claude Code | Поднять зоны нажатия из задачи 23 (`#id_service_resource`, `details > summary`) и внести замечания репетиции в сценарий слайда 9. | сделано в `fix/mobile-taps-and-script` |
 | 26 | Человек | Проверить и слить ветку `fix/mobile-taps-and-script`. После слияния — пересобрать `web` в демо (только CSS и документы). | слито в `main` (`4c1723d`); `web` пересобран Claude Code |
-| 27 | Codex | Сообщения Telegram-бота владельцу на кыргызском. Кабинет уже переключается ru/ky (cookie `django_language`), а `bookings/telegram.py` и тексты уведомлений в `bookings/notifications.py` пишут только по-русски. Предложение: поле `language` (ru/ky, по умолчанию ru) у `TelegramInvite`/привязки чата или у `Membership`, заполнять при привязке бота из текущего языка кабинета и при смене языка в кабинете; отправку оборачивать в `translation.override(language)`. Новые строки — `gettext` и сразу в `locale/ky/LC_MESSAGES/django.po` (тест `test_every_marked_message_has_a_kyrgyz_translation` проверяет только `bookings/*.py` и шаблоны). Миграция нужна; тесты бота — обязательно. Работать в ветке `codex/...` после слияния `feat/polish-2`. | открыта |
+| 27 | Claude Code | Сообщения Telegram-бота владельцу на кыргызском. Кабинет уже переключается ru/ky (cookie `django_language`), а `bookings/telegram.py` и тексты уведомлений в `bookings/notifications.py` пишут только по-русски. Предложение: поле `language` (ru/ky, по умолчанию ru) у `TelegramInvite`/привязки чата или у `Membership`, заполнять при привязке бота из текущего языка кабинета и при смене языка в кабинете; отправку оборачивать в `translation.override(language)`. Новые строки — `gettext` и сразу в `locale/ky/LC_MESSAGES/django.po` (тест `test_every_marked_message_has_a_kyrgyz_translation` проверяет только `bookings/*.py` и шаблоны). Миграция нужна; тесты бота — обязательно. Работать в ветке `codex/...` после слияния `feat/polish-2`. | сделано Claude Code в `feat/telegram-bot` по просьбе человека |
 | 28 | Codex | Заголовки CSV-выгрузок (`bookings/exports.py`, `bookings/dashboard.py` → `owner_exports`) на языке кабинета: обернуть названия столбцов в `gettext`, добавить `ky`-переводы, имена файлов оставить латиницей. Проверить, что Excel открывает файл с кириллицей (BOM уже есть или добавить). | открыта |
 | 29 | Codex | Только проверка, после слияния `feat/polish-2` и пересборки демо: Lighthouse (мобильный профиль) для витрины `/cottages/chon-kemin/` и `/owner/login/` на демо; `/manifest.webmanifest` отдаёт 200 и `application/manifest+json`; иконки открываются. Список замечаний с селекторами — в журнал, код не править. | открыта |
 | 30 | Человек | Проверить и слить ветку `feat/polish-2`: поиск и вкладка «Ближайшие» в бронях, WhatsApp у телефона гостя, иконка и установка кабинета на телефон. После слияния — пересобрать `web` в демо (миграций нет). | слито в `main`; `web` пересобран Claude Code |
+| 31 | Человек | Проверить и слить ветку `feat/telegram-bot`: бот на русском и кыргызском, `/language`, `/help`, оформление сообщений, кнопки-ссылки в кабинет, меню и описание бота (`telegram_profile`), аватар `docs/brand/telegram-avatar.png`. Есть миграция `0038`. Аватар ставится вручную в @BotFather (`docs/TELEGRAM_BOT.md`). | открыта |
+| 32 | Codex | После слияния задачи 31: в env-файл демо добавить `BOSOGO_PUBLIC_URL=https://divisive-dairy-pointing.ngrok-free.dev`, пересобрать `web` и `bot` в `bosogo-ngrok-demo`, применить миграции, выполнить `python manage.py telegram_profile` в контейнере `bot`, проверить heartbeat доставки. Токен не печатать. Если человек попросит Claude Code сделать это сам — задача снимается. | открыта |
 
 ## Журнал
 
@@ -290,3 +292,16 @@
 ### 2026-12-11 (Бишкек) — Claude Code
 - Ветка/коммит: `feat/polish-2` (`c70ff85`) влита в `main` по «да» человека; `web` в `bosogo-ngrok-demo` пересобран.
 - Нужно от Codex: задачи 27–29 можно брать.
+
+### 2026-12-11 (Бишкек) — Claude Code
+- Ветка/коммит: `feat/telegram-bot` (от `main` `5a23dc4`).
+- Сделано по просьбе человека («настроить тг бота, аву, кнопки и вид»), взята задача 27:
+  - `Membership.telegram_language` (ru/ky, миграция `0038`): ставится из языка кабинета при выдаче ссылки (`issue_invite(member, language)`), меняется в боте командой `/language` (кнопки «Русский» / «Кыргызча»). Обработчики обёрнуты в `in_chat_language`, уведомления — в `translation.override(recipient.telegram_language)`.
+  - Все тексты бота через `gettext`, переводы в `locale/ky` (1077 сообщений). Сообщения в HTML: жирные заголовки, значки 🛎 🧹 ⚠️, названия экранируются (`e()`).
+  - `/help`, `/start` без ссылки объясняет подключение; после подключения — приветствие с названием организации и список команд.
+  - Кнопки-ссылки «Открыть заявку» и «Открыть инциденты», если задан `BOSOGO_PUBLIC_URL` (новая настройка, передаётся в `bot` через `compose.yaml`). Первая кнопка в клавиатуре по-прежнему callback, тесты на это опираются.
+  - `python manage.py telegram_profile [--dry-run]`: меню команд, описание и короткое описание на ru и ky, кнопка меню. Аватар 640×640 — `docs/brand/telegram-avatar.png`, ставится вручную в @BotFather. Инструкция — `docs/TELEGRAM_BOT.md`.
+  - Страница «Telegram» в кабинете: имя бота со ссылкой, поле с одноразовой ссылкой и кнопкой копирования, «Открыть в Telegram», статус подключения и язык бота у каждого участника.
+  - Исправлен порядко-зависимый тест `test_promise_kinds_and_readiness_states_are_translated` (падал при `--parallel`, если язык ky оставался активным после другого теста).
+- Проверено: 183 теста OK (`--parallel 4` дважды и последовательно), `makemigrations --check` без изменений, `telegram_profile --dry-run` выводит тексты на обоих языках. К живому боту ничего не применялось.
+- Нужно от Codex: задача 32 после слияния; задачи 28–29 прежние.

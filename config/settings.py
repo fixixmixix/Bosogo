@@ -47,6 +47,10 @@ if BOSOGO_WEATHER_CONTACT_EMAIL:
 BOSOGO_SUPPORT_EMAIL = os.getenv("BOSOGO_SUPPORT_EMAIL", "").strip()
 if BOSOGO_SUPPORT_EMAIL:
     validate_email(BOSOGO_SUPPORT_EMAIL)
+# Public address of the site (https://example.org): the bot uses it for "open in the cabinet" buttons.
+BOSOGO_PUBLIC_URL = os.getenv("BOSOGO_PUBLIC_URL", "").strip().rstrip("/")
+if BOSOGO_PUBLIC_URL and not re.fullmatch(r"https?://[^\s/]+", BOSOGO_PUBLIC_URL):
+    raise ValueError("BOSOGO_PUBLIC_URL must be a site address such as https://example.org.")
 TELEGRAM_BOT_USERNAME = os.getenv("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@")
 if TELEGRAM_BOT_USERNAME and not re.fullmatch(r"[a-zA-Z0-9_]{5,32}", TELEGRAM_BOT_USERNAME):
     raise ValueError("TELEGRAM_BOT_USERNAME must contain 5–32 letters, digits or underscores.")

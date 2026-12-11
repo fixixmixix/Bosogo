@@ -95,6 +95,11 @@ class Membership(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     role = models.CharField(max_length=10, choices=Role.choices)
     telegram_chat_id = models.BigIntegerField(null=True, blank=True)
+    # Language of the bot's messages to this member: set from the cabinet when the link is
+    # issued, changed with /language in the bot.
+    telegram_language = models.CharField(
+        _("Язык Telegram"), max_length=2, choices=[("ru", "Русский"), ("ky", "Кыргызча")], default="ru",
+    )
 
     class Meta:
         constraints = [
