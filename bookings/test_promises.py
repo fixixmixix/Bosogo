@@ -16,6 +16,7 @@ from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from .management.commands.seed_bosogo_demo import DEMO_GUESTS
 from .models import (
     Booking, BookingTermsVersion, CleaningTask, Cottage, Evidence, Incident, IncidentImpact, IncidentRecovery,
     Membership, Organization, ProductEvent, Promise, RecoveryOffer, Resource,
@@ -920,9 +921,9 @@ class DemoJourneyTests(TestCase):
             call_command("seed_demo", stdout=output)
         for _ in range(2):
             call_command("seed_bosogo_demo", stdout=output)
-        sauna = Resource.objects.get(name="Демо-баня S1", organization__slug="bosogo-demo")
-        backup = Resource.objects.get(name="Демо-баня S2", organization__slug="bosogo-demo")
-        booking, neighbor = list(Booking.objects.filter(guest_name__in=["DEMO-21", "DEMO-22"]).order_by("guest_name"))
+        sauna = Resource.objects.get(name="Баня S1", organization__slug="bosogo-demo")
+        backup = Resource.objects.get(name="Баня S2", organization__slug="bosogo-demo")
+        booking, neighbor = list(Booking.objects.filter(guest_name__in=DEMO_GUESTS).order_by("guest_name"))
         initial_money = (booking.total_price, booking.amount_paid)
         self.assertEqual(initial_money[1], 1000)
         original = booking.resource_reservations.get(resource=sauna)
