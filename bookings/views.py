@@ -1,12 +1,13 @@
 import math
 import uuid
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 from django.conf import settings
 from django.db import OperationalError, connection
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import get_language, gettext
 from django.views.decorators.cache import never_cache
@@ -148,6 +149,40 @@ def reservation(request, reference):
             if active_hold or booking.status == Booking.Status.CONFIRMED else (),
         },
     )
+    response["Referrer-Policy"] = "strict-origin"
+    return response
+
+
+def ics_text(value):
+    """Escape text for an iCalendar property value."""
+    return str(value).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+@require_safe
+def reservation_calendar(request, reference):
+    """The stay as an all-day event the guest can add to a phone calendar."""
+    booking = get_object_or_404(Booking.objects.select_related("cottage"), reference=reference)
+    now = timezone.now()
+    active_hold = booking.status == Booking.Status.HOLD and booking.hold_expires_at > now
+    if not (active_hold or booking.status == Booking.Status.CONFIRMED):
+        raise Http404
+    page = request.build_absolute_uri(reverse("reservation", args=[booking.reference]))
+    lines = [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Bosogo//Reservation//RU", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+        "BEGIN:VEVENT",
+        f"UID:{booking.reference}@bosogo",
+        f"DTSTAMP:{now.astimezone(UTC):%Y%m%dT%H%M%SZ}",
+        f"DTSTART;VALUE=DATE:{booking.check_in:%Y%m%d}",
+        f"DTEND;VALUE=DATE:{booking.check_out:%Y%m%d}",
+        f"SUMMARY:{ics_text(gettext('Отдых: {name}').format(name=booking.cottage.name))}",
+        f"LOCATION:{ics_text(booking.cottage.location)}",
+        f"DESCRIPTION:{ics_text(gettext('Ваша бронь в Bosogo. Подробности: {link}').format(link=page))}",
+        f"URL:{page}",
+        "TRANSP:TRANSPARENT",
+        "END:VEVENT", "END:VCALENDAR",
+    ]
+    response = HttpResponse("\r\n".join(lines) + "\r\n", content_type="text/calendar; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="bosogo-booking.ics"'
     response["Referrer-Policy"] = "strict-origin"
     return response
 

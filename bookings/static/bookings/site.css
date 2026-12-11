@@ -998,3 +998,7 @@ label:has(> input[type="checkbox"]), .check-row { display: inline-flex; align-it
   @view-transition { navigation: none; }
   .button[aria-busy="true"]::after { animation: none; }
 }
+
+/* "Add to calendar" on the reservation page: a quiet secondary action above the main button. */
+.ics-add { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; margin-top: 1rem; }
+.ics-add + .button { margin-top: .75rem; }

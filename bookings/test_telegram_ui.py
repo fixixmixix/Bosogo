@@ -114,7 +114,7 @@ class TelegramLanguageAndLookTests(TestCase):
         before = translation.get_language()
         ru, ky = profile_texts("ru"), profile_texts("ky")
         self.assertEqual(translation.get_language(), before)
-        self.assertEqual([c.command for c in ru["commands"]], ["tasks", "ready", "outage", "language", "help"])
+        self.assertEqual([c.command for c in ru["commands"]], ["today", "tasks", "ready", "outage", "language", "help"])
         self.assertNotEqual(ru["description"], ky["description"])
         self.assertLessEqual(len(ru["short_description"]), 120)
         self.assertLessEqual(len(ky["short_description"]), 120)
@@ -129,3 +129,27 @@ class TelegramLanguageAndLookTests(TestCase):
         self.assertContains(page, "Открыть в Telegram")
         self.assertContains(page, "data-copy-value")
         self.assertContains(page, "Кыргызча")
+
+    @override_settings(BOSOGO_PUBLIC_URL="https://bosogo.example")
+    def test_today_command_lists_arrivals_and_reserves(self):
+        self.link("ru")
+        _booking, _notice = self.hold_notice()
+        today = timezone.localdate()
+        Booking.objects.create(
+            cottage=self.cottage, request_key=uuid4(), guest_name="Гость 2", guest_phone="0700123457",
+            check_in=today, check_out=today + timedelta(days=1), total_price=6500,
+            status=Booking.Status.CONFIRMED, hold_expires_at=timezone.now(),
+        )
+        from .telegram import show_today
+
+        message = Mock(chat=Mock(id=500), answer=AsyncMock())
+        async_to_sync(show_today)(message)
+        text = message.answer.await_args.args[0]
+        self.assertIn("<b>Заезды</b> · 1", text)
+        self.assertIn("<b>Ждут предоплату</b> · 1", text)
+        self.assertNotIn("0700123457", text)
+        self.assertEqual(message.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0].url, "https://bosogo.example/owner/")
+
+        stranger = Mock(chat=Mock(id=999), answer=AsyncMock())
+        async_to_sync(show_today)(stranger)
+        self.assertIn("Сначала подключите", stranger.answer.await_args.args[0])

@@ -63,6 +63,7 @@ from .services import (
     start_cleaning_from_dashboard,
 )
 
+from .today import today_summary
 from .weather import refresh_forecast, snapshot_for, upcoming_forecast
 
 
@@ -86,7 +87,9 @@ def home(request):
         .order_by("-created_at", "-pk")
     )
     pending_cleaning = request.GET.get("cleaning") == "pending"
-    upcoming = not pending_cleaning and request.GET.get("show") == "upcoming"
+    show = "" if pending_cleaning else request.GET.get("show", "")
+    upcoming, holds = show == "upcoming", show == "holds"
+    summary = today_summary(bookings)
     if pending_cleaning:
         bookings = bookings.filter(cleaning_task__isnull=False, cleaning_task__done_at__isnull=True)
     elif upcoming:
@@ -95,6 +98,8 @@ def home(request):
         bookings = bookings.filter(check_out__gte=timezone.localdate()).filter(
             Q(status=Booking.Status.CONFIRMED) | Q(status=Booking.Status.HOLD, hold_expires_at__gt=now),
         ).order_by("check_in", "pk")
+    elif holds:
+        bookings = bookings.filter(status=Booking.Status.HOLD, hold_expires_at__gt=timezone.now()).order_by("hold_expires_at", "pk")
     query = request.GET.get("q", "").strip()[:100]
     if query:
         digits = "".join(ch for ch in query if ch.isdigit())
@@ -110,7 +115,7 @@ def home(request):
     is_owner = owner_memberships(request.user).exists()
     has_cottages = page.paginator.count > 0 or managed_cottages(request.user.pk).exists()
     return render(request, "bookings/owner_home.html", {
-        "page": page, "pending_cleaning": pending_cleaning, "upcoming": upcoming, "query": query,
+        "page": page, "pending_cleaning": pending_cleaning, "upcoming": upcoming, "holds": holds, "summary": summary, "query": query,
         "today": timezone.localdate(),
         "has_cottages": has_cottages, "can_add_cottage": is_owner,
     })
