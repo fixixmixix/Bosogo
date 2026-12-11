@@ -5,6 +5,7 @@
 <main id="main" class="wrap owner-main">
   <a class="nav-link" href="{% url 'owner_home' %}">{% translate "← Все брони" %}</a>
   <h1>{% translate "Ресурсы" %}</h1>
+  {% include "bookings/_page_lead.html" with text=_("Баня, трансфер, сотрудники и оборудование, которые бронируются вместе с домиком.") anchor="help-resources" %}
   <div class="booking-summary">
     <section class="booking-panel">
       <h2>{% translate "Объекты и услуги" %}</h2>

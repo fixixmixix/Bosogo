@@ -761,3 +761,91 @@
 
 /* A live reserve shows how long it still holds the dates. */
 .booking-today.hold-left { background: #fdf4e3; color: #8a5a00; }
+
+/* Calendar views: two weeks, a month, or a year of months. */
+.page-lead { max-width: 70ch; margin: .25rem 0 1rem; color: var(--muted); }
+.calendar-views { display: inline-flex; gap: .25rem; padding: .25rem; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.calendar-view { min-height: 38px; display: inline-flex; align-items: center; padding: .3rem .9rem; border-radius: 999px; color: var(--ink); font-size: .9rem; font-weight: 650; text-decoration: none; white-space: nowrap; }
+.calendar-view:hover { background: var(--green-soft); text-decoration: none; }
+.calendar-view.is-active { background: var(--green); color: #fff; }
+.calendar-jump { display: flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .85rem; font-weight: 650; }
+.calendar-jump select {
+  min-height: 40px; padding: .3rem 2rem .3rem .8rem; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%2359645c' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E") no-repeat right .8rem center;
+  color: var(--ink); font: inherit; font-weight: 650; appearance: none; cursor: pointer;
+}
+.year-cottage { margin: 1.25rem 0 1.5rem; }
+.year-cottage h2 { margin: 0 0 .6rem; font-size: 1.05rem; }
+.year-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .6rem; margin: 0; padding: 0; list-style: none; }
+.year-month { display: grid; gap: .4rem; padding: .7rem; border-radius: var(--radius-m, 12px); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; }
+.year-month:hover { box-shadow: inset 0 0 0 1px var(--green); text-decoration: none; }
+.year-month:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.year-month.is-current { box-shadow: inset 0 0 0 2px var(--green); }
+.year-month-name { font-weight: 700; font-size: .92rem; text-transform: capitalize; }
+.year-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.year-days i { aspect-ratio: 1; border-radius: 2px; }
+.year-days i[data-kind] { background: #ecebe5; }
+.year-days i[data-kind="past"] { background: transparent; box-shadow: inset 0 0 0 1px #ecebe5; }
+.year-days i[data-kind="confirmed"], .year-dot[data-kind="confirmed"] { background: var(--green); }
+.year-days i[data-kind="hold"], .year-dot[data-kind="hold"] { background: #d9a441; }
+.year-days i[data-kind="closed"], .year-dot[data-kind="closed"] { background: #8e968e; }
+.year-dot { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; background: #ecebe5; vertical-align: -1px; }
+.year-month-meta { color: var(--muted); font-size: .78rem; }
+@media (max-width: 860px) {
+  .calendar-views { width: 100%; justify-content: space-between; }
+  .calendar-view { flex: 1; justify-content: center; }
+  .calendar-jump label { display: none; }
+  .year-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.calendar-table.is-long { min-width: calc(10.5rem + var(--days, 31) * 2.75rem); }
+@media (max-width: 860px) { .calendar-table.is-long { min-width: calc(7.5rem + var(--days, 31) * 2.6rem); } }
+
+/* "How to use" entry: sidebar on desktop, a highlighted row in the phone sheet. */
+.workspace-help {
+  display: flex; align-items: center; gap: .55rem; min-height: 44px; padding: .6rem .75rem; border-radius: var(--radius-s);
+  color: inherit; font-size: .92rem; text-decoration: none; opacity: .9;
+}
+.workspace-help::before { content: "?"; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid currentColor; border-radius: 50%; font-size: .75rem; font-weight: 700; }
+.workspace-help:hover { background: var(--side-hover); text-decoration: none; opacity: 1; }
+.workspace-help[aria-current="page"] { background: #e3efe6; color: #11261c; font-weight: 650; }
+.sheet-help { display: none; }
+@media (max-width: 860px) {
+  .workspace-help { display: none; }
+  .sheet-help {
+    display: flex; align-items: center; gap: .6rem; min-height: 52px; padding: .7rem 1rem; border-radius: var(--radius-l);
+    background: var(--green-soft); color: var(--green); font-weight: 700; text-decoration: none;
+  }
+  .sheet-help::before { content: "?"; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--green); color: #fff; font-size: .8rem; }
+}
+
+/* Help page. */
+.help-toc { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 1.5rem; }
+.help-toc a { min-height: 38px; display: inline-flex; align-items: center; padding: .3rem .85rem; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font-size: .88rem; font-weight: 650; text-decoration: none; }
+.help-toc a:hover { box-shadow: inset 0 0 0 1px var(--green); }
+.help-section { margin: 0 0 2rem; scroll-margin-top: 1rem; }
+.help-section h2 { margin: 0 0 .8rem; font-size: 1.25rem; }
+.help-flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .6rem; margin: 0; padding: 0; list-style: none; counter-reset: flow; }
+.help-flow li { position: relative; display: grid; gap: .3rem; padding: .9rem .9rem .9rem 3rem; border-radius: var(--radius-m, 12px); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); counter-increment: flow; }
+.help-flow li::before { content: counter(flow); position: absolute; top: .85rem; left: .85rem; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--green); color: #fff; font-size: .85rem; font-weight: 700; }
+.help-flow span, .help-card p, .help-terms dd { color: var(--muted); font-size: .92rem; line-height: 1.5; }
+.help-steps, .help-list { display: grid; gap: .5rem; margin: 0; padding-left: 1.3rem; line-height: 1.5; }
+.help-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .6rem; }
+.help-card { padding: .9rem 1rem; border-radius: var(--radius-m, 12px); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); scroll-margin-top: 1rem; }
+.help-card:target { box-shadow: inset 0 0 0 2px var(--green); }
+.help-card h3 { margin: 0 0 .35rem; font-size: 1rem; }
+.help-card p { margin: 0; }
+.help-terms { display: grid; gap: .5rem; margin: 0; }
+.help-terms div { padding: .8rem 1rem; border-radius: var(--radius-m, 12px); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.help-terms dt { font-weight: 700; }
+.help-terms dd { margin: .25rem 0 0; }
+.help-faq { border-bottom: 1px solid var(--line); }
+.help-faq summary { min-height: 48px; display: flex; align-items: center; font-weight: 650; cursor: pointer; }
+.help-faq p { margin: 0 0 1rem; color: var(--muted); line-height: 1.5; }
+.help-more { margin-inline-start: .35rem; font-weight: 650; white-space: nowrap; }
+.section-lead { margin: -.35rem 0 .8rem; color: var(--muted); font-size: .9rem; max-width: 70ch; }
+.help-banner { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin: 0 0 1rem; padding: .9rem 3rem .9rem 1rem; border-radius: var(--radius-m, 12px); background: var(--green-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 25%, transparent); }
+.help-banner[hidden] { display: none; }
+.help-banner p { flex: 1 1 18rem; margin: 0; }
+.help-banner .button { min-height: 40px; }
+.help-banner-close { position: absolute; top: .35rem; right: .35rem; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.4rem; cursor: pointer; }
+.help-banner-close:hover { background: rgb(0 0 0 / .05); }

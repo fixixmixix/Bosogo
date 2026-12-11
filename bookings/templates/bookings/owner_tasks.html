@@ -5,6 +5,7 @@
 {% block content %}
 <main id="main" class="wrap owner-main">
   <h1>{% translate "Задачи" %}</h1>
+  {% include "bookings/_page_lead.html" with text=_("Уборки после выезда гостей: кто убирает и к какому времени домик должен быть готов к следующему заезду.") anchor="help-tasks" %}
   {% for message in messages %}
     <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
   {% endfor %}

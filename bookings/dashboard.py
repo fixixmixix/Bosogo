@@ -423,26 +423,21 @@ def calendar_lane(cells, days, start, end):
     return lane
 
 
-@never_cache
-@login_required
-@require_safe
-def calendar(request):
-    if not management_memberships(request.user.pk).exists():
-        raise Http404
-    window = timedelta(days=14)
-    now = timezone.now()
-    today = timezone.localdate(now)
-    try:
-        start = date.fromisoformat(request.GET.get("start", today.isoformat()))
-    except ValueError:
-        start = today
-    start = min(start, date.max - window)
-    end = start + window
-    days = [start + timedelta(days=offset) for offset in range(window.days)]
-    cottages = managed_cottages(request.user.pk)
-    cottage_page = Paginator(cottages.only("name").order_by("name", "pk"), 20).get_page(request.GET.get("page"))
-    visible_cottages = list(cottage_page)
-    cottage_ids = [cottage.pk for cottage in visible_cottages]
+CALENDAR_VIEWS = ("weeks", "month", "year")
+
+
+def month_start(day):
+    return day.replace(day=1)
+
+
+def add_months(day, count):
+    """The first day of the month count months after day's month."""
+    index = day.year * 12 + day.month - 1 + count
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def calendar_occupancy(cottages, cottage_ids, start, end, now):
+    """(cottage_id, night) -> the confirmed stay, live hold or owner block that takes that night."""
     occupied = {}
     bookings = blocking_bookings(
         Booking.objects.filter(cottage__in=cottages, cottage_id__in=cottage_ids),
@@ -457,19 +452,96 @@ def calendar(request):
         nights = (min(end, occupancy.check_out) - first).days
         for offset in range(nights):
             occupied.setdefault((occupancy.cottage_id, first + timedelta(days=offset)), occupancy)
-    rows = [
-        (cottage, [occupied.get((cottage.pk, day)) for day in days])
-        for cottage in visible_cottages
-    ]
-    return render(request, "bookings/owner_calendar.html", {
-        "lanes": [(cottage, calendar_lane(cells, days, start, end)) for cottage, cells in rows],
-        "days": days,
+    return occupied
+
+
+def year_overview(visible_cottages, occupied, first_month, today):
+    """Per cottage, twelve months: how many nights are taken, by what, and a tick per night."""
+    rows = []
+    for cottage in visible_cottages:
+        months = []
+        for index in range(12):
+            month = add_months(first_month, index)
+            following = add_months(month, 1)
+            ticks, stays, taken = [], set(), 0
+            day = month
+            while day < following:
+                occupancy = occupied.get((cottage.pk, day))
+                if occupancy is None:
+                    kind = "past" if day < today else "free"
+                elif getattr(occupancy, "reason", None):
+                    kind = "closed"
+                else:
+                    kind = occupancy.status
+                    stays.add(occupancy.pk)
+                if occupancy is not None:
+                    taken += 1
+                ticks.append(kind)
+                day += timedelta(days=1)
+            nights = (following - month).days
+            months.append({
+                "month": month, "ticks": ticks, "taken": taken, "nights": nights,
+                "offset": range(month.weekday()),
+                "stays": len(stays), "percent": round(taken * 100 / nights),
+            })
+        rows.append((cottage, months))
+    return rows
+
+
+@never_cache
+@login_required
+@require_safe
+def calendar(request):
+    if not management_memberships(request.user.pk).exists():
+        raise Http404
+    view = request.GET.get("view", "weeks")
+    if view not in CALENDAR_VIEWS:
+        view = "weeks"
+    now = timezone.now()
+    today = timezone.localdate(now)
+    try:
+        start = date.fromisoformat(request.GET.get("start", today.isoformat()))
+    except ValueError:
+        start = today
+    start = max(date(2000, 1, 1), min(start, date(2100, 1, 1)))
+    if view == "weeks":
+        window = timedelta(days=14)
+        end = start + window
+        previous_date, next_date = start - window, end
+    else:
+        start = month_start(start)
+        end = add_months(start, 12 if view == "year" else 1)
+        step = 12 if view == "year" else 1
+        previous_date, next_date = add_months(start, -step), add_months(start, step)
+    cottages = managed_cottages(request.user.pk)
+    cottage_page = Paginator(cottages.only("name").order_by("name", "pk"), 20).get_page(request.GET.get("page"))
+    visible_cottages = list(cottage_page)
+    cottage_ids = [cottage.pk for cottage in visible_cottages]
+    occupied = calendar_occupancy(cottages, cottage_ids, start, end, now)
+    context = {
+        "view": view,
         "today": today,
-        "rows": rows,
+        "start": start,
+        "end_day": end - timedelta(days=1),
         "cottage_page": cottage_page,
-        "previous_date": start - min(window, start - date.min),
-        "next_date": min(end, date.max - window),
-    })
+        "has_cottages": bool(visible_cottages),
+        "previous_date": previous_date,
+        "next_date": next_date,
+        "month_choices": [add_months(month_start(today), offset) for offset in range(-3, 25)],
+        "this_month": month_start(today),
+    }
+    if view == "year":
+        context["year_rows"] = year_overview(visible_cottages, occupied, start, today)
+        context["year_months"] = [add_months(start, index) for index in range(12)]
+    else:
+        days = [start + timedelta(days=offset) for offset in range((end - start).days)]
+        rows = [(cottage, [occupied.get((cottage.pk, day)) for day in days]) for cottage in visible_cottages]
+        context.update({
+            "days": days,
+            "rows": rows,
+            "lanes": [(cottage, calendar_lane(cells, days, start, end)) for cottage, cells in rows],
+        })
+    return render(request, "bookings/owner_calendar.html", context)
 
 
 def requested_cottage_id(request, cottages):
@@ -1073,3 +1145,13 @@ def telegram_settings(request):
             "bot_ready": bool(settings.TELEGRAM_BOT_USERNAME), "bot_username": settings.TELEGRAM_BOT_USERNAME,
         },
     )
+
+
+@never_cache
+@login_required
+@require_safe
+def help_page(request):
+    """A plain-language guide to every part of the cabinet and what the numbers mean."""
+    if not management_memberships(request.user.pk).exists():
+        raise Http404
+    return render(request, "bookings/owner_help.html")

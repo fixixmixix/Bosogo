@@ -46,6 +46,7 @@ urlpatterns = [
          name="owner_cottage_calendar_refresh"),
     path("owner/cottages/<int:cottage_id>/weather/", dashboard.cottage_weather, name="owner_cottage_weather"),
     path("owner/calendar/", dashboard.calendar, name="owner_calendar"),
+    path("owner/help/", dashboard.help_page, name="owner_help"),
     path("owner/calendar/blocks/", dashboard.calendar_blocks, name="owner_calendar_blocks"),
     path("owner/calendar/blocks/<int:block_id>/reopen/", dashboard.reopen_calendar_block,
          name="owner_reopen_block"),

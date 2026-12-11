@@ -9,16 +9,64 @@
     <h1>{% translate "Календарь" %}</h1>
     <a class="button" href="{% url 'owner_add_booking' %}">{% translate "Добавить бронь" %}</a>
   </div>
+  <p class="page-lead">{% translate "Здесь видно, какие ночи заняты в каждом домике: подтверждённые брони, резервы, которые ждут предоплату, и закрытые вами даты. Нажмите на свободную клетку, чтобы добавить бронь, или на полосу, чтобы открыть её." %} <a class="help-more" href="{% url 'owner_help' %}#help-calendar">{% translate "Подробнее" %}</a></p>
   <div class="calendar-toolbar">
-    <nav class="calendar-period" aria-label="{% translate "Период календаря" %}">
-      <a class="nav-link" href="{% querystring start=previous_date|date:'Y-m-d' page=cottage_page.number %}" aria-label="{% translate "Предыдущие две недели" %}">←</a>
-      <a class="nav-link" href="{% querystring start=None page=cottage_page.number %}">{% translate "Сегодня" %}</a>
-      <a class="nav-link" href="{% querystring start=next_date|date:'Y-m-d' page=cottage_page.number %}" aria-label="{% translate "Следующие две недели" %}">→</a>
-      <p class="calendar-range">{{ days.0|date:_("j E") }} – {{ days.13|date:_("j E Y") }}</p>
+    <nav class="calendar-views" aria-label="{% translate "Вид календаря" %}">
+      <a class="calendar-view{% if view == "weeks" %} is-active{% endif %}" href="{% querystring view=None start=None page=cottage_page.number %}"{% if view == "weeks" %} aria-current="page"{% endif %}>{% translate "2 недели" %}</a>
+      <a class="calendar-view{% if view == "month" %} is-active{% endif %}" href="{% querystring view="month" start=None page=cottage_page.number %}"{% if view == "month" %} aria-current="page"{% endif %}>{% translate "Месяц" %}</a>
+      <a class="calendar-view{% if view == "year" %} is-active{% endif %}" href="{% querystring view="year" start=None page=cottage_page.number %}"{% if view == "year" %} aria-current="page"{% endif %}>{% translate "Год" %}</a>
     </nav>
     <a class="nav-link" href="{% url 'owner_calendar_blocks' %}">{% translate "Закрыть даты" %}</a>
   </div>
-  {% if rows %}
+  <div class="calendar-toolbar">
+    <nav class="calendar-period" aria-label="{% translate "Период календаря" %}">
+      <a class="nav-link" href="{% querystring start=previous_date|date:'Y-m-d' page=cottage_page.number %}" aria-label="{% if view == "year" %}{% translate "Предыдущие 12 месяцев" %}{% elif view == "month" %}{% translate "Предыдущий месяц" %}{% else %}{% translate "Предыдущие две недели" %}{% endif %}">←</a>
+      <a class="nav-link" href="{% querystring start=None page=cottage_page.number %}">{% translate "Сегодня" %}</a>
+      <a class="nav-link" href="{% querystring start=next_date|date:'Y-m-d' page=cottage_page.number %}" aria-label="{% if view == "year" %}{% translate "Следующие 12 месяцев" %}{% elif view == "month" %}{% translate "Следующий месяц" %}{% else %}{% translate "Следующие две недели" %}{% endif %}">→</a>
+      <p class="calendar-range">{% if view == "month" %}{{ start|date:_("F Y") }}{% else %}{{ start|date:_("j E") }} – {{ end_day|date:_("j E Y") }}{% endif %}</p>
+    </nav>
+    <form class="calendar-jump" method="get">
+      {% if view != "weeks" %}<input type="hidden" name="view" value="{{ view }}">{% endif %}
+      <label for="calendar-jump">{% translate "Перейти к месяцу" %}</label>
+      <select id="calendar-jump" name="start" data-autosubmit>
+        {% for month in month_choices %}<option value="{{ month|date:'Y-m-d' }}"{% if month.year == start.year and month.month == start.month %} selected{% endif %}>{{ month|date:_("F Y") }}</option>{% endfor %}
+      </select>
+      <button class="nav-link" type="submit" data-autosubmit-button>{% translate "Показать" %}</button>
+    </form>
+  </div>
+  {% if view == "year" and has_cottages %}
+    <ul class="calendar-legend" aria-label="{% translate "Обозначения" %}">
+      <li><span class="year-dot" data-kind="confirmed"></span> {% translate "Бронь" %}</li>
+      <li><span class="year-dot" data-kind="hold"></span> {% translate "Резерв" %}</li>
+      <li><span class="year-dot" data-kind="closed"></span> {% translate "Закрыто" %}</li>
+      <li><span class="year-dot" data-kind="free"></span> {% translate "Свободно" %}</li>
+    </ul>
+    {% for cottage, months in year_rows %}
+      <section class="year-cottage" aria-labelledby="year-cottage-{{ cottage.pk }}">
+        <h2 id="year-cottage-{{ cottage.pk }}">{{ cottage.name }}</h2>
+        <ol class="year-grid">
+          {% for item in months %}
+            <li>
+              <a class="year-month{% if item.month == this_month %} is-current{% endif %}" href="{% querystring view="month" start=item.month|date:'Y-m-d' %}"
+                 aria-label="{% blocktranslate with month=item.month|date:_("F Y") taken=item.taken nights=item.nights stays=item.stays %}{{ month }}: занято {{ taken }} из {{ nights }} ночей, броней и резервов: {{ stays }}. Открыть месяц{% endblocktranslate %}">
+                <span class="year-month-name">{{ item.month|date:_("F") }}{% if item.month.month == 1 or forloop.first %} {{ item.month.year }}{% endif %}</span>
+                <span class="year-days" aria-hidden="true">{% for _ in item.offset %}<i></i>{% endfor %}{% for kind in item.ticks %}<i data-kind="{{ kind }}"></i>{% endfor %}</span>
+                <span class="year-month-meta">{% if item.taken %}{% blocktranslate with taken=item.taken nights=item.nights %}{{ taken }} из {{ nights }} ночей{% endblocktranslate %}{% else %}{% translate "Всё свободно" %}{% endif %}</span>
+              </a>
+            </li>
+          {% endfor %}
+        </ol>
+      </section>
+    {% endfor %}
+    <p class="hint">{% translate "Каждый квадратик — одна ночь. Нажмите на месяц, чтобы увидеть брони по дням и добавить новую." %}</p>
+    {% if cottage_page.has_other_pages %}
+      <nav class="page-nav" aria-label="{% translate "Страницы домиков" %}">
+        {% if cottage_page.has_previous %}<a class="nav-link" href="{% querystring page=cottage_page.previous_page_number %}">{% translate "Предыдущие домики" %}</a>{% endif %}
+        <span>{% blocktranslate with number=cottage_page.number num_pages=cottage_page.paginator.num_pages %}Страница {{ number }} из {{ num_pages }}{% endblocktranslate %}</span>
+        {% if cottage_page.has_next %}<a class="nav-link" href="{% querystring page=cottage_page.next_page_number %}">{% translate "Следующие домики" %}</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% elif rows %}
     <ul class="calendar-legend" aria-label="{% translate "Обозначения" %}">
       <li><span class="booking-status" data-status="confirmed">{% translate "Бронь" %}</span></li>
       <li><span class="booking-status" data-status="hold">{% translate "Резерв" %}</span></li>
@@ -26,8 +74,8 @@
       <li class="calendar-legend-free"><span aria-hidden="true">+</span> {% translate "Свободно — нажмите, чтобы добавить бронь" %}</li>
     </ul>
     <div class="calendar-scroll" tabindex="0" role="region" aria-label="{% translate "Занятость домиков по дням" %}">
-      <table class="calendar-table">
-        <caption class="visually-hidden">{{ days.0|date:_("j E Y") }} – {{ days.13|date:_("j E Y") }}</caption>
+      <table class="calendar-table{% if view == "month" %} is-long{% endif %}" style="--days: {{ days|length }}">
+        <caption class="visually-hidden">{{ days.0|date:_("j E Y") }} – {{ days|last|date:_("j E Y") }}</caption>
         <colgroup>
           <col class="calendar-col-name">
           {% for day in days %}<col class="calendar-col{% if day == today %} is-today{% endif %}{% if day.weekday == 4 or day.weekday == 5 %} is-weekend{% endif %}">{% endfor %}
