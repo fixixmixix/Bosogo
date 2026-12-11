@@ -8,7 +8,7 @@
 
 | | |
 |---|---|
-| Демо | [Витрина](https://divisive-dairy-pointing.ngrok-free.dev/cottages/chon-kemin/) · [Кабинет владельца](https://divisive-dairy-pointing.ngrok-free.dev/owner/login/) (при первом заходе ngrok нажмите **Visit Site**) |
+| Демо | [Витрина](https://divisive-dairy-pointing.ngrok-free.dev/cottages/issyk-kul/) · [Кабинет владельца](https://divisive-dairy-pointing.ngrok-free.dev/owner/login/) (при первом заходе ngrok нажмите **Visit Site**) |
 | Telegram-бот | [@bosogobot](https://t.me/bosogobot) |
 | Презентация | [PDF](docs/hackathon/Bosogo_SmartNomad_2026.pdf) |
 | Тесты | 210 автотестов на PostgreSQL в GitHub Actions |
@@ -62,7 +62,7 @@
 docker compose up -d --build --wait
 ```
 
-- [Демо-коттедж](http://127.0.0.1:8073/cottages/chon-kemin/)
+- [Демо-коттедж](http://127.0.0.1:8073/cottages/issyk-kul/)
 - [Кабинет владельца](http://127.0.0.1:8073/owner/)
 - [Проверка](http://127.0.0.1:8073/healthz)
 

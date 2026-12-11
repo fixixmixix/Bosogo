@@ -9,6 +9,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
+from bookings.demo_address import DEMO_SLUG
 from bookings.models import Booking, Cottage, CottageBlock, Membership, Organization
 from bookings.services import active_blocks, blocking_bookings, stay_price
 from bookings.promises import cottage_resource, reserve_promises
@@ -36,7 +37,7 @@ class Command(BaseCommand):
             slug="bosogo-demo", defaults={"name": "BosoGo Demo"}
         )
         cottage, created = Cottage.objects.get_or_create(
-            slug="chon-kemin",
+            slug=DEMO_SLUG,
             defaults={
                 "organization": organization,
                 **DEMO_COTTAGE,
