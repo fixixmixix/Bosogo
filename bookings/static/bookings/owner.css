@@ -17,10 +17,13 @@
   align-self: start;
   max-height: 100dvh;
   overflow: auto;
+  /* A short window still scrolls the menu with the wheel or touch, without a bar beside it. */
+  scrollbar-width: none;
   border: 0;
   background: var(--side);
   color: var(--side-text);
 }
+.owner-shell .site-header::-webkit-scrollbar { display: none; }
 .owner-shell .header-inner {
   display: flex;
   flex-direction: column;
