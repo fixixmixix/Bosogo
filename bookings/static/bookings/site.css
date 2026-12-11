@@ -299,6 +299,18 @@ h3 { font-size: 1.15rem; line-height: 1.3; }
 }
 .field { grid-column: 1 / -1; min-width: 0; }
 .field:nth-child(-n+2) { grid-column: auto; }
+/* Fields side by side share their rows: label, control, errors. A label that wraps onto a
+   second line then moves both controls down together instead of only its own. */
+@supports (grid-template-rows: subgrid) {
+  .form-fields > .field:not(:has(> input[type="checkbox"])) {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    align-content: start;
+  }
+  .form-fields > .field:not(:has(> input[type="checkbox"])) > label { align-self: end; }
+}
 .field label {
   display: block;
   margin-bottom: .4rem;
