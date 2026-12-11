@@ -21,7 +21,8 @@
   <script src="{% static 'bookings/booking.js' %}" defer></script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
-  <header class="site-header nav">
+  {% block before_header %}{% endblock %}
+  <header class="site-header nav" id="site-header">
     <a class="skip-link" href="#main">{% translate "К содержанию" %}</a>
     <div class="wrap header-inner">
       <a class="wordmark" translate="no" href="{% block brand_url %}{% url 'demo' %}{% endblock %}"><span class="mark" aria-hidden="true"></span>Bosogo</a>

@@ -539,3 +539,9 @@ msgstr "Share"
 
 msgid "Перейти к месяцу"
 msgstr "Go to month"
+
+msgid "Скрыть меню"
+msgstr "Hide menu"
+
+msgid "Показать меню"
+msgstr "Show menu"
