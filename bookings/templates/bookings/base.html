@@ -12,6 +12,9 @@
   {% endblock %}
   <title>{% block title %}Bosogo{% endblock %}</title>
   {% block metadata %}{% endblock %}
+  <link rel="icon" href="{% static 'bookings/icon.svg' %}" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="{% static 'bookings/apple-touch-icon.png' %}">
+  {% block app_manifest %}{% endblock %}
   <link rel="stylesheet" href="{% static 'bookings/site.css' %}">
   {% block styles %}{% endblock %}
   <script src="{% static 'bookings/controls.js' %}" defer></script>
