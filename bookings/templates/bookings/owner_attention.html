@@ -6,6 +6,7 @@
 <main id="main" class="wrap owner-main">
   <a class="nav-link" href="{% url 'owner_home' %}">{% translate "← Все брони" %}</a>
   <h1>{% translate "Что требует внимания" %}</h1>
+  {% include "bookings/_page_lead.html" with text=_("То, что стоит решить сейчас: сбои на сегодня и завтра и замены, которые гость уже согласовал.") anchor="help-attention" %}
   <p class="hint">
     {% if include_demo %}
       <a class="nav-link" href="{% querystring demo=None page=None %}">{% translate "Скрыть демоданные" %}</a>

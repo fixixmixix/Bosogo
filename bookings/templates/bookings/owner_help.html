@@ -1,0 +1,135 @@
+{% extends "bookings/owner_base.html" %}
+{% load i18n booking_permissions %}
+
+{% block title %}{% translate "Как пользоваться" %} · Bosogo{% endblock %}
+{% block content %}
+{% is_organization_owner request.user as is_owner %}
+{% promise_engine_enabled as show_promises %}
+<main id="main" class="wrap owner-main help-page">
+  <div class="owner-page-heading">
+    <h1>{% translate "Как пользоваться Bosogo" %}</h1>
+  </div>
+  <p class="page-lead">{% translate "Bosogo помогает владельцу домиков принимать заявки без двойных броней, видеть занятость на месяцы вперёд, вовремя получать предоплату и готовить домик к заезду. Здесь коротко о каждом разделе и о том, что значат цифры." %}</p>
+
+  <nav class="help-toc" aria-label="{% translate "Содержание" %}">
+    <a href="#flow">{% translate "Как идёт бронь" %}</a>
+    <a href="#start">{% translate "Первые шаги" %}</a>
+    <a href="#sections">{% translate "Разделы кабинета" %}</a>
+    <a href="#statistics">{% translate "Статистика простыми словами" %}</a>
+    <a href="#guest">{% translate "Что видит гость" %}</a>
+    <a href="#faq">{% translate "Частые вопросы" %}</a>
+  </nav>
+
+  <section class="help-section" id="flow" aria-labelledby="flow-title">
+    <h2 id="flow-title">{% translate "Как идёт бронь" %}</h2>
+    <ol class="help-flow">
+      <li><strong>{% translate "Заявка" %}</strong><span>{% translate "Гость выбирает даты на витрине домика и оставляет имя и телефон. Или вы сами вносите бронь, принятую по телефону." %}</span></li>
+      <li><strong>{% translate "Резерв" %}</strong><span>{% translate "Даты сразу закрываются для других, пока гость вносит предоплату. Резерв с витрины держится 30 минут — в списке видно, сколько осталось." %}</span></li>
+      <li><strong>{% translate "Предоплата" %}</strong><span>{% translate "Гость видит сумму и вашу инструкцию по оплате. Кнопка «Напомнить о предоплате» в карточке открывает WhatsApp с готовым текстом." %}</span></li>
+      <li><strong>{% translate "Подтверждение" %}</strong><span>{% translate "Когда деньги пришли, нажмите «Подтвердить предоплату» в карточке брони. Даты остаются за гостем." %}</span></li>
+      <li><strong>{% translate "Заезд и выезд" %}</strong><span>{% translate "Сводка «Сегодня» над списком броней и утреннее сообщение бота подскажут, кто приезжает и уезжает." %}</span></li>
+      <li><strong>{% translate "Уборка" %}</strong><span>{% translate "После выезда появляется задача на уборку для смотрителя. Он отмечает её в Telegram, и домик готов к следующему гостю." %}</span></li>
+    </ol>
+  </section>
+
+  <section class="help-section" id="start" aria-labelledby="start-title">
+    <h2 id="start-title">{% translate "Первые шаги" %}</h2>
+    <ol class="help-steps">
+      <li><a href="{% url 'owner_setup' %}">{% translate "Добавьте домик и цены" %}</a> — {% translate "отдельно для будней и для пятницы с субботой." %}</li>
+      <li>{% translate "Откройте витрину в «Тариф и публикация» и поделитесь ссылкой в WhatsApp, Instagram или Telegram." %}</li>
+      <li>{% translate "Укажите сумму и способ предоплаты — гость увидит их на странице заявки." %}</li>
+      <li><a href="{% url 'owner_telegram' %}">{% translate "Подключите Telegram" %}</a> — {% translate "бот сообщит о новых заявках, уборках и сбоях." %}</li>
+      <li>{% translate "Назначьте смотрителя для уборок и закройте даты, когда домик недоступен." %}</li>
+    </ol>
+  </section>
+
+  <section class="help-section" id="sections" aria-labelledby="sections-title">
+    <h2 id="sections-title">{% translate "Разделы кабинета" %}</h2>
+    <div class="help-cards">
+      <article class="help-card" id="help-bookings">
+        <h3><a href="{% url 'owner_home' %}">{% translate "Брони" %}</a></h3>
+        <p>{% translate "Все заявки и брони. Сверху — сводка на сегодня: заезды, выезды, кто гостит и какие резервы ждут предоплату. Есть поиск по имени, телефону и домику." %}</p>
+      </article>
+      <article class="help-card" id="help-calendar">
+        <h3><a href="{% url 'owner_calendar' %}">{% translate "Календарь" %}</a></h3>
+        <p>{% translate "Занятость домиков по ночам. Вид «2 недели» — для ближайших дней, «Месяц» — для планирования, «Год» — чтобы увидеть брони на 12 месяцев вперёд. Свободная клетка добавляет бронь." %}</p>
+      </article>
+      <article class="help-card" id="help-tasks">
+        <h3><a href="{% url 'owner_tasks' %}">{% translate "Задачи" %}</a></h3>
+        <p>{% translate "Уборки после выезда: кто убирает, к какому времени нужно закончить до следующего заезда и что уже сделано." %}</p>
+      </article>
+      <article class="help-card" id="help-statistics">
+        <h3><a href="{% url 'owner_statistics' %}">{% translate "Статистика" %}</a></h3>
+        <p>{% translate "Загрузка домиков, деньги, откуда приходят гости и насколько вовремя проходят уборки. Ниже каждая цифра объяснена простыми словами." %}</p>
+      </article>
+      {% if is_owner %}<article class="help-card" id="help-setup">
+        <h3><a href="{% url 'owner_setup' %}">{% translate "Настройка объектов" %}</a></h3>
+        <p>{% translate "Домики, цены, витрина, предоплата, смотритель, телефон для гостей, синхронизация календаря с другими сайтами и прогноз погоды." %}</p>
+      </article>{% endif %}
+      {% if is_owner and show_promises %}<article class="help-card" id="help-attention">
+        <h3><a href="{% url 'owner_attention' %}">{% translate "Что требует внимания" %}</a></h3>
+        <p>{% translate "Короткий список того, что нужно решить сейчас: сбои на ближайшие дни и замены, которые гость уже согласовал." %}</p>
+      </article>{% endif %}
+      {% if is_owner and show_promises %}<article class="help-card" id="help-incidents">
+        <h3><a href="{% url 'owner_incidents' %}">{% translate "Инциденты" %}</a></h3>
+        <p>{% translate "Журнал поломок: например, сломалась баня или машина для трансфера. Bosogo покажет, каких гостей это задело, и предложит свободную замену." %}</p>
+      </article>{% endif %}
+      {% if is_owner and show_promises %}<article class="help-card" id="help-resources">
+        <h3><a href="{% url 'owner_resources' %}">{% translate "Ресурсы" %}</a></h3>
+        <p>{% translate "Всё, что бронируется вместе с домиком: баня, трансфер, сотрудники, оборудование. Здесь их можно добавить и временно отключить." %}</p>
+      </article>{% endif %}
+      {% if is_owner and show_promises %}<article class="help-card" id="help-simulation">
+        <h3><a href="{% url 'owner_simulation' %}">{% translate "Симулятор" %}</a></h3>
+        <p>{% translate "Безопасная проверка «а что если»: что будет с бронями, если баня сломается. Ничего не меняет в настоящих бронях." %}</p>
+      </article>{% endif %}
+      {% if is_owner %}<article class="help-card" id="help-subscription">
+        <h3><a href="{% url 'owner_subscriptions' %}">{% translate "Подписка" %}</a></h3>
+        <p>{% translate "Тариф, срок оплаты и история платежей за Bosogo. Если подписка закончится, витрина перестанет принимать новые заявки, но календарь и экспорт останутся." %}</p>
+      </article>{% endif %}
+      {% if is_owner %}<article class="help-card" id="help-exports">
+        <h3><a href="{% url 'owner_exports' %}">{% translate "Экспорт" %}</a></h3>
+        <p>{% translate "Скачать брони, кассу и залоги в таблицу CSV — для бухгалтера или Excel." %}</p>
+      </article>{% endif %}
+      {% if is_owner %}<article class="help-card" id="help-telegram">
+        <h3><a href="{% url 'owner_telegram' %}">Telegram</a></h3>
+        <p>{% translate "Подключение бота для владельца, менеджера и смотрителя. Бот присылает заявки, уборки и утреннюю сводку, а смотритель отмечает в нём готовность домика." %}</p>
+      </article>{% endif %}
+    </div>
+  </section>
+
+  <section class="help-section" id="statistics" aria-labelledby="stats-title">
+    <h2 id="stats-title">{% translate "Статистика простыми словами" %}</h2>
+    <dl class="help-terms">
+      <div><dt>{% translate "Доля забронированных (загрузка)" %}</dt><dd>{% translate "Сколько ночей из доступных были заняты гостями. 70% значит: из 10 свободных ночей 7 проданы. Ночи, которые вы закрыли сами, не считаются." %}</dd></div>
+      <div><dt>{% translate "Конверсия резервов" %}</dt><dd>{% translate "Какая часть резервов дошла до подтверждённой брони. Если она низкая, гости не успевают или не хотят вносить предоплату — стоит напоминать им." %}</dd></div>
+      <div><dt>{% translate "По источникам" %}</dt><dd>{% translate "Откуда пришли гости: витрина, телефон, WhatsApp, Instagram. Помогает понять, где реклама работает лучше." %}</dd></div>
+      <div><dt>{% translate "Касса" %}</dt><dd>{% translate "Сколько денег получено и возвращено за период и сколько гости ещё должны по подтверждённым броням." %}</dd></div>
+      <div><dt>{% translate "Залоги" %}</dt><dd>{% translate "Залог — сумма, которую гость оставляет на случай поломок. Видно, сколько получено, возвращено и удержано." %}</dd></div>
+      <div><dt>{% translate "Задержки уборки" %}</dt><dd>{% translate "Уборки, которые затянулись больше чем на сутки после выезда. В идеале здесь ноль." %}</dd></div>
+      {% if show_promises %}<div><dt>{% translate "Надёжность" %}</dt><dd>{% translate "Сколько броней задели поломки ресурсов и сколько из них удалось решить заменой." %}</dd></div>{% endif %}
+      {% if show_promises %}<div><dt>{% translate "Проверки к сроку" %}</dt><dd>{% translate "Обещания гостю — например, горячая вода или чистота — проверяются до заезда. Здесь видно, какая часть проверок сделана вовремя." %}</dd></div>{% endif %}
+    </dl>
+  </section>
+
+  <section class="help-section" id="guest" aria-labelledby="guest-title">
+    <h2 id="guest-title">{% translate "Что видит гость" %}</h2>
+    <ul class="help-list">
+      <li>{% translate "Витрину домика: фото, цены, календарь свободных дат на год вперёд с быстрым переходом к любому месяцу и кнопки ближайших свободных выходных." %}</li>
+      <li>{% translate "Страницу заявки: даты, сумму, инструкцию по предоплате, таймер резерва, кнопки связи с вами и «Добавить в календарь»." %}</li>
+      <li>{% translate "Если резерв истёк, а даты свободны, гость может забронировать их снова одной кнопкой." %}</li>
+      <li>{% translate "Всё это доступно на русском, кыргызском и английском." %}</li>
+    </ul>
+  </section>
+
+  <section class="help-section" id="faq" aria-labelledby="faq-title">
+    <h2 id="faq-title">{% translate "Частые вопросы" %}</h2>
+    <details class="help-faq"><summary>{% translate "Как внести бронь, принятую по телефону?" %}</summary><p>{% translate "Брони → «Добавить бронь», или нажмите на свободную клетку в календаре — домик и дата подставятся сами." %}</p></details>
+    <details class="help-faq"><summary>{% translate "Как посмотреть брони на несколько месяцев или год вперёд?" %}</summary><p>{% translate "Календарь → «Год»: двенадцать месяцев по каждому домику, каждый квадратик — ночь. Нажмите на месяц, чтобы открыть его по дням. Список «Перейти к месяцу» открывает любой месяц на два года вперёд." %}</p></details>
+    <details class="help-faq"><summary>{% translate "Как закрыть даты на ремонт или для себя?" %}</summary><p>{% translate "Календарь → «Закрыть даты». Эти ночи станут недоступны на витрине и не испортят статистику загрузки." %}</p></details>
+    <details class="help-faq"><summary>{% translate "Что будет, если гость не успел внести предоплату?" %}</summary><p>{% translate "Резерв истечёт, и даты снова станут свободными. Если деньги пришли позже, откройте карточку брони и оформите поздний перевод — Bosogo проверит, что даты ещё свободны." %}</p></details>
+    <details class="help-faq"><summary>{% translate "Как перенести даты брони?" %}</summary><p>{% translate "Откройте карточку брони → «Перенести даты». Календарь покажет только те ночи, которые свободны." %}</p></details>
+    <details class="help-faq"><summary>{% translate "Я сдаю домик ещё и на других сайтах. Как избежать двойных броней?" %}</summary><p>{% translate "В настройке домика есть ссылка iCal для других сайтов и импорт их календаря. Так занятые там ночи закроются и в Bosogo." %}</p></details>
+    <details class="help-faq"><summary>{% translate "Как получать уведомления на телефон?" %}</summary><p>{% translate "Ещё → Telegram → создайте ссылку для себя и откройте её в Telegram. Кабинет также можно добавить на главный экран телефона как приложение." %}</p></details>
+  </section>
+</main>
+{% endblock %}

@@ -13,6 +13,7 @@ const TEXT = {
     reset: "Сбросить",
     prev: "Предыдущий месяц",
     next: "Следующий месяц",
+    jump: "Перейти к месяцу",
     pickStart: "Выберите дату заезда",
     pickEnd: "Теперь выберите дату выезда",
     missing: "Выберите даты в календаре.",
@@ -29,6 +30,7 @@ const TEXT = {
     reset: "Тазалоо",
     prev: "Мурунку ай",
     next: "Кийинки ай",
+    jump: "Айга өтүү",
     pickStart: "Келүү күнүн тандаңыз",
     pickEnd: "Эми кетүү күнүн тандаңыз",
     missing: "Календардан күндөрдү тандаңыз.",
@@ -45,6 +47,7 @@ const TEXT = {
     reset: "Clear",
     prev: "Previous month",
     next: "Next month",
+    jump: "Go to month",
     pickStart: "Choose your check-in date",
     pickEnd: "Now choose your check-out date",
     missing: "Choose your dates in the calendar.",
@@ -249,6 +252,10 @@ function rangeCalendar(form, start, end) {
   const titles = el("div", "date-picker-titles");
   titles.setAttribute("aria-live", "polite");
   head.append(prev, titles, next);
+  // A month list jumps straight to any month of the bookable year, instead of tapping › many times.
+  const jumpRow = el("label", "date-jump-row");
+  const jump = el("select", "date-jump");
+  jumpRow.append(el("span", "date-jump-label", TEXT.jump), jump);
   const monthsBox = el("div", "date-picker-months");
   const foot = el("div", "date-picker-foot");
   const status = el("p", "date-picker-status");
@@ -269,7 +276,7 @@ function rangeCalendar(form, start, end) {
     input.type = "hidden";
     keep.append(input);
   }
-  root.append(ends, errors, head, monthsBox, foot, legend, keep);
+  root.append(ends, errors, jumpRow, head, monthsBox, foot, legend, keep);
   startField.replaceWith(root);
   if (endField !== startField) endField.remove();
 
@@ -373,6 +380,15 @@ function rangeCalendar(form, start, end) {
     if (minDay !== null || maxDay !== null) first = Math.max(first, minMonth);
     if (maxDay !== null) first = Math.min(first, addMonths(monthStart(maxDay), 1 - months));
     monthsBox.replaceChildren(...Array.from({ length: months }, (_, i) => monthBlock(addMonths(first, i))));
+    const lastMonth = monthStart(maxDay ?? addMonths(monthStart(todayKey), 12));
+    const options = [];
+    for (let month = minMonth; month <= addMonths(lastMonth, 1 - months); month = addMonths(month, 1)) {
+      const option = el("option", "", `${capital(fmt.month(month))} ${new Date(month).getUTCFullYear()}`);
+      option.value = String(month);
+      option.selected = month === first;
+      options.push(option);
+    }
+    jump.replaceChildren(...options);
     titles.textContent = Array.from({ length: months }, (_, i) => monthsBox.children[i].getAttribute("aria-label")).join(" · ");
     prev.disabled = first <= minMonth && (minDay !== null || first <= monthStart(todayKey));
     next.disabled = maxDay !== null && addMonths(first, months) > maxDay;
@@ -420,6 +436,10 @@ function rangeCalendar(form, start, end) {
   }
 
   // --- events ---
+  jump.addEventListener("change", () => {
+    first = Number(jump.value);
+    render();
+  });
   monthsBox.addEventListener("click", (event) => {
     const button = event.target.closest(".date-day");
     if (!button || button.dataset.locked !== undefined) return;

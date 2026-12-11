@@ -11,6 +11,7 @@
       <a class="button" href="{% url 'owner_add_cottage' %}">{% translate "Добавить объект" %}</a>
     </div>
   </div>
+  {% include "bookings/_page_lead.html" with text=_("Ваши объекты, цены, витрина и предоплата. Здесь же ссылка на витрину, которую можно отправить гостям.") anchor="help-setup" %}
   {% for message in messages %}
     <p class="owner-message {{ message.tags }}" role="status">{{ message }}</p>
   {% endfor %}

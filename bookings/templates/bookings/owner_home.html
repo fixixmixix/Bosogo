@@ -12,6 +12,12 @@
       <a class="button" href="{% url 'owner_add_cottage' %}">{% translate "Добавить объект" %}</a>
     {% endif %}
   </div>
+  {% include "bookings/_page_lead.html" with text=_("Все заявки и брони. Сверху — что происходит сегодня: нажмите на плитку, чтобы увидеть эти брони.") anchor="help-bookings" %}
+  <aside class="help-banner" data-dismiss-key="bosogo-help-banner" hidden>
+    <p><strong>{% translate "Впервые в Bosogo?" %}</strong> {% translate "За пять минут разберитесь, что где находится и что значат цифры." %}</p>
+    <a class="button" href="{% url 'owner_help' %}">{% translate "Как пользоваться" %}</a>
+    <button class="help-banner-close" type="button" data-dismiss aria-label="{% translate "Скрыть подсказку" %}">×</button>
+  </aside>
   {% if has_cottages %}
     <section class="today-strip" aria-labelledby="today-title">
       <h2 id="today-title" class="visually-hidden">{% translate "Сегодня" %}</h2>

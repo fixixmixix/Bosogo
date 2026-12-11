@@ -536,3 +536,6 @@ msgstr "Book these dates again"
 
 msgid "Поделиться"
 msgstr "Share"
+
+msgid "Перейти к месяцу"
+msgstr "Go to month"

@@ -1834,3 +1834,44 @@ class OwnerBookingListTests(OwnerWorkflowTests.__base__):
         Cottage.objects.filter(pk=self.cottage.pk).update(is_published=True)
         page = self.client.get(reverse("storefront", args=[self.cottage.slug]))
         self.assertContains(page, "data-page-share")
+
+    def test_calendar_month_view_covers_the_whole_month(self):
+        self.client.force_login(self.owner)
+        later = timezone.localdate().replace(day=1) + timedelta(days=200)
+        booking = self.booking(status=Booking.Status.CONFIRMED, arrival=later.replace(day=10))
+        page = self.client.get(reverse("owner_calendar"), {"view": "month", "start": later.isoformat()})
+        days = page.context["days"]
+        self.assertEqual(days[0], later.replace(day=1))
+        self.assertEqual((days[-1] + timedelta(days=1)).day, 1)
+        self.assertContains(page, reverse("owner_booking", args=[booking.reference]))
+        self.assertContains(page, 'aria-current="page">Месяц')
+
+    def test_calendar_year_view_counts_taken_nights_per_month(self):
+        self.client.force_login(self.owner)
+        first = timezone.localdate().replace(day=1)
+        stay_month = (first + timedelta(days=100)).replace(day=1)
+        Booking.objects.create(
+            cottage=self.cottage, request_key=uuid4(), guest_name="Гость года", guest_phone="+0000000000",
+            check_in=stay_month.replace(day=5), check_out=stay_month.replace(day=8), total_price=1,
+            status=Booking.Status.CONFIRMED, hold_expires_at=timezone.now(),
+        )
+        page = self.client.get(reverse("owner_calendar"), {"view": "year"})
+        (cottage, months), = page.context["year_rows"]
+        self.assertEqual(len(months), 12)
+        item = next(month for month in months if month["month"] == stay_month)
+        self.assertEqual((item["taken"], item["stays"]), (3, 1))
+        self.assertEqual(item["ticks"][4:8], ["confirmed", "confirmed", "confirmed", "free"])
+        self.assertContains(page, f"view=month&amp;start={stay_month:%Y-%m-%d}")
+        self.assertEqual(self.client.get(reverse("owner_calendar"), {"view": "nope", "start": "bad"}).status_code, 200)
+        self.assertEqual(self.client.get(reverse("owner_calendar"), {"view": "year", "start": "9999-12-31"}).status_code, 200)
+
+    def test_help_page_explains_every_section(self):
+        self.client.force_login(self.owner)
+        page = self.client.get(reverse("owner_help"))
+        self.assertContains(page, "Как пользоваться Bosogo")
+        for anchor in ("help-bookings", "help-calendar", "help-tasks", "help-statistics", "help-setup", "help-telegram"):
+            self.assertContains(page, f'id="{anchor}"')
+        self.assertContains(self.client.get(reverse("owner_home")), reverse("owner_help"))
+        self.assertContains(self.client.get(reverse("owner_statistics")), 'class="section-lead"')
+        self.client.force_login(self.cleaner.user)
+        self.assertEqual(self.client.get(reverse("owner_help")).status_code, 404)

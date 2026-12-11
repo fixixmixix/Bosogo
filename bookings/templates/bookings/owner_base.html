@@ -37,7 +37,7 @@
           {% endif %}
           {# Phones: the fifth tab opens a sheet with everything that does not fit in the bar. #}
           <details class="workspace-sheet" data-sheet>
-            <summary{% if route == 'owner_setup' or route == 'owner_add_cottage' or route|slice:':14' == 'owner_cottage_' or route == 'owner_attention' or route == 'owner_incidents' or route == 'owner_incident' or route == 'owner_resources' or route == 'owner_resource_edit' or route == 'owner_simulation' or route == 'owner_subscriptions' or route == 'owner_subscription_payments' or route == 'owner_exports' or route == 'owner_telegram' or route == 'owner_telegram_delivery' %} data-current{% endif %}><svg class="nav-icon" aria-hidden="true"><use href="#icon-more"/></svg><span>{% translate "Ещё" %}</span></summary>
+            <summary{% if route == 'owner_setup' or route == 'owner_add_cottage' or route|slice:':14' == 'owner_cottage_' or route == 'owner_attention' or route == 'owner_incidents' or route == 'owner_incident' or route == 'owner_resources' or route == 'owner_resource_edit' or route == 'owner_simulation' or route == 'owner_subscriptions' or route == 'owner_subscription_payments' or route == 'owner_exports' or route == 'owner_telegram' or route == 'owner_telegram_delivery' or route == 'owner_help' %} data-current{% endif %}><svg class="nav-icon" aria-hidden="true"><use href="#icon-more"/></svg><span>{% translate "Ещё" %}</span></summary>
             <div class="sheet-panel" role="group" aria-label="{% translate "Ещё" %}">
               <span class="sheet-handle" aria-hidden="true"></span>
               {% if is_owner %}
@@ -54,6 +54,7 @@
                   <a href="{% url 'owner_telegram' %}"{% if route == 'owner_telegram' or route == 'owner_telegram_delivery' %} aria-current="page"{% endif %}>Telegram</a>
                 </div>
               {% endif %}
+              <a class="sheet-help" href="{% url 'owner_help' %}"{% if route == 'owner_help' %} aria-current="page"{% endif %}>{% translate "Как пользоваться?" %}</a>
               <div class="sheet-footer">
                 <form method="post" action="{% url 'owner_logout' %}">
                   {% csrf_token %}
@@ -79,6 +80,7 @@
             </div>
           </details>
         {% endif %}
+        <a class="workspace-help" href="{% url 'owner_help' %}"{% if route == 'owner_help' %} aria-current="page"{% endif %}>{% translate "Как пользоваться?" %}</a>
       </nav>
     {% endwith %}
     <form class="workspace-session" method="post" action="{% url 'owner_logout' %}">

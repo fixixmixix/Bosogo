@@ -5,6 +5,7 @@
 {% block content %}
 <main id="main" class="wrap owner-main">
   <h1>{% translate "Подписка" %}</h1>
+  {% include "bookings/_page_lead.html" with text=_("Ваш тариф Bosogo и срок оплаты. Пока подписка активна, витрина принимает заявки.") anchor="help-subscription" %}
   <ul class="booking-list">
     {% for organization, subscription, status, paused in rows %}
       <li class="booking-panel">

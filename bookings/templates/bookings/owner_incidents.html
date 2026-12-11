@@ -5,6 +5,7 @@
 {% block content %}
 <main id="main" class="wrap owner-main">
   <h1>{% translate "Инциденты" %}</h1>
+  {% include "bookings/_page_lead.html" with text=_("Если что-то сломалось — баня, транспорт, оборудование, — запишите это здесь. Bosogo покажет задетые брони и свободные замены.") anchor="help-incidents" %}
   <section class="booking-panel">
     <h2>{% translate "Сообщить о сбое ресурса" %}</h2>
     <form method="post" class="owner-form">

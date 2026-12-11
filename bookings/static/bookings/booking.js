@@ -323,3 +323,31 @@ for (const button of document.querySelectorAll("[data-page-share]")) {
     }
   });
 }
+
+// Selects that only navigate (calendar month) apply at once; the button stays for no-JS use.
+for (const select of document.querySelectorAll("[data-autosubmit]")) {
+  const form = select.form;
+  form?.querySelector("[data-autosubmit-button]")?.setAttribute("hidden", "");
+  select.addEventListener("change", () => form?.requestSubmit());
+}
+
+// Owner calendar: open with today in view instead of the first day of the month.
+const todayColumn = document.querySelector(".calendar-scroll .calendar-head[aria-current='date']");
+if (todayColumn) {
+  const box = todayColumn.closest(".calendar-scroll");
+  const name = box.querySelector(".calendar-corner");
+  box.scrollLeft = Math.max(0, todayColumn.offsetLeft - (name?.offsetWidth || 0) - 8);
+}
+
+// A hint that can be closed for good on this device (the first-time help banner).
+for (const box of document.querySelectorAll("[data-dismiss-key]")) {
+  const key = box.dataset.dismissKey;
+  let closed = false;
+  try { closed = localStorage.getItem(key) === "1"; } catch { /* private mode */ }
+  if (closed) continue;
+  box.hidden = false;
+  box.querySelector("[data-dismiss]")?.addEventListener("click", () => {
+    box.hidden = true;
+    try { localStorage.setItem(key, "1"); } catch { /* private mode */ }
+  });
+}

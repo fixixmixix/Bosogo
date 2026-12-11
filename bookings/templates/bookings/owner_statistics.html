@@ -6,6 +6,7 @@
 <main id="main" class="wrap owner-main">
   <a class="nav-link" href="{% url 'owner_home' %}">{% translate "← Все брони" %}</a>
   <h1>{% translate "Статистика" %}</h1>
+  {% include "bookings/_page_lead.html" with text=_("Как работают ваши домики: загрузка, деньги, откуда приходят гости и вовремя ли проходят уборки. Под каждым блоком — что он значит.") anchor="statistics" %}
   <nav class="period-presets" aria-label="{% translate "Период отчёта" %}">
     {% for preset in presets %}
       <a class="nav-link" href="{% querystring date_from=preset.start|date:'Y-m-d' date_to=preset.end|date:'Y-m-d' format=None %}"{% if preset.current %} aria-current="true"{% endif %}>{{ preset.label }}</a>
@@ -39,7 +40,7 @@
     {% endfor %}
   </dl>
   <section class="booking-panel owner-form">
-    <h2>{% translate "По источникам" %}</h2>
+    <h2>{% translate "По источникам" %}</h2><p class="section-lead">{% translate "Откуда приходят гости и сколько резервов из каждого канала стали подтверждёнными бронями." %}</p>
     {% if sources %}
       <div class="calendar-scroll" tabindex="0" role="region" aria-label="{% translate "События по источникам" %}">
         <table class="calendar-table">
@@ -64,7 +65,7 @@
     {% endif %}
   </section>
   <section class="booking-panel owner-form">
-    <h2>{% translate "Загрузка" %}</h2>
+    <h2>{% translate "Загрузка" %}</h2><p class="section-lead">{% translate "Какая часть свободных ночей продана. Чем выше процент, тем лучше работает домик." %}</p>
     {% if occupancy.last_night %}
       <p class="intro">{{ occupancy.start|date:_("j E Y") }} — {{ occupancy.last_night|date:_("j E Y") }}</p>
     {% else %}
@@ -79,7 +80,7 @@
     <p class="hint">{% translate "Подтверждённые и завершённые брони по текущим объектам. Закрытые ночи исключены из доступных." %}</p>
   </section>
   <section class="booking-panel owner-form">
-    <h2>{% translate "Касса" %}</h2>
+    <h2>{% translate "Касса" %}</h2><p class="section-lead">{% translate "Сколько денег пришло и ушло за период и сколько гости ещё должны." %}</p>
     <dl class="receipt-details">
       <div><dt>{% translate "Платежи" %}</dt><dd>{{ receipts.count }}</dd></div>
       <div><dt>{% translate "Получено до вычета возвратов" %}</dt><dd>{% blocktranslate with total=receipts.total|money %}{{ total }} сом{% endblocktranslate %}</dd></div>
@@ -90,7 +91,7 @@
     <p class="hint">{% translate "Поступления и возвраты учитываются по дате операции. Остаток рассчитан на сегодня по подтверждённым и завершённым броням с заездом в выбранном периоде." %}</p>
   </section>
   <section class="booking-panel owner-form">
-    <h2>{% translate "Залоги" %}</h2>
+    <h2>{% translate "Залоги" %}</h2><p class="section-lead">{% translate "Залоги гостей на случай поломок: сколько получено, возвращено и удержано." %}</p>
     <dl class="receipt-details">
       {% for label, amount in deposits %}
         <div><dt>{{ label }}</dt><dd>{% blocktranslate with amount=amount|money %}{{ amount }} сом{% endblocktranslate %}</dd></div>
@@ -98,7 +99,7 @@
     </dl>
   </section>
   <section class="booking-panel owner-form">
-    <h2>{% translate "Задержки уборки" %}</h2>
+    <h2>{% translate "Задержки уборки" %}</h2><p class="section-lead">{% translate "Уборки, которые затянулись больше чем на сутки после выезда. Лучше всего, когда здесь ноль." %}</p>
     <dl class="receipt-details">
       <div><dt>{% translate "Открыты дольше 24 часов" %}</dt><dd>{{ cleaning_delay.overdue }}</dd></div>
       <div><dt>{% translate "Завершены позже 24 часов" %}</dt><dd>{{ cleaning_delay.completed_late }}</dd></div>
@@ -107,14 +108,14 @@
   </section>
   {% if reliability %}
     <section class="booking-panel owner-form">
-      <h2>{% translate "Надёжность" %}</h2>
+      <h2>{% translate "Надёжность" %}</h2><p class="section-lead">{% translate "Как поломки ресурсов задели брони и сколько из них удалось решить заменой." %}</p>
       <p class="hint">{% translate "По организациям, где у вас роль владельца. Общий ресурс учитывается, когда инцидент затронул бронь или резерв выбранного домика." %}</p>
       <dl class="receipt-details">
         {% for label, total in reliability.incident_metrics %}
           <div><dt>{{ label }}</dt><dd>{{ total|default_if_none:"—" }}</dd></div>
         {% endfor %}
       </dl>
-      <h3>{% translate "Проверки к сроку" %}</h3>
+      <h3>{% translate "Проверки к сроку" %}</h3><p class="section-lead">{% translate "Какая часть обещаний гостю — чистота, горячая вода и другое — проверена до заезда." %}</p>
       {% if reliability.checks %}
         <div class="calendar-scroll" tabindex="0" role="region" aria-label="{% translate "Проверки обещаний к сроку" %}">
           <table class="calendar-table">
