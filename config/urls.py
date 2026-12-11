@@ -19,6 +19,7 @@ urlpatterns = [
     path("cottages/<slug:slug>/", views.storefront, name="storefront"),
     path("calendars/<str:token>.ics", calendar_feeds.cottage_calendar_feed, name="cottage_calendar_feed"),
     path("reservation/<uuid:reference>/", views.reservation, name="reservation"),
+    path("reservation/<uuid:reference>/calendar.ics", views.reservation_calendar, name="reservation_calendar"),
     path("passport/<str:token>/", passport.guest_passport, name="guest_passport"),
     path("owner/", dashboard.home, name="owner_home"),
     path("owner/tasks/", dashboard.tasks, name="owner_tasks"),

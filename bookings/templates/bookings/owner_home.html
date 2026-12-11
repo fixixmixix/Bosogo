@@ -13,14 +13,29 @@
     {% endif %}
   </div>
   {% if has_cottages %}
+    <section class="today-strip" aria-labelledby="today-title">
+      <h2 id="today-title" class="visually-hidden">{% translate "Сегодня" %}</h2>
+      <a class="today-tile" href="{% querystring show="upcoming" cleaning=None page=None q=None %}">
+        <span class="today-count">{{ summary.arrivals|length }}</span><span>{% translate "Заезды сегодня" %}</span>
+      </a>
+      <a class="today-tile" href="{% querystring show="upcoming" cleaning=None page=None q=None %}">
+        <span class="today-count">{{ summary.departures|length }}</span><span>{% translate "Выезды сегодня" %}</span>
+      </a>
+      <a class="today-tile" href="{% querystring show="upcoming" cleaning=None page=None q=None %}">
+        <span class="today-count">{{ summary.staying|length }}</span><span>{% translate "Сейчас гостят" %}</span>
+      </a>
+      <a class="today-tile{% if summary.holds %} is-attention{% endif %}" href="{% querystring show="holds" cleaning=None page=None q=None %}"{% if holds %} aria-current="page"{% endif %}>
+        <span class="today-count">{{ summary.holds|length }}</span><span>{% translate "Ждут предоплату" %}</span>
+      </a>
+    </section>
     <div class="booking-toolbar">
       <nav class="owner-tabs" aria-label="{% translate "Фильтр броней" %}">
-        <a href="{% querystring show=None cleaning=None page=None %}"{% if not pending_cleaning and not upcoming %} aria-current="page"{% endif %}>{% translate "Все брони" %}</a>
+        <a href="{% querystring show=None cleaning=None page=None %}"{% if not pending_cleaning and not upcoming and not holds %} aria-current="page"{% endif %}>{% translate "Все брони" %}</a>
         <a href="{% querystring show="upcoming" cleaning=None page=None %}"{% if upcoming %} aria-current="page"{% endif %}>{% translate "Ближайшие" %}</a>
         <a href="{% querystring cleaning="pending" show=None page=None %}"{% if pending_cleaning %} aria-current="page"{% endif %}>{% translate "Ожидают уборки" %}</a>
       </nav>
       <form class="booking-search" method="get" role="search">
-        {% if upcoming %}<input type="hidden" name="show" value="upcoming">{% endif %}
+        {% if upcoming or holds %}<input type="hidden" name="show" value="{% if holds %}holds{% else %}upcoming{% endif %}">{% endif %}
         {% if pending_cleaning %}<input type="hidden" name="cleaning" value="pending">{% endif %}
         <label class="visually-hidden" for="booking-search">{% translate "Поиск по имени, телефону или домику" %}</label>
         <input id="booking-search" type="search" name="q" value="{{ query }}" placeholder="{% translate "Имя, телефон или домик" %}" autocomplete="off" enterkeyhint="search">
@@ -62,6 +77,8 @@
     {% endif %}
   {% elif query %}
     <p class="owner-empty">{% blocktranslate %}По запросу «{{ query }}» ничего не нашлось. Проверьте написание или ищите по последним цифрам телефона.{% endblocktranslate %}</p>
+  {% elif holds %}
+    <p class="owner-empty">{% translate "Нет резервов, которые ждут предоплату." %}</p>
   {% elif upcoming %}
     <p class="owner-empty">{% translate "Ближайших заездов нет. Подтверждённые брони и живые резервы появятся здесь." %}</p>
   {% elif pending_cleaning %}

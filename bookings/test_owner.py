@@ -1660,3 +1660,37 @@ class OwnerBookingListTests(OwnerWorkflowTests.__base__):
         self.client.force_login(self.owner)
 
         self.assertContains(self.client.get(reverse("owner_booking", args=[booking.reference])), "https://wa.me/996555123456")
+
+    def test_today_tiles_count_and_holds_filter(self):
+        today = timezone.localdate()
+        arriving = self.booking(status=Booking.Status.CONFIRMED, arrival=today)
+        leaving = self.booking(status=Booking.Status.CONFIRMED, arrival=today - timedelta(days=1))
+        hold = self.booking(arrival=today + timedelta(days=4))
+        self.booking(arrival=today + timedelta(days=5), expires=timezone.now() - timedelta(minutes=1))
+        self.client.force_login(self.owner)
+
+        page = self.client.get(reverse("owner_home"))
+        summary = page.context["summary"]
+        self.assertEqual([b.pk for b in summary.arrivals], [arriving.pk])
+        self.assertEqual([b.pk for b in summary.departures], [leaving.pk])
+        self.assertEqual([b.pk for b in summary.holds], [hold.pk])
+        self.assertContains(page, "Ждут предоплату")
+
+        holds = self.client.get(reverse("owner_home"), {"show": "holds"})
+        self.assertEqual([b.pk for b in holds.context["page"]], [hold.pk])
+
+    def test_guest_can_download_the_stay_for_a_calendar(self):
+        booking = self.booking(status=Booking.Status.CONFIRMED, arrival=timezone.localdate() + timedelta(days=3))
+        page = self.client.get(reverse("reservation", args=[booking.reference]))
+        url = reverse("reservation_calendar", args=[booking.reference])
+        self.assertContains(page, url)
+
+        response = self.client.get(url)
+        self.assertEqual(response["Content-Type"], "text/calendar; charset=utf-8")
+        body = response.content.decode()
+        self.assertIn(f"DTSTART;VALUE=DATE:{booking.check_in:%Y%m%d}\r\n", body)
+        self.assertIn(f"DTEND;VALUE=DATE:{booking.check_out:%Y%m%d}\r\n", body)
+        self.assertIn("SUMMARY:Отдых: Домик", body)
+
+        Booking.objects.filter(pk=booking.pk).update(status=Booking.Status.CANCELLED)
+        self.assertEqual(self.client.get(url).status_code, 404)

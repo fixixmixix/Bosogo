@@ -95,6 +95,9 @@
         {% endif %}
       </section>
     {% endif %}
+    {% if active_hold or state == "confirmed" %}
+      <a class="nav-link ics-add" href="{% url 'reservation_calendar' booking.reference %}" download>📅 {% translate "Добавить в календарь" %}</a>
+    {% endif %}
     {% if booking.cottage.is_published %}
       <a class="button" href="{% url 'storefront' booking.cottage.slug %}">{% if state == "expired" %}{% translate "Выбрать даты заново" %}{% else %}{% translate "Вернуться к домику" %}{% endif %}</a>
     {% endif %}

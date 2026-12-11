@@ -16,7 +16,9 @@ from aiogram.types import (
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.utils import timezone, translation
+from django.utils.formats import date_format
 from django.utils.translation import gettext as _
+from django.db.models import Q
 
 from .incidents import (
     MAX_PHOTO_BYTES,
@@ -35,6 +37,7 @@ from .promises import LOCAL
 from .readiness import record_staff_evidence, staff_check_promises, upcoming_staff_checks
 from .resource_incidents import impacted_bookings, report_staff_outage, staff_outage_resources
 from .operations import cleaning_plans, cleaning_tasks_for_chat, upcoming_cleaning_tasks
+from .today import today_summary
 from .services import BookingRejected, finish_cleaning_in_telegram, start_cleaning_in_telegram
 
 
@@ -90,6 +93,7 @@ def help_text():
         "",
         _("Владелец получает здесь новые заявки и сбои. Смотритель — уборки после выезда."),
         "",
+        _("/today — заезды, выезды и резервы на сегодня"),
         _("/tasks — мои уборки и кнопки «Начать» и «Завершить»"),
         _("/ready — проверки готовности перед заездом"),
         _("/outage — сообщить о сбое бани или другого ресурса"),
@@ -432,6 +436,54 @@ async def show_outage(callback: CallbackQuery):
     await callback.bot.send_message(chat_id, "\n".join(lines), **HTML)
 
 
+def chat_bookings(chat_id):
+    """Bookings this chat may see: all cottages for owners and managers, assigned cottages for cleaners."""
+    members = Membership.objects.filter(telegram_chat_id=chat_id, user__is_active=True)
+    managed = members.filter(role__in=(Membership.Role.OWNER, Membership.Role.MANAGER))
+    return Booking.objects.filter(
+        Q(cottage__organization_id__in=managed.values("organization_id"))
+        | Q(cottage__cleaner__in=members.filter(role=Membership.Role.CLEANER)),
+    )
+
+
+def today_text(chat_id):
+    if not Membership.objects.filter(telegram_chat_id=chat_id, user__is_active=True).exists():
+        return None
+    summary = today_summary(chat_bookings(chat_id))
+    lines = ["📅 <b>" + _("Сегодня, {day}").format(day=date_format(summary.day, _("j E"))) + "</b>"]
+    if summary.empty:
+        lines.append(_("Заездов, выездов и открытых резервов нет."))
+        return "\n".join(lines)
+    groups = (
+        (_("Заезды"), summary.arrivals),
+        (_("Выезды"), summary.departures),
+        (_("Гостят"), summary.staying),
+        (_("Ждут предоплату"), summary.holds),
+    )
+    for title, bookings in groups:
+        if not bookings:
+            continue
+        lines.append(f"\n<b>{title}</b> · {len(bookings)}")
+        lines.extend(
+            f"• {e(booking.cottage.name)} · {booking.check_in:%d.%m}–{booking.check_out:%d.%m}"
+            for booking in bookings[:10]
+        )
+        if len(bookings) > 10:
+            lines.append(_("…и ещё {count}").format(count=len(bookings) - 10))
+    return "\n".join(lines)
+
+
+@router.message(Command("today"))
+@from_message
+async def show_today(message: Message):
+    text = await sync_to_async(today_text)(message.chat.id)
+    if text is None:
+        await message.answer(_("Сначала подключите Telegram по ссылке из кабинета."))
+        return
+    rows = link_row(_("Открыть брони"), "/owner/")
+    await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None, **HTML)
+
+
 def link_row(text, path):
     url = cabinet_link(path)
     return [[InlineKeyboardButton(text=text, url=url)]] if url else []
@@ -524,6 +576,7 @@ def profile_texts(language):
     with translation.override(language):
         return {
             "commands": [
+                BotCommand(command="today", description=_("Сегодня: заезды и выезды")),
                 BotCommand(command="tasks", description=_("Мои уборки")),
                 BotCommand(command="ready", description=_("Проверки готовности")),
                 BotCommand(command="outage", description=_("Сообщить о сбое")),

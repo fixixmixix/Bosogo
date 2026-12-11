@@ -503,3 +503,12 @@ msgstr "Something went wrong"
 
 msgid "Обновите страницу через минуту. Если ошибка повторится, напишите владельцу."
 msgstr "Reload the page in a minute. If it happens again, message the host."
+
+msgid "Добавить в календарь"
+msgstr "Add to calendar"
+
+msgid "Отдых: {name}"
+msgstr "Stay: {name}"
+
+msgid "Ваша бронь в Bosogo. Подробности: {link}"
+msgstr "Your Bosogo booking. Details: {link}"
