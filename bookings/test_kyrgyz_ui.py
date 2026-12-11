@@ -194,7 +194,8 @@ class KyrgyzPassportLabelTests(TransactionTestCase):
 
         source = Path(__file__).with_name("readiness.py").read_text(encoding="utf-8")
         states = set(re.findall(r'return (?:gettext_lazy\()?"([^"]+)"\)?, ', source))
-        labels = {str(label) for _, label in Promise.Kind.choices}
+        with translation.override("ru"):
+            labels = {str(label) for _, label in Promise.Kind.choices}
         self.assertIn("Недостаточно данных", states)
         with translation.override("ky"):
             missing = sorted(

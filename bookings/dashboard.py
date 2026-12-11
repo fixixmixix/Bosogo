@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
-from django.utils.translation import gettext_lazy as _
+from django.utils.translation import get_language, gettext_lazy as _
 
 from .availability import busy_nights, busy_nights_by_cottage
 from .exports import (
@@ -1053,10 +1053,13 @@ def telegram_settings(request):
             if action != "issue":
                 raise Http404
             if settings.TELEGRAM_BOT_USERNAME:
-                token = issue_invite(member.pk)
+                token = issue_invite(member.pk, get_language())
                 token_link = f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}?start={token}"
     return render(
         request,
         "bookings/owner_telegram.html",
-        {"members": members, "token_link": token_link, "bot_ready": bool(settings.TELEGRAM_BOT_USERNAME)},
+        {
+            "members": members, "token_link": token_link,
+            "bot_ready": bool(settings.TELEGRAM_BOT_USERNAME), "bot_username": settings.TELEGRAM_BOT_USERNAME,
+        },
     )
