@@ -199,5 +199,29 @@
       </ul>
     </section>
   {% endif %}
+  {% if timeline|length > 1 %}
+    <section class="owner-form booking-timeline" aria-labelledby="timeline-title">
+      <h2 id="timeline-title">{% translate "История брони" %}</h2>
+      <p class="section-lead">{% translate "Что и когда происходило с этой бронью — удобно, если гость звонит с вопросом или нужно вспомнить, кто принял деньги." %}</p>
+      <ol class="timeline">
+        {% for event in timeline %}
+          <li class="timeline-item" data-kind="{{ event.kind }}">
+            <time datetime="{{ event.at|date:'c' }}">{{ event.at|date:_("j E Y, H:i") }}</time>
+            <span>{% if event.kind == "created" %}{% if booking.source %}{% blocktranslate with source=booking.get_source_display %}Бронь создана · {{ source }}{% endblocktranslate %}{% else %}{% translate "Бронь создана" %}{% endif %}
+            {% elif event.kind == "confirmed" %}{% translate "Предоплата получена, бронь подтверждена" %}
+            {% elif event.kind == "expired" %}{% translate "Резерв истёк без предоплаты" %}
+            {% elif event.kind == "supplement" %}{% blocktranslate with amount=event.item.amount|money method=event.item.get_method_display %}Внесено {{ amount }} сом · {{ method }}{% endblocktranslate %}{% if event.item.recorded_by %} · {{ event.item.recorded_by.get_username }}{% endif %}
+            {% elif event.kind == "refund" %}{% blocktranslate with amount=event.item.amount|money method=event.item.get_method_display %}Возвращено {{ amount }} сом · {{ method }}{% endblocktranslate %}{% if event.item.recorded_by %} · {{ event.item.recorded_by.get_username }}{% endif %}
+            {% elif event.kind == "moved" %}{% blocktranslate with old_in=event.item.old_check_in|date:_("j E") old_out=event.item.old_check_out|date:_("j E") new_in=event.item.new_check_in|date:_("j E") new_out=event.item.new_check_out|date:_("j E") %}Даты перенесены: {{ old_in }} – {{ old_out }} → {{ new_in }} – {{ new_out }}{% endblocktranslate %}
+            {% elif event.kind == "checkout" %}{% translate "Гость выехал" %}
+            {% elif event.kind == "cleaning_started" %}{% translate "Уборка начата" %}{% if event.item.cleaner %} · {{ event.item.cleaner.user.get_username }}{% endif %}
+            {% elif event.kind == "cleaning_done" %}{% translate "Уборка завершена" %}{% if event.item.cleaner %} · {{ event.item.cleaner.user.get_username }}{% endif %}
+            {% elif event.kind == "cancelled" %}{% translate "Бронь отменена, даты освобождены" %}
+            {% elif event.kind == "anonymized" %}{% translate "Контакты гостя удалены" %}{% endif %}</span>
+          </li>
+        {% endfor %}
+      </ol>
+    </section>
+  {% endif %}
 </main>
 {% endblock %}
