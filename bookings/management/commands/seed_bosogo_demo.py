@@ -10,6 +10,10 @@ from bookings.promises import Slot, cottage_resource, local_time
 from bookings.services import create_manual_booking
 
 
+# The two guests whose evening sauna slots the outage scenario breaks.
+DEMO_GUESTS = ("Айбек Сатыбалдиев", "Нуриза Абдыкалыкова")
+
+
 class Command(BaseCommand):
     help = "Create reproducible Promise Engine fixtures in the existing BosoGo demo organization."
 
@@ -23,10 +27,10 @@ class Command(BaseCommand):
             raise CommandError("Set up the local BosoGo demo owner and cottage first.")
         org = owner.organization
         cottages = []
-        for name, capacity in (("A", 8), ("B", 12), ("C", 12)):
+        for name, title, capacity in (("A", "Тулпар", 8), ("B", "Ала-Арча", 12), ("C", "Көк-Жал", 12)):
             cottage, created = Cottage.objects.get_or_create(
                 slug=f"bosogo-40-{name.lower()}",
-                defaults={"organization": org, "name": f"Демо-домик {name}", "location": "Демо",
+                defaults={"organization": org, "name": f"Коттедж «{title}»", "location": "Чолпон-Ата, Ысык-Көл",
                           "weekday_price": 6500, "weekend_price": 8500, "is_demo": True},
             )
             if cottage.organization_id != org.pk or not cottage.is_demo:
@@ -39,20 +43,20 @@ class Command(BaseCommand):
         saunas = []
         for name in ("S1", "S2"):
             sauna, _ = Resource.objects.get_or_create(
-                organization=org, name=f"Демо-баня {name}", kind=Resource.Kind.SAUNA,
+                organization=org, name=f"Баня {name}", kind=Resource.Kind.SAUNA,
             )
             saunas.append(sauna)
-        for name in ("N1", "N2"):
-            Resource.objects.get_or_create(organization=org, name=f"Демо-смотритель {name}", kind=Resource.Kind.STAFF)
+        for name in ("Нурбек", "Айдай"):
+            Resource.objects.get_or_create(organization=org, name=f"Смотритель {name}", kind=Resource.Kind.STAFF)
         day = timezone.localdate() + timedelta(days=1)
-        for cottage, hour, label in zip(cottages, (17, 19), ("DEMO-21", "DEMO-22")):
-            key = uuid5(NAMESPACE_URL, f"bosogo/demo/v4/{day.isoformat()}/{label}")
+        for cottage, hour, label in zip(cottages, (17, 19), DEMO_GUESTS):
+            key = uuid5(NAMESPACE_URL, f"bosogo/demo/v5/{day.isoformat()}/{label}")
             if Booking.objects.filter(cottage=cottage, request_key=key).exists():
                 continue
             create_manual_booking(
                 owner.user_id, cottage, check_in=day, check_out=day + timedelta(days=1),
-                guest_name=label, guest_phone="+0000000000", request_key=key,
+                guest_name=label, guest_phone="+996700000000", request_key=key,
                 source=Booking.Source.OTHER, guest_count=6, prepayment_amount=1000,
                 services=(Slot(saunas[0], local_time(day, hour), local_time(day, hour + 2)),),
             )
-        self.stdout.write("BosoGo 4.0 demo ready. Simulate failure of Демо-баня S1 in the owner dashboard.")
+        self.stdout.write("BosoGo 4.0 demo ready. Simulate failure of Баня S1 in the owner dashboard.")

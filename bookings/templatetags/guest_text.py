@@ -1,3 +1,5 @@
+import re
+
 from django import template
 from django.utils import timezone
 from django.utils.translation import get_language, gettext
@@ -21,15 +23,22 @@ def demo_text(value):
     return gettext(value) if value in DEMO_COTTAGE.values() else value
 
 
-DEMO_SAUNA = "Демо-баня "
+SAUNA_NUMBER = re.compile(r"(?:Демо-баня|Баня) (S[0-9]+)")
+
+
+def sauna_label(name):
+    """The short label of a numbered sauna ("Баня S1" -> "S1"); None for any name the owner wrote freely."""
+    match = SAUNA_NUMBER.fullmatch(name)
+    return match[1] if match else None
 
 
 def guest_resource_name(name):
-    """Name of a sauna or transfer as guests see it: the demo's "Демо-баня S1" becomes "Баня · S1" in the guest's language."""
+    """Name of a sauna or transfer as guests see it: "Баня S1" becomes "Баня · S1" in the guest's language."""
     from django.utils.translation import gettext
 
-    if name.startswith(DEMO_SAUNA):
-        return f"{gettext('Баня')} · {name.removeprefix(DEMO_SAUNA)}"
+    label = sauna_label(name)
+    if label is not None:
+        return f"{gettext('Баня')} · {label}"
     return name
 
 

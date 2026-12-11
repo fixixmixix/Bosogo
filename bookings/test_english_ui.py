@@ -120,6 +120,7 @@ class GuestTextFilterTests(TransactionTestCase):
             self.assertEqual(guest_resource_name("Баня у озера"), "Баня у озера")
         with translation.override("ky"):
             self.assertEqual(guest_resource_name("Демо-баня S1"), "Мончо · S1")
+            self.assertEqual(guest_resource_name("Баня S2"), "Мончо · S2")
 
 
 class EnglishCatalogTests(TransactionTestCase):
