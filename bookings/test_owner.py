@@ -1743,3 +1743,27 @@ class OwnerBookingListTests(OwnerWorkflowTests.__base__):
         self.assertContains(page, f'<link rel="canonical" href="{url}">', html=False)
         self.assertContains(page, 'content="http://localhost/static/', html=False)
         self.assertContains(page, "сом за ночь")
+
+    def test_free_weekends_skip_taken_nights(self):
+        from datetime import date
+
+        from .availability import free_weekends
+
+        monday = date(2027, 3, 1)
+        busy = {"busy": ["2027-03-06", "2027-03-12"]}
+        self.assertEqual(free_weekends(busy, monday), [
+            (date(2027, 3, 19), date(2027, 3, 21)),
+            (date(2027, 3, 26), date(2027, 3, 28)),
+            (date(2027, 4, 2), date(2027, 4, 4)),
+        ])
+        friday = date(2027, 3, 5)
+        self.assertEqual(free_weekends({"busy": []}, friday, count=1), [(friday, date(2027, 3, 7))])
+
+    def test_storefront_offers_free_weekend_chips(self):
+        Cottage.objects.filter(pk=self.cottage.pk).update(is_published=True)
+        page = self.client.get(reverse("storefront", args=[self.cottage.slug]))
+        weekends = page.context["weekends"]
+        self.assertEqual(len(weekends), 3)
+        check_in, check_out = weekends[0]
+        self.assertEqual(check_in.weekday(), 4)
+        self.assertContains(page, f'data-check-in="{check_in:%Y-%m-%d}" data-check-out="{check_out:%Y-%m-%d}"')

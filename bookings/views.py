@@ -14,7 +14,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_safe
 
 from .forms import StorefrontBookingForm
-from .availability import busy_nights
+from .availability import busy_nights, free_weekends
 from .gallery import demo_gallery
 from .models import Booking, Cottage, Resource, ResourceReservation
 from .services import BookingRejected, reserve
@@ -114,10 +114,11 @@ def storefront(request, slug):
         else:
             status = 400
 
+    availability = busy_nights(cottage, today)
     return render(
         request, "bookings/storefront.html", {"cottage": cottage, "form": form, "paused": paused,
          "gallery": demo_gallery() if cottage.is_demo else (),
-         "availability": busy_nights(cottage, today)}, status=status
+         "availability": availability, "weekends": free_weekends(availability, today)}, status=status
     )
 
 

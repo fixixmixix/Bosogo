@@ -168,6 +168,22 @@ for (const group of document.querySelectorAll("[data-copy-group]")) {
   });
 }
 
+// On phones the system share sheet sends the storefront link straight to WhatsApp, Telegram or Instagram.
+if (navigator.share) {
+  for (const button of document.querySelectorAll("[data-share-button]")) {
+    const field = button.closest("[data-copy-group]")?.querySelector("[data-copy-value]");
+    if (!field) continue;
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.share({ title: button.dataset.shareTitle, url: field.value });
+      } catch {
+        // Closing the share sheet is not an error worth showing.
+      }
+    });
+  }
+}
+
 const countdown = document.querySelector("[data-hold-ms]");
 
 if (countdown) {
@@ -256,4 +272,30 @@ for (const gallery of document.querySelectorAll("[data-gallery]")) {
   gallery.querySelector("[data-gallery-bar]").hidden = false;
   dotBox.hidden = false;
   gallery.dataset.ready = "";
+}
+
+// Storefront: one tap on a free weekend fills both dates.
+for (const box of document.querySelectorAll("[data-quick-dates]")) {
+  const form = box.closest("form");
+  const start = form?.elements.check_in;
+  const end = form?.elements.check_out;
+  if (!start || !end) continue;
+  const mark = () => {
+    for (const chip of box.querySelectorAll(".quick-date")) {
+      chip.setAttribute("aria-pressed", String(chip.dataset.checkIn === start.value && chip.dataset.checkOut === end.value));
+    }
+  };
+  box.addEventListener("click", (event) => {
+    const chip = event.target.closest(".quick-date");
+    if (!chip) return;
+    for (const [input, value] of [[start, chip.dataset.checkIn], [end, chip.dataset.checkOut]]) {
+      input.value = value;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    form.dispatchEvent(new Event("bosogo:dates"));
+    mark();
+  });
+  form.addEventListener("change", mark);
+  box.hidden = false;
+  mark();
 }

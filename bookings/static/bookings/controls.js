@@ -457,6 +457,20 @@ function rangeCalendar(form, start, end) {
     else return;
     event.preventDefault();
   });
+  // Quick date chips write both inputs, then ask the calendar to show the new range.
+  form.addEventListener("bosogo:dates", () => {
+    from = parseDay(start.value);
+    to = parseDay(end.value);
+    if (from !== null && to !== null && to <= from) to = null;
+    active = "start";
+    preview = null;
+    if (from !== null) {
+      first = monthStart(from);
+      focusDay = from;
+    }
+    sync();
+    render();
+  });
   if (data.sets) {
     // Owner forms: the taken nights follow the cottage picked above the calendar.
     form.addEventListener("change", (event) => {

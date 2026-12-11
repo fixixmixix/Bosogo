@@ -105,6 +105,14 @@
               {% include "bookings/_field.html" with field=form.check_in extra_class="date-part" %}
               {% include "bookings/_field.html" with field=form.check_out extra_class="date-part" %}
             </div>
+            {% if weekends %}
+              <div class="quick-dates" data-quick-dates hidden>
+                <span class="quick-dates-label">{% translate "Свободные выходные:" %}</span>
+                {% for check_in, check_out in weekends %}
+                  <button type="button" class="quick-date" data-check-in="{{ check_in|date:"Y-m-d" }}" data-check-out="{{ check_out|date:"Y-m-d" }}">{{ check_in|date:"j" }}–{{ check_out|date:_("j E") }}</button>
+                {% endfor %}
+              </div>
+            {% endif %}
             {% if form.guest_count %}
               <div class="field guest-field" data-stepper>
                 {{ form.guest_count.label_tag }}
