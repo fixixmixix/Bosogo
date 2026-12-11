@@ -17,10 +17,13 @@
   align-self: start;
   max-height: 100dvh;
   overflow: auto;
+  /* A short window still scrolls the menu with the wheel or touch, without a bar beside it. */
+  scrollbar-width: none;
   border: 0;
   background: var(--side);
   color: var(--side-text);
 }
+.owner-shell .site-header::-webkit-scrollbar { display: none; }
 .owner-shell .header-inner {
   display: flex;
   flex-direction: column;
@@ -777,7 +780,17 @@
   background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%2359645c' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E") no-repeat right .8rem center;
   color: var(--ink); font: inherit; font-weight: 650; appearance: none; cursor: pointer;
 }
-.year-cottage { margin: 1.25rem 0 1.5rem; }
+.year-layout { scroll-margin-top: 1rem; display: grid; grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr); gap: 1.25rem; align-items: start; margin: 1rem 0 1.25rem; }
+.year-objects { position: sticky; top: 1rem; max-height: calc(100dvh - 2rem); overflow: auto; scrollbar-width: thin; }
+.year-objects ul { display: grid; gap: .25rem; margin: 0; padding: 0; list-style: none; }
+.year-objects a { display: grid; gap: .1rem; padding: .55rem .75rem; border-radius: 10px; color: var(--ink); text-decoration: none; transition: background var(--fast, 150ms) ease; }
+.year-objects a:hover { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); text-decoration: none; }
+.year-objects a:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.year-objects a[aria-current] { background: var(--green); color: #fff; box-shadow: none; }
+.year-object-name { font-weight: 650; font-size: .92rem; overflow-wrap: anywhere; }
+.year-object-load { color: var(--muted); font-size: .78rem; }
+.year-objects a[aria-current] .year-object-load { color: rgb(255 255 255 / .78); }
+.year-cottage { margin: 0; }
 .year-cottage h2 { margin: 0 0 .6rem; font-size: 1.05rem; }
 .year-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .6rem; margin: 0; padding: 0; list-style: none; }
 .year-month { display: grid; gap: .4rem; padding: .7rem; border-radius: var(--radius-m, 12px); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; }
@@ -799,6 +812,12 @@
   .calendar-view { flex: 1; justify-content: center; }
   .calendar-jump label { display: none; }
   .year-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* On a phone the list becomes one row of objects to swipe through above the months. */
+  .year-layout { grid-template-columns: minmax(0, 1fr); scroll-margin-top: 5rem; }
+  .year-objects { position: static; max-height: none; overflow-x: auto; scrollbar-width: none; }
+  .year-objects::-webkit-scrollbar { display: none; }
+  .year-objects ul { display: flex; gap: .4rem; }
+  .year-objects a { white-space: nowrap; box-shadow: inset 0 0 0 1px var(--line); background: var(--surface); }
 }
 .calendar-table.is-long { min-width: calc(10.5rem + var(--days, 31) * 2.75rem); }
 @media (max-width: 860px) { .calendar-table.is-long { min-width: calc(7.5rem + var(--days, 31) * 2.6rem); } }

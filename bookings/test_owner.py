@@ -1876,6 +1876,30 @@ class OwnerBookingListTests(OwnerWorkflowTests.__base__):
         self.assertEqual(self.client.get(reverse("owner_calendar"), {"view": "nope", "start": "bad"}).status_code, 200)
         self.assertEqual(self.client.get(reverse("owner_calendar"), {"view": "year", "start": "9999-12-31"}).status_code, 200)
 
+    def test_calendar_year_view_lists_objects_and_shows_one(self):
+        self.client.force_login(self.owner)
+        second = Cottage.objects.create(
+            organization=self.cottage.organization, name="Баня-домик", slug="second-cottage",
+            weekday_price=5000, weekend_price=6000,
+        )
+        foreign = Cottage.objects.create(
+            organization=Organization.objects.get(slug="other"), name="Чужой", slug="foreign-cottage",
+            weekday_price=5000, weekend_price=6000,
+        )
+        first = self.client.get(reverse("owner_calendar"), {"view": "year"})
+        self.assertEqual([cottage for cottage, _ in first.context["year_objects"]], [second, self.cottage])
+        self.assertEqual(first.context["year_selected"][0], second)
+        self.assertContains(first, 'class="year-cottage"', count=1)
+        self.assertContains(first, f"cottage={self.cottage.pk}")
+
+        chosen = self.client.get(reverse("owner_calendar"), {"view": "year", "cottage": self.cottage.pk})
+        self.assertEqual(chosen.context["year_selected"][0], self.cottage)
+        self.assertContains(chosen, f'<input type="hidden" name="cottage" value="{self.cottage.pk}">', html=True)
+        # Someone else's object or junk falls back to the first in the list.
+        for value in (foreign.pk, "x", "-1"):
+            page = self.client.get(reverse("owner_calendar"), {"view": "year", "cottage": value})
+            self.assertEqual(page.context["year_selected"][0], second)
+
     def test_help_page_explains_every_section(self):
         self.client.force_login(self.owner)
         page = self.client.get(reverse("owner_help"))

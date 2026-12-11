@@ -339,6 +339,16 @@ if (todayColumn) {
   box.scrollLeft = Math.max(0, todayColumn.offsetLeft - (name?.offsetWidth || 0) - 8);
 }
 
+// Year calendar: keep the chosen object visible in its list (a sideways row on a phone, a column on a computer).
+const chosenObject = document.querySelector(".year-objects [aria-current]");
+if (chosenObject) {
+  const list = chosenObject.closest(".year-objects");
+  const item = chosenObject.getBoundingClientRect();
+  const box = list.getBoundingClientRect();
+  list.scrollLeft += item.left - box.left - 16;
+  list.scrollTop += item.top - box.top - 16;
+}
+
 // A hint that can be closed for good on this device (the first-time help banner).
 for (const box of document.querySelectorAll("[data-dismiss-key]")) {
   const key = box.dataset.dismissKey;
