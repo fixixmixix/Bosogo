@@ -283,6 +283,19 @@
   padding: 0;
 }
 .booking-list li + li { border-top: 1px solid var(--line); }
+/* A list sized by its own width, not the window's: when it sits in a half-width panel the
+   rows stack the name on top instead of squeezing it into a column of single letters. */
+.booking-list { container-type: inline-size; }
+@container (max-width: 36rem) {
+  .booking-list:not(.owner-booking-list) .booking-row, .booking-list .member-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .35rem .8rem;
+  }
+  .booking-list:not(.owner-booking-list) .booking-row > :first-child, .booking-list .member-row > :first-child { flex: 1 1 100%; }
+  .booking-list .member-row > form { justify-content: flex-start; }
+}
 .owner-booking-list { margin-top: .9rem; }
 .owner-booking-list .booking-row { transition: background-color var(--fast) ease; }
 .owner-booking-list .booking-row:hover { background: var(--surface-2); }
@@ -291,7 +304,7 @@
 .owner-booking-list .booking-row:focus-visible { outline-offset: -4px; }
 .booking-row, .member-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(10rem, .8fr) minmax(9rem, auto);
+  grid-template-columns: minmax(11rem, 1fr) minmax(10rem, .8fr) minmax(9rem, auto);
   gap: .65rem 1.2rem;
   align-items: center;
   min-height: 72px;
@@ -352,7 +365,7 @@
 .setup-card .storefront-links { padding-top: .25rem; border-top: 1px solid var(--line); }
 /* Any list row that carries several action pills lets them wrap instead of squeezing the text. */
 .member-row > span:has(> .nav-link + .nav-link) { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: flex-end; }
-.booking-row strong, .member-row strong { display: block; overflow-wrap: anywhere; font-weight: 650; transition: color var(--fast) ease; }
+.booking-row strong, .member-row strong { display: block; overflow-wrap: break-word; font-weight: 650; transition: color var(--fast) ease; }
 .booking-row small, .member-row small { color: var(--muted); font-size: .86rem; }
 .booking-dates { color: var(--muted); font-size: .92rem; font-variant-numeric: tabular-nums; }
 /* Booking status chips: the same pill and 1px ring as the action buttons, one tone per
