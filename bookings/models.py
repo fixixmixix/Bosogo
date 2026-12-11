@@ -129,6 +129,8 @@ class Cottage(models.Model):
     weekend_price = models.PositiveIntegerField()
     requested_prepayment_amount = models.PositiveBigIntegerField(null=True, blank=True)
     prepayment_instructions = models.TextField(max_length=500, blank=True, default="", db_default="")
+    # Shown to guests with a live reserve or a confirmed booking, so they can call or write the owner.
+    contact_phone = models.CharField(max_length=32, blank=True, default="", db_default="")
     is_published = models.BooleanField(default=False)
     is_demo = models.BooleanField(default=False)
     calendar_feed_key = models.UUIDField(null=True, unique=True, editable=False)

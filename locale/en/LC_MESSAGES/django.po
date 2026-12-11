@@ -512,3 +512,15 @@ msgstr "Stay: {name}"
 
 msgid "Ваша бронь в Bosogo. Подробности: {link}"
 msgstr "Your Bosogo booking. Details: {link}"
+
+msgid "Связаться с владельцем"
+msgstr "Contact the owner"
+
+msgid "Позвонить"
+msgstr "Call"
+
+msgid "Здравствуйте! Пишу по брони %(check_in)s – %(check_out)s."
+msgstr "Hello! I'm writing about my booking %(check_in)s – %(check_out)s."
+
+msgid "%(location)s · от %(price)s сом за ночь. Выберите даты и отправьте заявку на бронирование."
+msgstr "%(location)s · from %(price)s som per night. Choose your dates and send a booking request."

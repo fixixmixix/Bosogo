@@ -95,6 +95,16 @@
         {% endif %}
       </section>
     {% endif %}
+    {% if booking.cottage.contact_phone and not booking.cottage.is_demo %}{% if active_hold or state == "confirmed" %}
+      <section class="owner-contact" aria-labelledby="owner-contact-heading">
+        <h2 id="owner-contact-heading">{% translate "Связаться с владельцем" %}</h2>
+        <p class="owner-contact-phone">{{ booking.cottage.contact_phone }}</p>
+        <div class="owner-contact-actions">
+          <a class="nav-link" href="tel:+{{ booking.cottage.contact_phone|whatsapp_number }}">📞 {% translate "Позвонить" %}</a>
+          {% with wa=booking.cottage.contact_phone|whatsapp_number %}{% if wa %}{% blocktranslate asvar wa_text with check_in=booking.check_in|date:_("j E") check_out=booking.check_out|date:_("j E") %}Здравствуйте! Пишу по брони {{ check_in }} – {{ check_out }}.{% endblocktranslate %}<a class="nav-link" href="https://wa.me/{{ wa }}?text={{ wa_text|urlencode }}" target="_blank" rel="noopener noreferrer">WhatsApp</a>{% endif %}{% endwith %}
+        </div>
+      </section>
+    {% endif %}{% endif %}
     {% if active_hold or state == "confirmed" %}
       <a class="nav-link ics-add" href="{% url 'reservation_calendar' booking.reference %}" download>📅 {% translate "Добавить в календарь" %}</a>
     {% endif %}
