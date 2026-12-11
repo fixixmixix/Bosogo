@@ -3381,3 +3381,21 @@ msgstr "Бөлүшүү"
 
 msgid "Поделиться: %(label)s"
 msgstr "Бөлүшүү: %(label)s"
+
+msgid "ещё %(left)s"
+msgstr "дагы %(left)s"
+
+msgid "Эти даты пока свободны — можно отправить заявку ещё раз."
+msgstr "Бул күндөр азырынча бош — өтүнмөнү кайра жөнөтсөңүз болот."
+
+msgid "Забронировать эти даты снова"
+msgstr "Бул күндөрдү кайра брондоо"
+
+msgid "%(days)s дн %(hours)s ч"
+msgstr "%(days)s күн %(hours)s саат"
+
+msgid "%(hours)s ч %(minutes)s мин"
+msgstr "%(hours)s саат %(minutes)s мүн"
+
+msgid "%(minutes)s мин"
+msgstr "%(minutes)s мүн"

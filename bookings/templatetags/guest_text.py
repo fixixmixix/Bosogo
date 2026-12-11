@@ -1,5 +1,6 @@
 from django import template
-from django.utils.translation import get_language
+from django.utils import timezone
+from django.utils.translation import get_language, gettext
 
 register = template.Library()
 
@@ -57,3 +58,18 @@ def whatsapp_number(phone):
     if len(digits) == 9:
         return "996" + digits
     return digits if len(digits) >= 10 else ""
+
+
+@register.filter
+def time_left(moment):
+    """Short time until a moment: "2 ч 15 мин", "40 мин", "3 дн 4 ч"; empty once it has passed."""
+    minutes = int((moment - timezone.now()).total_seconds() // 60)
+    if minutes < 1:
+        return ""
+    days, rest = divmod(minutes, 24 * 60)
+    hours, minutes = divmod(rest, 60)
+    if days:
+        return gettext("%(days)s дн %(hours)s ч") % {"days": days, "hours": hours}
+    if hours:
+        return gettext("%(hours)s ч %(minutes)s мин") % {"hours": hours, "minutes": minutes}
+    return gettext("%(minutes)s мин") % {"minutes": minutes}

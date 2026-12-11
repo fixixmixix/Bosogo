@@ -1,5 +1,5 @@
 {% extends "bookings/owner_base.html" %}
-{% load i18n %}
+{% load i18n guest_text %}
 
 {% block title %}{% translate "Брони" %} · Bosogo{% endblock %}
 {% block content %}
@@ -50,7 +50,7 @@
         <li>
           <a class="booking-row" href="{% url 'owner_booking' booking.reference %}">
             <span><strong>{{ booking.guest_name }}</strong><small>{{ booking.cottage.name }}</small></span>
-            <span class="booking-dates">{{ booking.check_in|date:_("j E") }} – {{ booking.check_out|date:_("j E") }}{% if booking.status == "confirmed" %}{% if booking.check_in == today %}<small class="booking-today">{% translate "Заезд сегодня" %}</small>{% elif booking.check_out == today %}<small class="booking-today">{% translate "Выезд сегодня" %}</small>{% elif booking.check_in < today and today < booking.check_out %}<small class="booking-today">{% translate "Сейчас гостит" %}</small>{% endif %}{% endif %}</span>
+            <span class="booking-dates">{{ booking.check_in|date:_("j E") }} – {{ booking.check_out|date:_("j E") }}{% if booking.status == "confirmed" %}{% if booking.check_in == today %}<small class="booking-today">{% translate "Заезд сегодня" %}</small>{% elif booking.check_out == today %}<small class="booking-today">{% translate "Выезд сегодня" %}</small>{% elif booking.check_in < today and today < booking.check_out %}<small class="booking-today">{% translate "Сейчас гостит" %}</small>{% endif %}{% endif %}{% if booking.status == "hold" and not booking.hold_expired %}<small class="booking-today hold-left">{% blocktranslate with left=booking.hold_expires_at|time_left %}ещё {{ left }}{% endblocktranslate %}</small>{% endif %}</span>
             <span class="booking-status" data-status="{% if booking.hold_expired %}expired{% elif booking.cleaning_task.done_at %}cleaned{% elif booking.cleaning_task.started_at %}cleaning{% elif booking.cleaning_task %}to-clean{% else %}{{ booking.status }}{% endif %}">
               {% if booking.hold_expired %}{% translate "Резерв истёк" %}
               {% elif booking.cleaning_task.done_at %}{% translate "Уборка завершена" %}

@@ -527,3 +527,9 @@ msgstr "%(location)s · from %(price)s som per night. Choose your dates and send
 
 msgid "Свободные выходные:"
 msgstr "Free weekends:"
+
+msgid "Эти даты пока свободны — можно отправить заявку ещё раз."
+msgstr "These dates are still free — you can send the request again."
+
+msgid "Забронировать эти даты снова"
+msgstr "Book these dates again"
