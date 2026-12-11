@@ -29,13 +29,13 @@
       </div>
       {% if result %}
         <dl class="receipt-details">
-          <div><dt>{% translate "Выполнимость" %}</dt><dd>{{ result.status }}</dd></div>
+          <div><dt>{% translate "Выполнимость" %}</dt><dd><span class="feasibility" data-status="{{ result.status }}">{% if result.status == "FEASIBLE" %}{% translate "Всё выполнимо" %}{% elif result.status == "AT_RISK" %}{% translate "Выполнимо, но запас времени маленький" %}{% else %}{% translate "Невыполнимо: см. причины ниже" %}{% endif %}</span></dd></div>
           <div><dt>{% translate "Готовность по плану" %}</dt><dd>{{ result.estimated_ready_at|date:_("j E H:i") }}</dd></div>
           <div><dt>{% translate "Дедлайн" %}</dt><dd>{{ result.deadline|date:_("j E H:i") }}</dd></div>
           <div><dt>{% translate "Запас" %}</dt><dd>{% blocktranslate with slack_minutes=result.slack_minutes %}{{ slack_minutes }} мин{% endblocktranslate %}</dd></div>
         </dl>
         {% if result.reasons %}
-          <ul>{% for code, reason in result.reasons %}<li>{{ reason }} <small>{{ code }}</small></li>{% endfor %}</ul>
+          <ul>{% for code, reason in result.reasons %}<li data-code="{{ code }}">{{ reason }}</li>{% endfor %}</ul>
         {% endif %}
         {% if result.alternatives %}
           <h2>{% translate "Варианты для отдельных услуг" %}</h2>
