@@ -40,10 +40,10 @@
           {% if storefront_url %}
             <details class="storefront-links">
               <summary>{% translate "Поделиться витриной" %}</summary>
-              {% include "bookings/storefront_copy_link.html" with input_id=cottage.pk label=_("Основная ссылка") url=storefront_url only %}
+              {% include "bookings/storefront_copy_link.html" with input_id=cottage.pk label=_("Основная ссылка") url=storefront_url share_title=cottage.name only %}
               {% for source in tagged_sources %}
                 {% with channel_query="?utm_source="|add:source.value %}
-                  {% include "bookings/storefront_copy_link.html" with input_id=cottage.pk label=source.label url=storefront_url|add:channel_query channel=source.value only %}
+                  {% include "bookings/storefront_copy_link.html" with input_id=cottage.pk label=source.label url=storefront_url|add:channel_query channel=source.value share_title=cottage.name only %}
                 {% endwith %}
               {% endfor %}
             </details>

@@ -4,6 +4,7 @@
     <input id="storefront-{{ field_id }}{% if channel %}-{{ channel }}{% endif %}" data-copy-value type="url" value="{{ url }}" readonly>
   {% endwith %}
   <button type="button" class="nav-link owner-logout" data-copy-button hidden aria-label="{% blocktranslate %}Копировать: {{ label }}{% endblocktranslate %}">{% translate "Копировать" %}</button>
+  {% if share_title %}<button type="button" class="nav-link owner-logout" data-share-button data-share-title="{{ share_title }}" hidden aria-label="{% blocktranslate %}Поделиться: {{ label }}{% endblocktranslate %}">{% translate "Поделиться" %}</button>{% endif %}
   <a class="nav-link" href="{{ url }}" aria-label="{% blocktranslate %}Открыть: {{ label }}{% endblocktranslate %}">{% translate "Открыть" %}</a>
   <small role="status" data-copy-status></small>
 </div>

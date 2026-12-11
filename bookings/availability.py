@@ -45,3 +45,18 @@ def busy_nights_by_cottage(cottages, today, field="cottage", limit=60):
     for cottage_id, night in _taken(ids, today):
         nights[str(cottage_id)].add(night)
     return {"field": field, "sets": {pk: [night.isoformat() for night in sorted(days)] for pk, days in nights.items()}}
+
+
+def free_weekends(availability, today, count=3, weeks=10):
+    """The next weekends (Friday in, Sunday out) with both nights free, for one-tap date chips."""
+    busy = set(availability["busy"])
+    friday = today + timedelta(days=(4 - today.weekday()) % 7)
+    found = []
+    for _week in range(weeks):
+        saturday = friday + timedelta(days=1)
+        if friday.isoformat() not in busy and saturday.isoformat() not in busy:
+            found.append((friday, friday + timedelta(days=2)))
+            if len(found) == count:
+                break
+        friday += timedelta(days=7)
+    return found

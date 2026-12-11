@@ -979,7 +979,8 @@ label:has(> input[type="checkbox"]), .check-row { display: inline-flex; align-it
 @media (max-width: 400px) {
   .header-inner, .header-actions { gap: .3rem; }
   .wordmark { gap: .35rem; font-size: 1.05rem; }
-  .demo-tag { padding-inline: .4rem; }
+  /* Demo tag + cabinet + three languages do not fit 375px; the form hint already says it is a test. */
+  .demo-tag { display: none; }
   .site-header .nav-link { padding-inline: .5rem; }
 }
 @media (max-width: 380px) {
@@ -1009,3 +1010,16 @@ label:has(> input[type="checkbox"]), .check-row { display: inline-flex; align-it
 .owner-contact-phone { margin: 0 0 .6rem; font-variant-numeric: tabular-nums; }
 .owner-contact-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .owner-contact-actions .nav-link { min-height: 44px; display: inline-flex; align-items: center; }
+
+/* Storefront: one-tap chips for the next free weekends, under the date picker. */
+.quick-dates { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .6rem 0 .2rem; }
+.quick-dates[hidden] { display: none; }
+.quick-dates-label { color: var(--muted); font-size: .82rem; font-weight: 650; margin-right: .1rem; }
+.quick-date {
+  min-height: 36px; padding: .3rem .8rem; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface); color: var(--ink); font: inherit; font-size: .88rem; font-weight: 650; cursor: pointer;
+  transition: background var(--fast) ease, border-color var(--fast) ease;
+}
+.quick-date:hover { border-color: var(--line-strong); }
+.quick-date:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.quick-date[aria-pressed="true"] { background: var(--green-soft); border-color: var(--green); color: var(--green); }
