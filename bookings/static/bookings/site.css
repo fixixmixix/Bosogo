@@ -1023,3 +1023,5 @@ label:has(> input[type="checkbox"]), .check-row { display: inline-flex; align-it
 .quick-date:hover { border-color: var(--line-strong); }
 .quick-date:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .quick-date[aria-pressed="true"] { background: var(--green-soft); border-color: var(--green); color: var(--green); }
+.retry-note { margin-top: 1rem; }
+.retry-other { margin-top: .6rem; min-height: 44px; display: inline-flex; align-items: center; }

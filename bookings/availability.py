@@ -60,3 +60,18 @@ def free_weekends(availability, today, count=3, weeks=10):
                 break
         friday += timedelta(days=7)
     return found
+
+
+def range_free(availability, today, check_in, check_out, max_nights=30):
+    """True when a guest could still ask for these dates: in the future, a sane length and no taken night."""
+    if check_in is None or check_out is None or not today <= check_in < check_out:
+        return False
+    if (check_out - check_in).days > max_nights or check_out.isoformat() > availability["until"]:
+        return False
+    busy = set(availability["busy"])
+    night = check_in
+    while night < check_out:
+        if night.isoformat() in busy:
+            return False
+        night += timedelta(days=1)
+    return True

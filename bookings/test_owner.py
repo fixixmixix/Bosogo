@@ -1767,3 +1767,48 @@ class OwnerBookingListTests(OwnerWorkflowTests.__base__):
         check_in, check_out = weekends[0]
         self.assertEqual(check_in.weekday(), 4)
         self.assertContains(page, f'data-check-in="{check_in:%Y-%m-%d}" data-check-out="{check_out:%Y-%m-%d}"')
+
+    def test_storefront_keeps_dates_from_the_link_only_when_bookable(self):
+        Cottage.objects.filter(pk=self.cottage.pk).update(is_published=True)
+        url = reverse("storefront", args=[self.cottage.slug])
+        start = timezone.localdate() + timedelta(days=20)
+        query = {"check_in": f"{start:%Y-%m-%d}", "check_out": f"{start + timedelta(days=2):%Y-%m-%d}"}
+        page = self.client.get(url, query)
+        self.assertContains(page, f'value="{start:%Y-%m-%d}"')
+
+        self.booking(status=Booking.Status.CONFIRMED, arrival=start)
+        self.assertNotContains(self.client.get(url, query), f'value="{start:%Y-%m-%d}"')
+        for bad in ({"check_in": "2020-01-01", "check_out": "2020-01-03"}, {"check_in": "zzz", "check_out": "1"}):
+            self.assertEqual(self.client.get(url, bad).status_code, 200)
+
+    def test_expired_reserve_offers_the_same_dates_while_free(self):
+        Cottage.objects.filter(pk=self.cottage.pk).update(is_published=True)
+        start = timezone.localdate() + timedelta(days=15)
+        lapsed = self.booking(arrival=start, expires=timezone.now() - timedelta(minutes=5))
+        page = self.client.get(reverse("reservation", args=[lapsed.reference]))
+        self.assertContains(page, "Забронировать эти даты снова")
+        self.assertContains(page, f"check_in={start:%Y-%m-%d}&amp;check_out=")
+
+        self.booking(status=Booking.Status.CONFIRMED, arrival=start)
+        page = self.client.get(reverse("reservation", args=[lapsed.reference]))
+        self.assertNotContains(page, "Забронировать эти даты снова")
+
+    def test_live_reserve_shows_time_left_in_the_list(self):
+        self.booking(arrival=timezone.localdate() + timedelta(days=9), expires=timezone.now() + timedelta(hours=2, minutes=5))
+        self.client.force_login(self.owner)
+        page = self.client.get(reverse("owner_home"), {"show": "holds"})
+        self.assertContains(page, 'class="booking-today hold-left"')
+        self.assertContains(page, "ещё 2 ч ")
+
+    def test_time_left_is_short_and_translated(self):
+        from django.utils import translation
+
+        from .templatetags.guest_text import time_left
+
+        now = timezone.now()
+        self.assertEqual(time_left(now - timedelta(minutes=1)), "")
+        with translation.override("ru"):
+            self.assertEqual(time_left(now + timedelta(minutes=40, seconds=30)), "40 мин")
+            self.assertEqual(time_left(now + timedelta(days=3, hours=4, seconds=30)), "3 дн 4 ч")
+        with translation.override("ky"):
+            self.assertEqual(time_left(now + timedelta(hours=11, minutes=57, seconds=30)), "11 саат 57 мүн")

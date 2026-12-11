@@ -758,3 +758,6 @@
   .owner-booking-list .booking-row { grid-template-columns: 1fr; }
   .owner-booking-list .booking-status { grid-column: 1; grid-row: auto; max-width: none; }
 }
+
+/* A live reserve shows how long it still holds the dates. */
+.booking-today.hold-left { background: #fdf4e3; color: #8a5a00; }

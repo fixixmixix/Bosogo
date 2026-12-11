@@ -1,6 +1,6 @@
 import math
 import uuid
-from datetime import UTC, timedelta
+from datetime import UTC, date, timedelta
 
 from django.conf import settings
 from django.db import OperationalError, connection
@@ -14,7 +14,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_safe
 
 from .forms import StorefrontBookingForm
-from .availability import busy_nights, free_weekends
+from .availability import busy_nights, free_weekends, range_free
 from .gallery import demo_gallery
 from .models import Booking, Cottage, Resource, ResourceReservation
 from .services import BookingRejected, reserve
@@ -85,12 +85,18 @@ def storefront(request, slug):
             organization_id=cottage.organization_id, is_active=True,
             kind__in=(Resource.Kind.SAUNA, Resource.Kind.TRANSPORT),
         )
+    availability = busy_nights(cottage, today)
+    initial = {
+        "request_key": uuid.uuid4(),
+        "source": StorefrontBookingForm.normalize_source(request.GET.get("utm_source", "")),
+    }
+    # A link may carry dates (?check_in=2027-01-01&check_out=2027-01-03); keep them only while they are bookable.
+    wanted = (parse_day(request.GET.get("check_in")), parse_day(request.GET.get("check_out")))
+    if range_free(availability, today, *wanted):
+        initial["check_in"], initial["check_out"] = wanted
     form = StorefrontBookingForm(
         request.POST if request.method == "POST" else None,
-        initial={
-            "request_key": uuid.uuid4(),
-            "source": StorefrontBookingForm.normalize_source(request.GET.get("utm_source", "")),
-        },
+        initial=initial,
         label_suffix="",
         resources=resources,
     )
@@ -114,7 +120,6 @@ def storefront(request, slug):
         else:
             status = 400
 
-    availability = busy_nights(cottage, today)
     return render(
         request, "bookings/storefront.html", {"cottage": cottage, "form": form, "paused": paused,
          "gallery": demo_gallery() if cottage.is_demo else (),
@@ -133,6 +138,11 @@ def reservation(request, reference):
         state = "hold" if active_hold else "expired"
     else:
         state = booking.status
+    retry_link = ""
+    if state in ("expired", "cancelled") and booking.cottage.is_published:
+        today = timezone.localdate()
+        if range_free(busy_nights(booking.cottage, today), today, booking.check_in, booking.check_out):
+            retry_link = f"{reverse('storefront', args=[booking.cottage.slug])}?check_in={booking.check_in:%Y-%m-%d}&check_out={booking.check_out:%Y-%m-%d}"
     response = render(
         request,
         "bookings/reservation.html",
@@ -142,6 +152,7 @@ def reservation(request, reference):
             "nights": nights_label(nights),
             "photo": "bookings/cabin/exterior-900.webp" if booking.cottage.is_demo else None,
             "active_hold": active_hold,
+            "retry_link": retry_link,
             "hold_remaining_ms": math.ceil(remaining / timedelta(milliseconds=1)) if active_hold else 0,
             "services": booking.resource_reservations.exclude(
                 resource__kind=Resource.Kind.COTTAGE,
@@ -152,6 +163,16 @@ def reservation(request, reference):
     )
     response["Referrer-Policy"] = "strict-origin"
     return response
+
+
+def parse_day(value):
+    """A YYYY-MM-DD query value as a date, or None for anything else."""
+    if not value or len(value) != 10:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
 
 
 def ics_text(value):

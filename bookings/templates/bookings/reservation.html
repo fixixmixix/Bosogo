@@ -108,7 +108,11 @@
     {% if active_hold or state == "confirmed" %}
       <a class="nav-link ics-add" href="{% url 'reservation_calendar' booking.reference %}" download>📅 {% translate "Добавить в календарь" %}</a>
     {% endif %}
-    {% if booking.cottage.is_published %}
+    {% if retry_link %}
+      <p class="hint retry-note">{% translate "Эти даты пока свободны — можно отправить заявку ещё раз." %}</p>
+      <a class="button" href="{{ retry_link }}">{% translate "Забронировать эти даты снова" %}</a>
+      <a class="nav-link retry-other" href="{% url 'storefront' booking.cottage.slug %}">{% translate "Выбрать даты заново" %}</a>
+    {% elif booking.cottage.is_published %}
       <a class="button" href="{% url 'storefront' booking.cottage.slug %}">{% if state == "expired" %}{% translate "Выбрать даты заново" %}{% else %}{% translate "Вернуться к домику" %}{% endif %}</a>
     {% endif %}
   </section>
