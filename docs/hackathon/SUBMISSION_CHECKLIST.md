@@ -8,7 +8,7 @@
 | 2 | Репозиторий создан после 8 декабря | создан 9.12.2026, 08:15 UTC | ✅ формально; ⚠️ работа начата 8.12, раскрыто в README и в письме организаторам — ждём ответа |
 | 3 | README: описание, стек, инструкция запуска | `README.md` (сводка KG/RU сверху) | ✅ после слияния ветки `docs/audit-reports` |
 | 4 | Ссылка на работающий прототип | https://divisive-dairy-pointing.ngrok-free.dev/cottages/chon-kemin/ | ✅ проверено снаружи 10.12; ⚠️ пересобрать из `public/main` (Codex) |
-| 5 | Презентация PDF или ссылка, 7–10 слайдов | [Google Slides](https://docs.google.com/presentation/d/1NxEviACOkQpWHMYLUElJmP1LT4kWCg0TplHaysD5LRM/edit) | ⚠️ 9 слайдов; черновой PDF `docs/hackathon/Bosogo_SmartNomad_2026.pdf`; после вычитки выгрузить заново |
+| 5 | Презентация PDF или ссылка, 7–10 слайдов | [Google Slides](https://docs.google.com/presentation/d/1NxEviACOkQpWHMYLUElJmP1LT4kWCg0TplHaysD5LRM/edit) | ✅ 12 слайдов; PDF `docs/hackathon/Bosogo_SmartNomad_2026.pdf` выгружен 11.12 после редизайна |
 | 6 | Презентация до 7 минут | — | ❌ отрепетировать с таймером |
 | 7 | Язык — кыргызский | текст в `DEMO_SCRIPT_KG.md` | ⚠️ проверить носителем языка |
 | 8 | Демо прототипа в конце презентации | слайд 9 + живое демо | ✅ в сценарии |
