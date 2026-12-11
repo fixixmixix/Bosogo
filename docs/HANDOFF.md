@@ -36,8 +36,8 @@
 | 28 | Codex | Заголовки CSV-выгрузок (`bookings/exports.py`, `bookings/dashboard.py` → `owner_exports`) на языке кабинета: обернуть названия столбцов в `gettext`, добавить `ky`-переводы, имена файлов оставить латиницей. Проверить, что Excel открывает файл с кириллицей (BOM уже есть или добавить). | открыта |
 | 29 | Codex | Только проверка, после слияния `feat/polish-2` и пересборки демо: Lighthouse (мобильный профиль) для витрины `/cottages/chon-kemin/` и `/owner/login/` на демо; `/manifest.webmanifest` отдаёт 200 и `application/manifest+json`; иконки открываются. Список замечаний с селекторами — в журнал, код не править. | открыта |
 | 30 | Человек | Проверить и слить ветку `feat/polish-2`: поиск и вкладка «Ближайшие» в бронях, WhatsApp у телефона гостя, иконка и установка кабинета на телефон. После слияния — пересобрать `web` в демо (миграций нет). | слито в `main`; `web` пересобран Claude Code |
-| 31 | Человек | Проверить и слить ветку `feat/telegram-bot`: бот на русском и кыргызском, `/language`, `/help`, оформление сообщений, кнопки-ссылки в кабинет, меню и описание бота (`telegram_profile`), аватар `docs/brand/telegram-avatar.png`. Есть миграция `0038`. Аватар ставится вручную в @BotFather (`docs/TELEGRAM_BOT.md`). | открыта |
-| 32 | Codex | После слияния задачи 31: в env-файл демо добавить `BOSOGO_PUBLIC_URL=https://divisive-dairy-pointing.ngrok-free.dev`, пересобрать `web` и `bot` в `bosogo-ngrok-demo`, применить миграции, выполнить `python manage.py telegram_profile` в контейнере `bot`, проверить heartbeat доставки. Токен не печатать. Если человек попросит Claude Code сделать это сам — задача снимается. | открыта |
+| 31 | Человек | Проверить и слить ветку `feat/telegram-bot`: бот на русском и кыргызском, `/language`, `/help`, оформление сообщений, кнопки-ссылки в кабинет, меню и описание бота (`telegram_profile`), аватар `docs/brand/telegram-avatar.png`. Есть миграция `0038`. Аватар ставится вручную в @BotFather (`docs/TELEGRAM_BOT.md`). | слито в `main` (`14ffc39`) |
+| 32 | Codex | После слияния задачи 31: в env-файл демо добавить `BOSOGO_PUBLIC_URL=https://divisive-dairy-pointing.ngrok-free.dev`, пересобрать `web` и `bot` в `bosogo-ngrok-demo`, применить миграции, выполнить `python manage.py telegram_profile` в контейнере `bot`, проверить heartbeat доставки. Токен не печатать. Если человек попросит Claude Code сделать это сам — задача снимается. | выполнено Claude Code по просьбе человека |
 
 ## Журнал
 
@@ -305,3 +305,10 @@
   - Исправлен порядко-зависимый тест `test_promise_kinds_and_readiness_states_are_translated` (падал при `--parallel`, если язык ky оставался активным после другого теста).
 - Проверено: 183 теста OK (`--parallel 4` дважды и последовательно), `makemigrations --check` без изменений, `telegram_profile --dry-run` выводит тексты на обоих языках. К живому боту ничего не применялось.
 - Нужно от Codex: задача 32 после слияния; задачи 28–29 прежние.
+
+### 2026-12-11 (Бишкек) — Claude Code
+- Ветка/коммит: `feat/telegram-bot` влита в `main` (`14ffc39`) по «да» человека; задача 32 выполнена.
+- Сделано на демо `bosogo-ngrok-demo`: в `demo-full.env` добавлена строка `BOSOGO_PUBLIC_URL=https://divisive-dairy-pointing.ngrok-free.dev`; собраны `web` и `bot` из `public/main`; миграция `0038` применена (`compose run --rm --no-deps web python manage.py migrate`); `web` и `bot` пересозданы; `python manage.py telegram_profile` выполнен в `bot`. `calendar-sync`, `db`, `ngrok` не трогались.
+- Проверено: `/healthz` 200; в Telegram меню `/tasks /ready /outage /language /help` и короткое описание на ru и ky, кнопка меню — команды; heartbeat доставки 22 с; ошибок в логе бота нет. Токен не печатался.
+- Нужно от человека: поставить аватар `docs/brand/telegram-avatar.png` в @BotFather (`/setuserpic`). По желанию — `/setjoingroups` → Disable (сейчас бот можно добавить в группы, хотя он отвечает только в личке).
+- Нужно от Codex: задачи 28–29 прежние; задача 5 утром 12-го прежняя.
